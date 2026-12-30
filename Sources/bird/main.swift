@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import PDFKit
 import FreebirdCore
 
 // A test tool for developers. The app doesn't use it.
@@ -31,6 +32,7 @@ Task { @MainActor in
         brain.autoAnswer = { q, app in let sayYes = all || (only.map { q.lowercased().contains($0) } ?? false); if app == nil { print(at(), "QUESTION \(q) -> \(sayYes ? "yes" : "no")") }; return app.map(allow.contains) ?? sayYes }
         do { try await brain.connect() } catch { print("could not connect:", error.localizedDescription); exit(1) }
         print("ready in \(at()) plan \(brain.plan ?? "none") energy \(brain.energy.map { "\($0.left)% now, \($0.weekLeft)% week" } ?? "?")")
+        if args.first == "--tools" { do { try await brain.tryTools(); print("the engine takes both sets of tools") } catch { print("REFUSED", error.localizedDescription); exit(1) }; brain.shutDown(); exit(0) }
         for line in args {
             t0 = Date(); print("\n> \(line)")
             // "@stop 1.5" stops the task that follows after that many seconds, and "@also 1.5 words" adds words to it.
@@ -95,6 +97,9 @@ Task { @MainActor in
         @MainActor func finish(_ s: Double = 12) async { let e = Date().addingTimeInterval(s); while brain.busy, Date() < e { await pause(0.1) }; await pause(0.2) }
         @MainActor func journal() -> String { brain.memory.search("folder pile sorted tidy photos kitchen").joined(separator: "\n") }
 
+        // Two halves, so they can run side by side: bird flow ENGINE talk, bird flow ENGINE make
+        let only = args.count > 1 ? args[1] : ""
+        if only != "make" {
         brain.hear("Tidy my folder"); await pause(1.9); let before = brain.steps.count
         brain.hear("are you working on it?"); await pause(0.4)
         expect(said.last?.contains("still on it") == true && said.last?.contains("Sorting pile") == true, "says it's working, and on what: \(said.last ?? "")")
@@ -124,6 +129,39 @@ Task { @MainActor in
 
         brain.hear("Tidy my folder"); await pause(1.5); brain.hear("stop, that's the wrong one"); await pause(0.6)
         expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
+        }
+        if only != "talk" {
+        // Making things: a second conversation does it, while the first stays free
+        _ = NSApplication.shared; let oldHome = Tidy.home; Tidy.home = dir.path; defer { Tidy.home = oldHome }
+        func log() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
+        var told: [(Studio.Made?, String)] = []; brain.studio.onDone = { told.append(($0, $1)) }
+        @MainActor func made(_ n: Int, _ s: Double = 20) async { let e = Date().addingTimeInterval(s); while told.count < n, Date() < e { await pause(0.1) } }
+        brain.startFresh(); brain.hear("MAKE FLYER"); await finish(); expect(brain.studio.job != nil && !brain.busy && brain.saying == "I'm making it now.", "starts making it and is free right away")
+        brain.hear("are you working on it?"); expect(brain.saying.contains("I'm making Saturday open house flyer right now"), "knows it is still being made")
+        await made(1); let file = told.first?.0?.file ?? "", pdf = PDFDocument(url: URL(fileURLWithPath: file))
+        expect(log().contains("BROKEN") && log().contains("runs off the page") && log().contains("inputImage"), "the designer sees its page and what is wrong with it")
+        expect(log().contains("EARLY") && log().contains("Not yet. Fix these first"), "a broken page can't be called finished")
+        expect(file.hasSuffix("Documents/Made by Freebird/Saturday open house flyer.pdf") && pdf?.pageCount == 1 && pdf?.string?.contains("Open House") == true, "saved as a real one-page PDF, named so they can find it")
+        brain.hear("MAKE FLYER AGAIN"); await finish(); await made(2)
+        expect(told.count == 2 && told[1].0?.file == file && PDFDocument(url: URL(fileURLWithPath: file))?.string?.contains("Open Sunday") == true && brain.studio.all.count == 1, "a change updates the same file, with no copies left around")
+        brain.startFresh(); brain.hear("MAKE FLYER GIVE UP"); await finish(); await made(3); expect(told.last?.0 == nil && told.last?.1.contains("Want me to try again?") == true && brain.studio.job == nil, "says so when it doesn't work out")
+        brain.startFresh(); brain.hear("MAKE FLYER SLOW"); await finish(); brain.hear("stop"); expect(brain.studio.job == nil && brain.saying == "Okay, I stopped making it.", "stop works on that too")
+        let drafts0 = seen("LATE"); brain.startFresh(); brain.hear("Tidy my folder"); await finish(); await pause(1.2)
+        expect(seen("LATE") > drafts0 && log().contains("They stopped this.") && brain.saying == "Finished.", "what a stopped designer still says never reaches them")
+        expect(((try? FileManager.default.contentsOfDirectory(atPath: (file as NSString).deletingLastPathComponent)) ?? []) == ["Saturday open house flyer.pdf"], "one finished file, and no clutter")
+        let spare = dir.appending(path: "Making/\(brain.studio.all.first?.id ?? "none")/good.html"), kept = try? Data(contentsOf: spare); try? FileManager.default.removeItem(at: spare)
+        let gone = await brain.studio.start(.init(title: "x", what: "Bigger", facts: "", size: "flyer", change: "open house flyer")); try? kept?.write(to: spare)
+        expect(kept != nil && !gone.0 && gone.1.contains("Offer to make a new one") && brain.studio.job == nil, "never quietly starts over when the old draft is gone")
+        var n = told.count; brain.startFresh(); brain.hear("MAKE FLYER ENDLESS"); await finish(); await made(n + 1)
+        expect(told.last?.0 != nil && log().contains("No more drafts"), "can't go on making drafts forever")
+        n = told.count; brain.studio.patience = 1.5; brain.startFresh(); brain.hear("MAKE FLYER STUCK"); await finish(); await made(n + 1)
+        expect(told.last?.0 == nil && told.last?.1.contains("got stuck") == true && brain.studio.job == nil, "says so when it gets stuck")
+        n = told.count; brain.studio.patience = 240; brain.startFresh(); brain.hear("MAKE FLYER CRASH"); await finish(); await made(n + 1, 8)
+        expect(told.last?.1.contains("lost my connection") == true && brain.studio.job == nil, "says so when the engine quits")
+        brain.startFresh(); brain.hear("Tidy my folder"); await finish(); expect(brain.saying == "Finished.", "and carries on fine afterward")
+        }
+        if only != "make" {
+
         // Awake while working, and patient with a locked screen
         brain.startFresh(); brain.hear("Tidy my folder"); await pause(1.2); let held = brain.awake.isOn; await finish(); await pause(1.3)
         expect(held && !brain.awake.isOn, "keeps the Mac awake during a job, and lets it sleep after")
@@ -136,6 +174,7 @@ Task { @MainActor in
         sp.say("The voice never connects.") { went += 1 }; await pause(3.8); expect(went == 1 && v.lines.isEmpty && sp.usedMacVoice == 0, "if their voice can't connect, it stays quiet instead of using another")
         v.isReady = true; sp.say("Now it does.") { went += 1 }; await pause(0.4); expect(went == 2 && v.lines == ["Now it does."] && sp.usedMacVoice == 0, "even if a line fails halfway")
         sp.rest(minutes: 1); sp.say("Resting.") { went += 1 }; await pause(0.3); expect(went == 3 && v.lines.count == 1 && sp.usedMacVoice == 0, "and rests without swapping")
+        }
         brain.shutDown(); try? FileManager.default.removeItem(at: dir)
         print(bad == 0 ? "The conversation held together." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "library":     // bird library FOLDER   times the big-folder tools on a real folder, printing only the counts
@@ -153,6 +192,32 @@ Task { @MainActor in
         r = await brain.rehearse("act", ["title": "", "steps": [["do": "click", "on": n, "text": ""]]]); r = await brain.rehearse("choose_file", ["file": args[1], "title": ""])
         let good = r.screen.contains("Attached: " + (args[1] as NSString).lastPathComponent); print(good ? "ok   the file is attached" : "FAIL " + String(r.screen.prefix(500)))
         try? FileManager.default.removeItem(at: brain.memory.folder); exit(good ? 0 : 1)
+    case "press":       // bird press   tries the printing on good and bad pages. No AI. Add a folder to keep the results.
+        _ = NSApplication.shared; let keep = args.first.map { URL(fileURLWithPath: $0) }, d = keep ?? FileManager.default.temporaryDirectory.appending(path: "bird-press-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let press = Press(); var bad = 0
+        func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        let sky = NSImage(size: .init(width: 1600, height: 1000), flipped: false) { r in NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])!.draw(in: r, angle: 80); return true }
+        try? Press.data(sky)!.write(to: d.appending(path: "photo1.jpg")); try? Press.qr("https://example.com/seminar")!.write(to: d.appending(path: "qr1.png"))
+        let good = "<style>body{width:816px;height:1056px;font-family:'Avenir Next';color:#1d2a2c;position:relative}h1{font:700 74px/1 Didot;margin:36px 60px 8px}p{font-size:22px;margin:12px 60px;line-height:1.45}img.h{width:816px;height:500px;object-fit:cover;display:block}.b{position:absolute;left:60px;right:60px;bottom:54px;display:flex;justify-content:space-between;align-items:end}</style><img class=h src=photo1.jpg><h1>Come see it at sunset</h1><p>Open house, Saturday, 11 to 2. Coffee and pastries are on us.</p><div class=b><p style='margin:0'>Ana Reyes<br>Saguaro Realty</p><img src=qr1.png width=130 height=130></div>"
+        do {
+            let t0 = Date(), p = try await press.proof(good, size: Press.sizes["flyer"]!, folder: d, expectQR: "https://example.com/seminar"), b = p.pdf.page(at: 0)!.bounds(for: .mediaBox)
+            expect(p.problems.isEmpty && p.pdf.pageCount == 1 && b.size == .init(width: 612, height: 792), "a good flyer passes, one Letter page (\(String(format: "%.1f", Date().timeIntervalSince(t0)))s) \(p.problems)")
+            expect(p.pdf.string?.contains("Coffee and pastries") == true, "real text, so it prints sharp"); if keep != nil { p.pdf.write(to: d.appending(path: "good.pdf")); try? Press.data(p.picture)!.write(to: d.appending(path: "good.jpg")) }
+            func finds(_ body: String, _ want: String, _ what: String, size: String = "flyer", qr: String? = nil) async { let r = try? await press.proof(body, size: Press.sizes[size]!, folder: d, expectQR: qr); expect(r?.problems.contains { $0.contains(want) } == true, "\(what)\(r?.problems.contains { $0.contains(want) } == true ? "" : " got \(r?.problems ?? [])")") }
+            await finds("<h1 style='font-size:150px;white-space:nowrap;margin:40px'>Open House Saturday</h1>", "runs off the page", "text off the page")
+            let top = try await press.proof("<style>body{width:816px;height:1056px;position:relative}</style><h1 style='margin:90px 60px;font-size:70px'>Hello</h1><p style='position:absolute;left:60px;bottom:40px;margin:0;font-size:18px'>Bottom line</p>", size: Press.sizes["flyer"]!, folder: d); expect(top.problems.isEmpty, "a heading's margin doesn't push the page off the paper \(top.problems)")
+            await finds("<p style='margin:40px;font-size:7px'>Tiny print</p>", "too small", "tiny text")
+            await finds("<p style='margin:40px;font-size:20px'>Hi</p><img src='https://example.com/x.jpg' width=200><img src=photo9.jpg width=200>", "did not load", "a missing picture, and nothing from the internet")
+            await finds("<div style='margin:40px;width:200px;height:30px;overflow:hidden;font-size:24px'>A long line that will never ever fit in there</div>", "cut off", "text cut off in a box")
+            await finds("<p style='position:absolute;left:60px;top:80px;font-size:30px;margin:0'>First line here</p><p style='position:absolute;left:70px;top:84px;font-size:30px;margin:0'>Second line here</p>", "on top of each other", "overlapping text")
+            await finds("<p style='margin:40px;font-size:20px'>Call [phone number]</p>", "placeholder", "placeholder text")
+            await finds("<img src=photo1.jpg style='width:300px;height:500px;margin:40px'><p style='margin:40px;font-size:20px'>x</p>", "squashed", "a squashed photo")
+            await finds("<p style='margin:60px;font-size:20px'>Scan me</p><img src=qr1.png width=22 height=22 style='margin:60px'>", "QR code", "a QR code too small to scan", qr: "https://example.com/seminar")
+            let sq = try await press.proof("<body style='background:#184a45;color:#fff;font:700 90px Futura'><p style='margin:120px'>Just listed</p>", size: Press.sizes["square_post"]!, folder: d); expect(sq.problems.isEmpty && sq.pdf.page(at: 0)!.bounds(for: .mediaBox).size == .init(width: 1080, height: 1080), "a square post")
+            let long = try await press.proof((1...70).map { "<p style='margin:14px 80px;font:17px/1.5 Georgia'>Paragraph \($0) of a long letter that keeps going for a while.</p>" }.joined(), size: Press.sizes["letter"]!, folder: d); expect(long.pdf.pageCount >= 3 && long.pdf.string?.contains("Paragraph 70 ") == true, "a long letter gets \(long.pdf.pageCount) pages")
+            let js = try await press.proof("<p id=x style='margin:60px;font-size:20px'>safe</p><script>document.getElementById('x').textContent='ran'</script>", size: Press.sizes["flyer"]!, folder: d); expect(js.pdf.string?.contains("safe") == true, "code inside a page never runs")
+        } catch { expect(false, "\(error)") }
+        if keep == nil { try? FileManager.default.removeItem(at: d) }; print(bad == 0 ? "The press works." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "swap": print(Updater.swap); exit(0)
     case "quiet":       // bird quiet http://127.0.0.1:PORT/mail   shows which steps pull an app to the front
         let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-quiet-\(UUID().uuidString)")))

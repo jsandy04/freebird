@@ -5,7 +5,7 @@ import FreebirdCore
 /// Draws every state to image files, so the design can be checked without using the screen.
 @MainActor
 enum Pictures {
-    static func make(_ dir: String) {
+    static func make(_ dir: String) async {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let tmp = FileManager.default.temporaryDirectory.appending(path: "desk-pictures-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -16,6 +16,10 @@ enum Pictures {
         func desk(_ f: (Desk) -> Void) -> Desk { let d = Desk(brain: Brain(memory: mem)); d.speaker.isOn = false; d.solid = true; f(d); return d }
         let ask = "Find Maria's email and tell her Thursday at two works"
         func st(_ t: String, _ done: Bool) -> Brain.Step { .init(id: t, text: t, finished: done, app: nil) }
+        // A made-up flyer, for the pictures of it being made
+        let press = Press(), spot = FileManager.default.temporaryDirectory.appending(path: "freebird-pictures-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: spot, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: spot) }
+        let page = try? await press.proof("<style>body{width:816px;height:1056px;background:#f6efe4;color:#1f3b38;font-family:'Avenir Next';position:relative}.t{background:linear-gradient(170deg,#f2b27a,#d9674a 55%,#5b3a55);height:560px}h1{font:700 104px/1 Didot;margin:44px 60px 16px}p{font-size:27px;margin:10px 60px}.f{position:absolute;left:0;bottom:48px;font-size:16px}</style><div class=t></div><h1>Open Saturday</h1><p>11 to 2, coffee on us</p><p>14 Saguaro Lane</p><p class=f>Ana Reyes, Saguaro Realty. Equal Housing Opportunity.</p>", size: Press.sizes["flyer"]!, folder: spot).picture
+        func making(_ title: String, _ stage: String, _ n: Int, _ i: NSImage?, done: Bool = false) -> Desk { desk { $0.brain.pose(.done, asked: "Make a flyer for my open house Saturday", saying: done ? "Your flyer is ready! Want anything changed?" : "I'm making it now."); $0.brain.studio.pose(title: title, stage: stage, draft: n, page: i, done: done) } }
         let states: [(String, Desk)] = [
             ("1-resting", desk { _ in }),
             ("2-listening", desk { $0.listening = true; $0.level = 0.7; $0.words = "Find Maria's email and tell her Thursday" }),
@@ -31,6 +35,9 @@ enum Pictures {
             ("18-listening-new", desk { $0.pretendListening("So what I need is, um, all the pictures from") }),
             ("19-your-turn", desk { $0.brain.pose(.asking, asked: "Check my MLS messages", app: "com.apple.Safari", question: "Type your password, then press Return.", theirPart: true) }),
             ("20-asks", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "They're all sorted. Which house do the four photos without names belong to?") }),
+            ("22-making-start", making("Saturday open house flyer", "Picking the look", 0, nil)),
+            ("23-making", making("Saturday open house flyer", "Making it better", 2, page)),
+            ("24-made", making("Saturday open house flyer", "", 2, page, done: true)),
             ("21-long", desk { $0.pretendTalking(); $0.brain.pose(.done, asked: "Now, with that said, we need to organize a folder I have with all my work documents, completely from start to finish so that it makes more sense. There are tons of files, there might be some duplicates, and I want to make sure we keep the correct versions.", saying: "Here's my plan: active clients by last name, then listings, marketing, forms and closed files by year. Extra copies go in one folder for you to check.") }),
             ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
         ]

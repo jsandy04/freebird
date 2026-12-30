@@ -122,8 +122,10 @@ public final class Brain: ObservableObject {
     private var atStart: Int?
     public func refreshPlan() async { await refreshEnergy() }
     private func lost() {
+        retired.formUnion(helpers.keys); helpers = [:]; helperTurns = [:]
         client = nil; thread = nil; turn = nil; question = nil; starting = false
         if phase == .working || phase == .thinking || phase == .asking { trouble("I lost my connection. Ask me again and I'll pick it back up.") }
+        studio.engineLost()
     }
     public func shutDown() { client?.stop(); client = nil }
 
@@ -161,6 +163,8 @@ public final class Brain: ObservableObject {
     public func hear(_ raw: String, names: [String] = [], began: Date? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if Safety.isStop(text), !busy, let j = studio.job { studio.cancel(); announce("Okay, I stopped making it.", about: j.title); return }
+        if !busy, question == nil, let j = studio.job, Quick.asksIfWorking(text) { announce("Yes! I'm making \(j.title) right now. \(j.stage).", about: text); return }
         if Safety.isStop(text) { stop(); return }
         if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
         if busy, Quick.asksIfWorking(text) { reassure(); return }
@@ -180,6 +184,7 @@ public final class Brain: ObservableObject {
         } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
         else { begin(full, shown: text) }
     }
+    private func news() -> String { defer { meanwhile = "" }; return meanwhile.isEmpty ? "" : "\n(\(meanwhile))" }
     /// Answers "are you working on it?" from what is really going on, without disturbing the work.
     private func reassure() {
         if let q = question { onSay?("I'm waiting for you on this one. " + q.text, true); return }
@@ -241,6 +246,7 @@ public final class Brain: ObservableObject {
 
     private func begin(_ text: String, shown: String? = nil) {
         attempt += 1; let mine = attempt, before = starter
+        studio.clear()
         starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
@@ -257,7 +263,7 @@ public final class Brain: ObservableObject {
                 if let e = energy, e.left == 0 || e.weekLeft == 0 { starting = false; outOfEnergy(); return }
                 if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
                 guard mine == attempt, let thread, let client else { return }
-                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene()]]])
+                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news()]]])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
                     if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
@@ -273,7 +279,7 @@ public final class Brain: ObservableObject {
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         let r = try await client!.call("thread/start", [
             "model": m, "cwd": work.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user",
-            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory), "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" }, "config": overrides,
+            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory) + studio.briefing, "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" }, "config": overrides,
         ])
         thread = (r["thread"] as? JSON)?["id"] as? String
         guard thread != nil else { throw DeskError.server("I couldn't start a conversation.") }
@@ -319,6 +325,10 @@ public final class Brain: ObservableObject {
     // MARK: Requests from the engine
 
     private func request(_ id: Any, _ method: String, _ p: JSON) {
+        if let t = p["threadId"] as? String {
+            if let h = helpers[t] { h(method, p, id); return }
+            if retired.contains(t) { method == "item/tool/call" ? helperReply(id, false, "They stopped this.") : helperDecline(id, method); return }
+        }
         log?("ASK \(method)")
         if !busy {      // left over from something she stopped
             switch method {
@@ -339,7 +349,7 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/")
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]]])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make"].contains(name) {
                 let mine = turn
                 Task { let r = await self.work(name, args, mine); send(r.0, r.1) }
             } else { tool(name, args, send) }
@@ -382,6 +392,10 @@ public final class Brain: ObservableObject {
     private func work(_ name: String, _ a: JSON, _ mine: String?) async -> (Bool, String) {
         func stopped() -> Bool { turn == nil || turn != mine }
         let title = a["title"] as? String ?? ""
+        if name == "make" {
+            let step = begun(title.isEmpty ? "Getting started on it" : "Making \(title)"); defer { ended(step) }; log?("DOES make")
+            return await studio.start(.init(title: title, what: a["what"] as? String ?? "", facts: a["facts"] as? String ?? "", size: a["size"] as? String ?? "flyer", files: a["files"] as? [String] ?? [], link: a["qr_link"] as? String ?? "", change: a["change_of"] as? String ?? ""))
+        }
         if name == "check_mac" {
             let step = begun(title.isEmpty ? "Checking how your Mac is doing" : title); defer { ended(step) }
             log?("DOES check_mac")
@@ -598,6 +612,41 @@ public final class Brain: ObservableObject {
 
     // MARK: Events from the engine
 
+    // MARK: Helpers. Other conversations on the same engine, each with only the tools it is given.
+
+    private var helpers: [String: (String, JSON, Any?) -> Void] = [:], helperTurns: [String: String] = [:]
+    /// Helpers that are finished. Anything they still say is ignored, so it can't be taken for the main conversation.
+    private var retired: Set<String> = []
+    public private(set) lazy var studio = Studio(brain: self)
+    /// Something that finished in the meantime, told to the helper with the next request.
+    private var meanwhile = ""
+    func helperThread(instructions: String, tools: [JSON], cwd: URL, _ heard: @escaping (String, JSON, Any?) -> Void) async throws -> String {
+        try await connect(); await refreshEnergy()
+        if let e = energy, e.least == 0 { throw DeskError.server("usage limit") }
+        let r = try await voiceCall("thread/start", ["model": model, "cwd": cwd.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user", "ephemeral": true, "baseInstructions": instructions, "dynamicTools": tools, "config": overrides])
+        guard let id = (r["thread"] as? JSON)?["id"] as? String else { throw DeskError.stopped }
+        helpers[id] = heard; return id
+    }
+    func helperTurn(_ t: String, _ input: [JSON]) async throws { try await voiceCall("turn/start", ["threadId": t, "model": model, "effort": "medium", "input": input]) }
+    func helperReply(_ id: Any, _ ok: Bool, _ text: String, picture: String? = nil) { client?.reply(id, ["success": ok, "contentItems": [["type": "inputText", "text": text]] + (picture.map { [["type": "inputImage", "imageUrl": $0]] } ?? [])]) }
+    func helperDecline(_ id: Any, _ m: String) { client?.reply(id, m.contains("elicitation") ? ["action": "decline", "content": NSNull()] : m.hasSuffix("Approval") && !m.contains("/") ? ["decision": "denied"] : m.contains("requestUserInput") ? ["answers": [:] as JSON] : m.contains("permissions") ? ["permissions": [:] as JSON, "scope": "turn"] : ["decision": "decline"]) }
+    /// Stops it for real, so it doesn't go on using their plan.
+    func endHelper(_ t: String) {
+        helpers[t] = nil; retired.insert(t); let turn = helperTurns.removeValue(forKey: t)
+        Task { if let turn { _ = try? await voiceCall("turn/interrupt", ["threadId": t, "turnId": turn]) }; _ = try? await voiceCall("thread/delete", ["threadId": t]) }
+    }
+    /// Asks the engine to accept both sets of tools without asking the AI anything, so it uses none of the plan.
+    public func tryTools() async throws {
+        try await connect(); try await openThread(model); let main = thread; thread = nil
+        if let main { _ = try? await voiceCall("thread/delete", ["threadId": main]) }
+        let t = try await helperThread(instructions: Studio.designer, tools: Studio.tools, cwd: FileManager.default.temporaryDirectory) { _, _, _ in }; endHelper(t)
+    }
+    /// Says something that isn't an answer to a request, such as that a flyer is ready.
+    public func announce(_ s: String, about: String, tell: String = "") {
+        guard !busy, question == nil else { return }
+        asked = about; steps = []; saying = s; putBackable = 0; phase = .done; memory.log(asked: about, result: s); if !tell.isEmpty { meanwhile = tell }; onSay?(s, true)
+    }
+
     /// The voice has a conversation of its own, with every tool off, so it can only talk.
     public func voiceThread() async throws -> String {
         try await connect()
@@ -613,6 +662,13 @@ public final class Brain: ObservableObject {
 
     private func event(_ m: String, _ p: JSON) {
         if m.hasPrefix("thread/realtime/") { onVoice?(m, p); return }
+        if let t = p["threadId"] as? String {
+            if retired.contains(t) { return }
+            if let h = helpers[t] {
+                if m == "turn/started" { helperTurns[t] = (p["turn"] as? JSON)?["id"] as? String } else if m == "turn/completed" { helperTurns[t] = nil }
+                h(m, p, nil); return
+            }
+        }
         if let t = p["threadId"] as? String, t != thread, thread != nil { return }
         switch m {
         case "turn/started":

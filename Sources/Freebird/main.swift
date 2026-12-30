@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desk.brain.watchFront()
         keeper = Keeper(desk: desk, busy: { [weak self] in
             guard let self else { return true }
-            return self.desk.brain.busy || self.desk.brain.question != nil || self.desk.listening || self.desk.typing || self.desk.draftWaiting || self.desk.speaker.isSpeaking || self.windowOpen || self.leaving
+            return self.desk.brain.busy || self.desk.brain.studio.job != nil || self.desk.brain.question != nil || self.desk.listening || self.desk.typing || self.desk.draftWaiting || self.desk.speaker.isSpeaking || self.windowOpen || self.leaving
         })
         keeper.start()
         desk.turnOn()
@@ -210,7 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 let app = NSApplication.shared
 if let i = CommandLine.arguments.firstIndex(of: "--pictures"), i + 1 < CommandLine.arguments.count {
-    MainActor.assumeIsolated { Pictures.make(CommandLine.arguments[i + 1]) }
+    MainActor.assumeIsolated { _ = NSApplication.shared }
+    Task { @MainActor in await Pictures.make(CommandLine.arguments[i + 1]); exit(0) }
+    RunLoop.main.run()
     exit(0)
 }
 if let i = CommandLine.arguments.firstIndex(of: "--iconset"), i + 1 < CommandLine.arguments.count { MainActor.assumeIsolated { Bird.iconset(CommandLine.arguments[i + 1]) }; exit(0) }

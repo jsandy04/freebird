@@ -68,7 +68,7 @@ struct PillView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private var brain: Brain { desk.brain }
 
-    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil && !desk.showPlan && desk.news == nil }
+    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil && !desk.showPlan && desk.news == nil && brain.studio.job == nil && brain.studio.ready == nil }
 
     var body: some View {
         Group { if small { resting } else { card } }
@@ -113,11 +113,12 @@ struct PillView: View {
                 Spacer(minLength: 0)
                 battery
                 speakerButton
-                if brain.busy || [.thinking, .working, .asking].contains(brain.phase) { stopButton } else if !desk.listening { closeButton }
+                if brain.busy || [.thinking, .working, .asking].contains(brain.phase) || making { stopButton } else if !desk.listening { closeButton }
             }
             // A long request gets the whole width, written out in full.
             if let s = under, s.count > 60 { Text(s).font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
-            content
+            if !making { content }
+            studio
             if desk.showPlan { plan }
             typeBox
             if let e = brain.energy, e.least <= 20, brain.phase != .trouble, !desk.showPlan { low(e) }
@@ -128,18 +129,21 @@ struct PillView: View {
     // MARK: What it says
 
     private var headline: String {
+        if making, !desk.listening { return "Making \(brain.studio.job?.title ?? "it")" }
         if desk.listening { return desk.hearing ? "I'm listening" : "One second…" }
         switch brain.phase {
         case .thinking: return "One moment"
         case .working: return brain.inBackground ? "Working in the background" : appName.map { "Working in \($0)" } ?? "Working on it"
         case .asking: return brain.question?.theirPart == true ? "Your turn" : "Your turn: yes or no?"
-        case .done: return asksBack ? "Your turn" : "Done"
+        case .done: return brain.studio.ready != nil ? "It's ready" : asksBack ? "Your turn" : "Done"
         case .trouble: return "Hang on"
         case .resting: return desk.news != nil && desk.note == nil ? "I just got better!" : desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
         }
     }
+    /// The designer is at work and nothing else is going on.
+    private var making: Bool { brain.studio.job != nil && [.done, .resting].contains(brain.phase) && desk.note == nil }
     /// It finished by asking something, so it is waiting on them.
-    private var asksBack: Bool { brain.phase == .done && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
+    private var asksBack: Bool { brain.phase == .done && brain.studio.ready == nil && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
     private var under: String? {
         if desk.listening { return !desk.hearing ? "Getting my ears ready." : desk.waitForDone ? "I'll wait until you say “I'm done.”" : "Take your time. Pausing is fine." }
         return brain.asked.isEmpty || brain.phase == .resting ? nil : "“\(brain.asked)”"
@@ -206,7 +210,7 @@ struct PillView: View {
         let asks = asksBack
         return HStack(spacing: 7) {
             Image(systemName: asks ? "hand.point.right.fill" : "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(asks ? Look.ask : Look.calm)
-            Text(asks ? (desk.mostlyTypes ? "Type your answer below." : "Hold \(desk.keyChoice.label) and tell me, or type it below.") : brain.phase == .trouble ? "Try again whenever you like." : "Nothing you need to do.")
+            Text(brain.studio.ready != nil ? "It's saved in Documents, in Made by Freebird." : asks ? (desk.mostlyTypes ? "Type your answer below." : "Hold \(desk.keyChoice.label) and tell me, or type it below.") : brain.phase == .trouble ? "Try again whenever you like." : "Nothing you need to do.")
                 .font(.system(size: 14, weight: .medium)).foregroundStyle(asks ? Look.ink : Look.soft).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -238,6 +242,36 @@ struct PillView: View {
     private func low(_ e: Brain.Energy) -> some View {
         let when = e.leastRefills.map { " More at \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? ""
         return Text("Your ChatGPT plan is running low.\(when)").font(.system(size: 13)).foregroundStyle(Look.soft)
+    }
+
+    // MARK: What it is making
+
+    /// The page itself, appearing and getting better while they watch.
+    @ViewBuilder private var studio: some View {
+        let j = brain.studio.job, r = brain.studio.ready
+        if let i = j?.preview ?? r?.preview, !desk.listening {
+            let k = min(420 / max(1, i.size.width), 270 / max(1, i.size.height))        // the frame hugs the page
+            Button { if let f = r?.made.file { desk.openFile(f) } } label: {
+                Image(nsImage: i).resizable().interpolation(.high).frame(width: i.size.width * k, height: i.size.height * k)
+                    .clipShape(RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Look.line)).shadow(color: .black.opacity(0.18), radius: 9, y: 4)
+                    .id(j?.draft ?? 0).transition(.opacity)
+            }.buttonStyle(.plain).allowsHitTesting(r != nil).frame(maxWidth: .infinity).animation(still ? nil : .easeInOut(duration: 0.45), value: j?.draft)
+                .accessibilityLabel(r == nil ? "The page so far" : "Open it")
+        }
+        if let j {
+            HStack(spacing: 9) {
+                ProgressView().controlSize(.small)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("You don't need to do anything.").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.ink)
+                    Text("\(j.stage). This takes a minute or two, and you can ask me other things.").font(.system(size: 13)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else if let r, brain.phase == .done, !desk.listening {
+            HStack(spacing: 12) {
+                big("Open it", Look.calm, filled: true) { desk.openFile(r.made.file) }
+                big("Change something", Look.calm, filled: false) { if desk.mostlyTypes { desk.startTyping() } else { desk.tapOrb() } }
+            }
+        }
     }
 
     // MARK: The plan
@@ -292,7 +326,7 @@ struct PillView: View {
 
     // MARK: Controls
 
-    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble || asksBack ? Look.ask : Look.calm }
+    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble || asksBack && !making ? Look.ask : Look.calm }
     private func orb(_ d: CGFloat) -> some View {
         Button { desk.tapOrb() } label: {
             ZStack {
@@ -305,7 +339,7 @@ struct PillView: View {
     private var symbol: String {
         switch brain.phase {
         case .asking: return "questionmark"
-        case .done: return asksBack ? "questionmark" : "checkmark"
+        case .done: return making ? "paintbrush.pointed.fill" : asksBack ? "questionmark" : "checkmark"
         case .trouble: return "exclamationmark"
         case .thinking: return "ellipsis"
         default: return "mic.fill"
@@ -378,7 +412,7 @@ struct PillView: View {
         switch brain.phase {
         case .asking: return "or type your answer"
         case .working, .thinking: return "Add something, or type stop"
-        case .done, .trouble: return asksBack ? "Type your answer" : "What's next?"
+        case .done, .trouble: return brain.studio.ready != nil ? "Tell me what to change" : asksBack ? "Type your answer" : "What's next?"
         case .resting: return "What can I do for you?"
         }
     }

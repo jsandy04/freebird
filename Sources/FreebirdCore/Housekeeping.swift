@@ -17,6 +17,8 @@ public enum Housekeeping {
         // A report is for sending once. It goes away after a week, if it is still the one Freebird made.
         let r = desktop.appending(path: "Freebird report.txt")
         if old(r, 7), (try? String(contentsOf: r, encoding: .utf8))?.hasPrefix("Freebird report, version ") == true { drop(r) }
+        // Drafts from things it made. The finished files in Documents are theirs and stay.
+        for f in ((try? fm.contentsOfDirectory(atPath: app.appending(path: "Making").path)) ?? []) where UUID(uuidString: f) != nil { let u = app.appending(path: "Making/" + f); if old(u, 120) { drop(u) } }
         // The working folder is only for the engine. Nothing in it is theirs.
         for f in ((try? fm.contentsOfDirectory(atPath: app.appending(path: "Work").path)) ?? []) { let u = app.appending(path: "Work/" + f); if old(u, 2) { drop(u) } }
         return gone

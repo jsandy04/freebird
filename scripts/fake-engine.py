@@ -2,7 +2,7 @@
 # Stands in for the ChatGPT engine so the conversation can be tested for free. It copies the real one's bad habit:
 # when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
 import json, os, re, sys, threading, time
-lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []
+lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set()
 def out(o):
     with lock: sys.stdout.write(json.dumps(o) + '\n'); sys.stdout.flush()
 def rec(s): open(os.environ['FAKE_LOG'], 'a').write(s + '\n')
@@ -14,6 +14,20 @@ def tool(t, th, name, args, wait=8):
     out({'id': i, 'method': 'item/tool/call', 'params': {'threadId': th, 'turnId': t, 'callId': str(i), 'tool': name, 'arguments': args}}); e.wait(wait)
 def end(t, th, status='completed'):
     if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': status, 'items': []}}})
+PAGE = "<style>body{width:816px;height:1056px;font-family:'Avenir Next';background:#fbf7f0;color:#1d2a2c;position:relative}h1{font:700 %s/1 Didot;margin:90px 60px 20px;white-space:nowrap}p{font-size:26px;margin:14px 60px}</style><h1>%s</h1><p>Saturday, 11 to 2</p><p>14 Saguaro Lane</p><p style='position:absolute;left:0;bottom:60px;font-size:16px'>Ana Reyes, Saguaro Realty. Equal Housing Opportunity.</p>"
+def design(t, th, text):
+    out({'method': 'turn/started', 'params': {'threadId': th, 'turn': {'id': t, 'status': 'inProgress', 'items': []}}}); time.sleep(.3)
+    if 'CHANGE an earlier page' in text: tool(t, th, 'show_page', {'html': PAGE % ('84px', 'Open Sunday')}); tool(t, th, 'finished', {'note': 'changed'}); return end(t, th)
+    if 'GIVE UP' in text: quitters.add(th)
+    if th in quitters: return end(t, th)
+    if 'CRASH' in text: os._exit(1)
+    if 'STUCK' in text: return
+    if 'SLOW' in text: time.sleep(2); say(t, th, 'LATE WORDS from the designer'); tool(t, th, 'show_page', {'html': 'x'}); rec('LATE ' + results[-1][:120]); return end(t, th)
+    if 'ENDLESS' in text:
+        for _ in range(12): tool(t, th, 'show_page', {'html': PAGE % ('118px', 'Open House')}); rec('AGAIN ' + results[-1][:120])
+        return end(t, th)
+    tool(t, th, 'show_page', {'html': PAGE % ('240px', 'Open House')}); rec('BROKEN ' + results[-1][:600]); tool(t, th, 'finished', {'note': 'too soon'}); rec('EARLY ' + results[-1][:300])
+    tool(t, th, 'show_page', {'html': PAGE % ('118px', 'Open House')}); rec('FIXED ' + results[-1][:300]); tool(t, th, 'finished', {'note': 'good'}); end(t, th)
 def job(t, th, text):
     out({'method': 'turn/started', 'params': {'threadId': th, 'turn': {'id': t, 'status': 'inProgress', 'items': []}}}); time.sleep(.2)
     if 'NOT FOR YOU' in text: tool(t, th, 'stay_quiet', {}); say(t, th, 'Okay.'); return end(t, th)
@@ -23,6 +37,9 @@ def job(t, th, text):
         rounds[0] += 1; more = rounds[0] < 4
         tool(t, th, 'save_progress', {'job': 'The long job', 'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
         say(t, th, f'Part {rounds[0]} is done.' if more else 'All four parts are done.'); return end(t, th)
+    if 'MAKE' in text:
+        a = {'title': 'Saturday open house flyer', 'what': 'GIVE UP' if 'GIVE UP' in text else next((w for w in ('SLOW', 'STUCK', 'CRASH', 'ENDLESS') if w in text), 'A flyer'), 'facts': 'Saturday 11 to 2', 'size': 'flyer', 'files': [], 'qr_link': '', 'change_of': 'open house flyer' if 'AGAIN' in text else ''}
+        tool(t, th, 'make', a); rec('MADE ' + results[-1][:200]); say(t, th, "I'm making it now."); return end(t, th)
     if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)
@@ -46,10 +63,10 @@ for line in sys.stdin:
     if k == 'config/read': r = {'config': {}}
     elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
     elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': 10}, 'secondary': {'usedPercent': 10}}}
-    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}
+    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
     elif k == 'turn/start':
         n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('START ' + x.replace('\n', ' ')); r = {'turn': {'id': t}}
-        threading.Thread(target=job, args=(t, p['threadId'], x), daemon=True).start()
+        threading.Thread(target=design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
     elif k == 'turn/steer':
         t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))
         def quit_early(t=t, th=p['threadId']): time.sleep(.3); live.get(t) and (say(t, th, 'Sure, got it.'), end(t, th))

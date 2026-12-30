@@ -17,6 +17,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
+- **It makes things.** "Make a flyer for my open house Saturday." You watch it take shape, and it looks over its own work before it's done: nothing cut off, no missing photos, a QR code that really scans. Flyers, postcards, signs, letters and pictures for social media, saved in Documents, in a folder called Made by Freebird. Then say "make the date bigger."
 - **You can undo.** After it sorts your files, one button puts them all back. It can't delete or replace anything when it does that.
 - **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember**.
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
