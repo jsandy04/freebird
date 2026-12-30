@@ -134,9 +134,10 @@ Task { @MainActor in
         // Making things: a second conversation does it, while the first stays free
         _ = NSApplication.shared; let oldHome = Tidy.home; Tidy.home = dir.path; defer { Tidy.home = oldHome }
         func log() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
-        var told: [(Studio.Made?, String)] = []; brain.studio.onDone = { told.append(($0, $1)) }
+        var told: [(Studio.Made?, String)] = [], thens: [String] = []; brain.studio.onDone = { told.append(($0, $1)); thens.append($2) }
         @MainActor func made(_ n: Int, _ s: Double = 20) async { let e = Date().addingTimeInterval(s); while told.count < n, Date() < e { await pause(0.1) } }
         brain.startFresh(); brain.hear("MAKE FLYER"); await finish(); expect(brain.studio.job != nil && !brain.busy && brain.saying == "I'm making it now.", "starts making it and is free right away")
+        expect(log().contains("HOVER") && log().contains("finishes by itself") && !log().contains("you said there is more") && !brain.memory.jobs.contains { $0.name == "Flyer" }, "lets it go instead of checking on it over and over")
         brain.hear("are you working on it?"); expect(brain.saying.contains("I'm making Saturday open house flyer right now"), "knows it is still being made")
         await made(1); let file = told.first?.0?.file ?? "", pdf = PDFDocument(url: URL(fileURLWithPath: file))
         expect(log().contains("BROKEN") && log().contains("runs off the page") && log().contains("inputImage"), "the designer sees its page and what is wrong with it")
@@ -152,7 +153,10 @@ Task { @MainActor in
         let spare = dir.appending(path: "Making/\(brain.studio.all.first?.id ?? "none")/good.html"), kept = try? Data(contentsOf: spare); try? FileManager.default.removeItem(at: spare)
         let gone = await brain.studio.start(.init(title: "x", what: "Bigger", facts: "", size: "flyer", change: "open house flyer")); try? kept?.write(to: spare)
         expect(kept != nil && !gone.0 && gone.1.contains("Offer to make a new one") && brain.studio.job == nil, "never quietly starts over when the old draft is gone")
-        var n = told.count; brain.startFresh(); brain.hear("MAKE FLYER ENDLESS"); await finish(); await made(n + 1)
+        var n = told.count; brain.startFresh(); brain.hear("MAKE FLYER AGAIN AND SEND"); await finish(); await made(n + 1)
+        if let m = told.last?.0 { brain.finishedMaking(m, told.last!.1, then: thens.last!) }; await pause(0.3); await finish()
+        expect(thens.last == "Email it to Maria" && log().contains("THEN (From the app") && brain.saying == "It is ready to send to Maria." && brain.asked == told.last?.0?.title, "goes on to email it by itself once it is done")
+        n = told.count; brain.startFresh(); brain.hear("MAKE FLYER ENDLESS"); await finish(); await made(n + 1)
         expect(told.last?.0 != nil && log().contains("No more drafts"), "can't go on making drafts forever")
         n = told.count; brain.studio.patience = 1.5; brain.startFresh(); brain.hear("MAKE FLYER STUCK"); await finish(); await made(n + 1)
         expect(told.last?.0 == nil && told.last?.1.contains("got stuck") == true && brain.studio.job == nil, "says so when it gets stuck")

@@ -6,14 +6,14 @@ import PDFKit
 /// designing while the first one stays free to talk. It has only three tools, so all it can do is draw a page and look at it.
 @MainActor
 public final class Studio: ObservableObject {
-    public struct Order { public var title: String, what: String, facts: String, size: String, files: [String], link: String, change: String
-        public init(title: String, what: String, facts: String, size: String, files: [String] = [], link: String = "", change: String = "") { self.title = title; self.what = what; self.facts = facts; self.size = size; self.files = files; self.link = link; self.change = change } }
+    public struct Order { public var title: String, what: String, facts: String, size: String, files: [String], link: String, change: String, then: String
+        public init(title: String, what: String, facts: String, size: String, files: [String] = [], link: String = "", change: String = "", then: String = "") { self.title = title; self.what = what; self.facts = facts; self.size = size; self.files = files; self.link = link; self.change = change; self.then = then } }
     public struct Made: Codable, Equatable { public let id: String, title: String, size: String, file: String, link: String, touched: Date }
-    public struct Job { public let id: String, title: String; public var stage: String, preview: NSImage?; let size: Press.Size, folder: URL, link: String, old: Made?, thread: String; public internal(set) var draft = 0; var refused = 0, nudged = false, clean = false, last: Press.Proof? }
+    public struct Job { public let id: String, title: String; public var stage: String, preview: NSImage?; let size: Press.Size, folder: URL, link: String, old: Made?, thread: String; public internal(set) var draft = 0; var refused = 0, nudged = false, clean = false, last: Press.Proof?, then = "" }
     @Published public private(set) var job: Job?
     @Published public private(set) var ready: (made: Made, preview: NSImage?)?
-    /// (what was made, a sentence to say). An empty file name means it didn't work out.
-    public var onDone: ((Made?, String) -> Void)?
+    /// (what was made, a sentence to say, what they wanted done with it next). Nothing made means it didn't work out.
+    public var onDone: ((Made?, String, String) -> Void)?
     private unowned let brain: Brain
     private let work: URL, out: URL, press = Press(), awake = Awake("Freebird is making something"), fm = FileManager.default
 
@@ -55,7 +55,7 @@ public final class Studio: ObservableObject {
         do {
             let thread = try await brain.helperThread(instructions: Self.designer, tools: Self.tools, cwd: folder) { [weak self] m, p, id in self?.heard(m, p, id) }
             job = Job(id: id, title: old?.title ?? o.title, stage: old == nil ? "Picking the look" : "Making your change", preview: old.flatMap { Press.picture(file: $0.file, width: 700) }, size: size, folder: folder, link: link, old: old, thread: thread)
-            ready = nil; awake.set(true); watch(id)
+            job?.then = o.then; ready = nil; awake.set(true); watch(id)
             var t = "Make: \(o.what)\nSize: \(size.about). The page is exactly \(size.w) by \(size.h) px\(size.name == "letter" ? " and may run onto more pages of the same size" : "").\n\nFACTS (use only these; leave out anything that isn't here):\n\(o.facts)\n"
             if !notes.isEmpty { t += "\nPICTURES you may use, shown below in order:\n" + notes.joined(separator: "\n") + "\n" }
             if !link.isEmpty { t += "\nA QR code that opens \(link) is in qr1.png. Show it at least 110 px wide, on plain white, with a few words saying what it opens.\n" }
@@ -147,10 +147,10 @@ public final class Studio: ObservableObject {
         // What a later change starts from. A change that goes wrong never replaces it.
         let good = j.folder.appending(path: "good.html"); try? fm.removeItem(at: good); try? fm.copyItem(at: j.folder.appending(path: "page.html"), to: good)
         ready = (made, l.picture); brain.endHelper(j.thread); job = nil; awake.set(false); brain.log?("STUDIO saved after \(j.draft) drafts")
-        onDone?(made, j.old == nil ? "Your \(Self.word(j.size.name)) is ready! Want anything changed?" : "Changed! Is that what you had in mind?")
+        onDone?(made, j.old == nil ? "Your \(Self.word(j.size.name)) is ready! Want anything changed?" : "Changed! Is that what you had in mind?", j.then)
     }
     private static func word(_ s: String) -> String { ["flyer": "flyer", "flyer_wide": "flyer", "half_sheet": "half sheet", "postcard": "postcard", "sign": "sign", "letter": "letter", "square_post": "post", "story": "story", "wide_post": "picture"][s] ?? "page" }
-    private func fail(_ s: String) { if let j = job { brain.endHelper(j.thread); if j.old == nil { try? fm.removeItem(at: j.folder) } }; job = nil; awake.set(false); brain.log?("STUDIO failed"); onDone?(nil, s) }
+    private func fail(_ s: String) { if let j = job { brain.endHelper(j.thread); if j.old == nil { try? fm.removeItem(at: j.folder) } }; job = nil; awake.set(false); brain.log?("STUDIO failed"); onDone?(nil, s, "") }
 
     // MARK: The designer
 

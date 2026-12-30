@@ -37,9 +37,10 @@ def job(t, th, text):
         rounds[0] += 1; more = rounds[0] < 4
         tool(t, th, 'save_progress', {'job': 'The long job', 'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
         say(t, th, f'Part {rounds[0]} is done.' if more else 'All four parts are done.'); return end(t, th)
+    if 'Email it to Maria' in text: rec('THEN ' + text[:400]); say(t, th, 'It is ready to send to Maria.'); return end(t, th)
     if 'MAKE' in text:
-        a = {'title': 'Saturday open house flyer', 'what': 'GIVE UP' if 'GIVE UP' in text else next((w for w in ('SLOW', 'STUCK', 'CRASH', 'ENDLESS') if w in text), 'A flyer'), 'facts': 'Saturday 11 to 2', 'size': 'flyer', 'files': [], 'qr_link': '', 'change_of': 'open house flyer' if 'AGAIN' in text else ''}
-        tool(t, th, 'make', a); rec('MADE ' + results[-1][:200]); say(t, th, "I'm making it now."); return end(t, th)
+        a = {'title': 'Saturday open house flyer', 'what': 'GIVE UP' if 'GIVE UP' in text else next((w for w in ('SLOW', 'STUCK', 'CRASH', 'ENDLESS') if w in text), 'A flyer'), 'facts': 'Saturday 11 to 2', 'size': 'flyer', 'files': [], 'qr_link': '', 'change_of': 'open house flyer' if 'AGAIN' in text else '', 'then': 'Email it to Maria' if 'SEND' in text else ''}
+        tool(t, th, 'make', a); rec('MADE ' + results[-1][:200]); tool(t, th, 'save_progress', {'job': 'Flyer', 'where_things_stand': 'Flyer started', 'next': 'Check the finished flyer', 'status': 'more_to_do'}); rec('HOVER ' + results[-1][:200]); say(t, th, "I'm making it now."); return end(t, th)
     if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)

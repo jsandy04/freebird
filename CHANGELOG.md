@@ -1,11 +1,12 @@
 # Changelog
 
-## Next
+## 0.2.0 (December 30, 2026)
 
 - It can make things: flyers, postcards, signs, letters and social media pictures. A second conversation on the same plan does the designing, so you can keep talking to the bird while it works. That designer can only draw a page and look at it. It can't use your apps, files or the internet.
 - You see the page on the card from the first draft on. When it's done it opens, and you can say what to change. Changes update the same file.
 - Every draft is checked before it can be called finished: text off the page, cut off or overlapping, tiny print, missing or squashed photos, placeholder words, and QR codes that don't scan.
 - Finished files go in Documents, in "Made by Freebird", as print-ready PDFs or pictures. Your own photos are copied, never changed. Working drafts are cleared after about four months.
+- Say "make a flyer and email it to Maria" and it goes on to the email by itself once the flyer is done. Sending still asks first.
 - Say "stop" to stop it. It also stops itself after 8 drafts, or 4 minutes without a new one.
 
 ## 0.1.8 (December 30, 2026)

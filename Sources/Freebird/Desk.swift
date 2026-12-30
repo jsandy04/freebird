@@ -71,7 +71,7 @@ final class Desk: ObservableObject {
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
-        brain.studio.onDone = { [weak self] made, words in self?.finishedMaking(made, words) }
+        brain.studio.onDone = { [weak self] made, words, then in self?.finishedMaking(made, words, then) }
         listener.onWords = { [weak self] w in guard let self else { return }; if w != self.words { self.lastWord = Date() }; self.words = w }
         listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level); if l > 0.42 { self.lastSound = Date() } }
         listener.onReady = { [weak self] in
@@ -152,13 +152,13 @@ final class Desk: ObservableObject {
     /// True when the box should have the keyboard. After a tap it listens and is ready for typing, whichever comes first.
     var wantsKeyboard: Bool { typing || listening && handsFree }
     /// Opens it in front of them once they aren't in the middle of something else.
-    private func finishedMaking(_ made: Studio.Made?, _ words: String) {
+    private func finishedMaking(_ made: Studio.Made?, _ words: String, _ then: String) {
         Task {
             let end = Date().addingTimeInterval(900)
             while brain.busy || brain.question != nil || listening || speaker.isSpeaking, Date() < end { try? await Task.sleep(for: .milliseconds(300)) }
             if let made { openFile(made.file) }
             shown = true; note = nil
-            brain.announce(words, about: made?.title ?? "What you asked me to make", tell: made.map { "\"\($0.title)\" is finished, saved as \(($0.file as NSString).abbreviatingWithTildeInPath), and open on their screen." } ?? "The last thing you tried to make didn't work out.")
+            brain.finishedMaking(made, words, then: then)
         }
     }
     /// Replaced only by the tester.

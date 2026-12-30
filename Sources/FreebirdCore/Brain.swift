@@ -184,6 +184,14 @@ public final class Brain: ObservableObject {
         } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
         else { begin(full, shown: text) }
     }
+    /// Something it was making is done. Goes on with the rest of what they asked, such as emailing it, or just tells them.
+    public func finishedMaking(_ made: Studio.Made?, _ words: String, then: String) {
+        guard !busy, question == nil else { return }
+        guard let made else { announce(words, about: "What you asked me to make", tell: "The last thing you tried to make didn't work out."); return }
+        let place = "\"\(made.title)\" is finished, saved as \((made.file as NSString).abbreviatingWithTildeInPath), and open on their screen."
+        if then.isEmpty { announce(words, about: made.title, tell: place) }
+        else { begin("(From the app: \(place) Before it was made they also asked you to do this with it: \(then). Do that now, without waiting for them to say so. Sending still needs their yes.)", shown: made.title) }
+    }
     private func news() -> String { defer { meanwhile = "" }; return meanwhile.isEmpty ? "" : "\n(\(meanwhile))" }
     /// Answers "are you working on it?" from what is really going on, without disturbing the work.
     private func reassure() {
@@ -202,7 +210,7 @@ public final class Brain: ObservableObject {
         let n = putBackable, was = asked; putBackable = 0; saying = "Putting it all back…"
         Task { let r = await Task.detached { Tidy.undo(batches: n) }.value; memory.log(asked: "Put it all back (\(was))", result: r); saying = r; phase = .done; onSay?(r, true) }
     }
-    private var moreToDo = false
+    private var moreToDo = false, lastDid = ""
     private var nudged = false, nudgedAt = 0, carriedOn = 0, lastStep = Date()
     private var pulse: Task<Void, Never>?
     public let awake = Awake()
@@ -391,10 +399,10 @@ public final class Brain: ObservableObject {
 
     private func work(_ name: String, _ a: JSON, _ mine: String?) async -> (Bool, String) {
         func stopped() -> Bool { turn == nil || turn != mine }
-        let title = a["title"] as? String ?? ""
+        let title = a["title"] as? String ?? ""; lastDid = name
         if name == "make" {
             let step = begun(title.isEmpty ? "Getting started on it" : "Making \(title)"); defer { ended(step) }; log?("DOES make")
-            return await studio.start(.init(title: title, what: a["what"] as? String ?? "", facts: a["facts"] as? String ?? "", size: a["size"] as? String ?? "flyer", files: a["files"] as? [String] ?? [], link: a["qr_link"] as? String ?? "", change: a["change_of"] as? String ?? ""))
+            return await studio.start(.init(title: title, what: a["what"] as? String ?? "", facts: a["facts"] as? String ?? "", size: a["size"] as? String ?? "flyer", files: a["files"] as? [String] ?? [], link: a["qr_link"] as? String ?? "", change: a["change_of"] as? String ?? "", then: a["then"] as? String ?? ""))
         }
         if name == "check_mac" {
             let step = begun(title.isEmpty ? "Checking how your Mac is doing" : title); defer { ended(step) }
@@ -603,6 +611,9 @@ public final class Brain: ObservableObject {
             let h = memory.search(s("words")); done(true, h.isEmpty ? "Nothing found." : h.joined(separator: "\n"))
         case "save_progress":
             guard !steps.isEmpty else { done(true, "Not needed for a chat."); return }   // only real work counts
+            if lastDid == "make", let j = studio.job, s("status") != "finished" {       // it isn't this one's job any more
+                done(true, "Not needed. \"\(j.title)\" finishes by itself and the app shows it to them, so don't wait for it, look for it or check on it. If they asked for something else as well, do that now. If not, say one short sentence and end your turn."); return
+            }
             moreToDo = s("status") == "more_to_do"
             memory.setJob(s("job"), state: s("where_things_stand"), next: s("next"), open: s("status") != "finished")
             memory.setLeftOff(s("where_things_stand") + (s("next").isEmpty ? "" : " Next: " + s("next"))); savedProgress = true; done(true, "Saved.")
