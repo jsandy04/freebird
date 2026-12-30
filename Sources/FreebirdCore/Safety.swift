@@ -17,7 +17,8 @@ public enum Safety {
     private static let secretPatterns: [NSRegularExpression] = [
         #"\b\d{3}[- ]\d{2}[- ]\d{4}\b"#,                                       // SSN
         #"\b(?:\d[ -]?){13,19}\b"#,                                           // card number
-        #"(?i)\b(pass ?word|pass ?code|pin|cvv|cvc|ssn|social security|routing|account (?:number|no\.?|#))\b[^.\n]{0,24}?[:=#]?\s*(?:is|was|to)?\s*\S*\d\S*"#,
+        #"(?i)\b(pass ?word|pass ?code|cvv|cvc|ssn|social security|routing|account (?:number|no\.?|#))\b[^.\n]{0,24}?[:=#]?\s*(?:is|was|to)?\s*\S*\d\S*"#,
+        #"(?i)\bpin(?: code| number)?\s*(?:is|was|:|=|#)?\s*#?\d{3,}\b"#,        // but not "put a pin in it"
         #"(?i)\b(pass ?word|pass ?code|pass ?phrase)(?:['’]s)?\s*(?:is|was|:|=)\s*\S+"#,
         #"(?i)\b(pass ?word|pass ?code|pass ?phrase)['’]s\s+\S+"#,
         #"(?i)\b(lock ?box|gate|door|alarm|garage|entry|building|security|wi-?fi|safe|access|login|verification)\s*(?:code|pin|key|combo|combination|number)\b[^.\n]{0,16}?\S*\d\S*"#,

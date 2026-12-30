@@ -61,6 +61,7 @@ final class Desk: ObservableObject {
         voice = UserDefaults.standard.string(forKey: "voice") ?? "marin"
         mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
         waitForDone = UserDefaults.standard.bool(forKey: "waitForDone")
+        if given == nil, brain.memory.takeWaitRule() { waitForDone = true }
         speaker.isOn = talksBack
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
@@ -103,6 +104,9 @@ final class Desk: ObservableObject {
         speaker.stop(); voice = v; trying = v
         speaker.say("Hi, I'm Freebird. What can I do for you today?") { [weak self] in if self?.trying == v { self?.trying = nil } }
     }
+    /// Stops reading this one out loud. The words stay, and the voice stays on for next time.
+    func hush() { speaker.stop(); talking = false }
+    @Published private(set) var talking = false
     func wordsOnly() { trying = nil; talksBack = false }
 
     // MARK: Talking
@@ -222,7 +226,9 @@ final class Desk: ObservableObject {
         let theirs = brain.question?.theirPart == true       // their hands are busy somewhere else, so keep out of the way
         if expects, !theirs, !typing, Date().timeIntervalSince(typedLast) < 25 { startTyping() }
         if theirs, typing { typing = false }
+        talking = talksBack
         speaker.say(t) { [weak self] in
+            self?.talking = false
             guard let self, expects, !theirs, !self.mostlyTypes, !self.listening, !self.typing, self.talksBack, Listener.hasMicrophone, Listener.microphoneAllowed else { return }
             self.handsFree = true; self.listen()
         }
@@ -248,7 +254,7 @@ final class Desk: ObservableObject {
         let today = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
         guard store.double(forKey: "offered") < today else { return }
         store.set(today, forKey: "offered")
-        let s = brain.memory.leftOff
+        let j = brain.memory.jobs.first { $0.open }, s = j.map { "\($0.name): \($0.state)" + ($0.next.isEmpty ? "" : " Next: \($0.next)") } ?? brain.memory.leftOff
         if !s.isEmpty { pickUp = s }
     }
     func takePickUp(_ yes: Bool) { let had = pickUp != nil; pickUp = nil; if yes && had { brain.hear("Let's pick up where we left off.") } }

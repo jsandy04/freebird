@@ -126,6 +126,11 @@ public final class Hands: @unchecked Sendable {
         return String(s.prefix(limit))
     }
 
+    /// What to call something. A button for picking a file is titled "no file selected", so say what it is for, and what is in it.
+    private static func name(_ n: Node) -> String {
+        if n.sub == "AXFileUploadButton" { return (n.desc.isEmpty ? "Choose a file" : n.desc) + " (attach: \(n.title.isEmpty ? n.value : n.title))" }
+        return [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
+    }
     private static let kinds: [String: String] = [
         kAXButtonRole: "button", "AXLink": "link", kAXTextFieldRole: "field", kAXTextAreaRole: "text box", kAXCheckBoxRole: "checkbox", kAXRadioButtonRole: "choice",
         kAXPopUpButtonRole: "menu button", kAXMenuButtonRole: "menu button", kAXComboBoxRole: "field", kAXMenuItemRole: "menu item", kAXDisclosureTriangleRole: "expander", kAXSliderRole: "slider",
@@ -171,7 +176,7 @@ public final class Hands: @unchecked Sendable {
                 if var k = Self.kinds[n.role] {
                     if n.sub == "AXSwitch" { k = "switch" }
                     if n.sub == "AXTabButton" || (inTabs && n.role == kAXRadioButtonRole) { k = "tab" }
-                    var label = [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
+                    var label = Self.name(n)
                     if label.isEmpty, k != "field", k != "text box" { label = words(under: n.kids) }
                     if label.isEmpty, k != "field", k != "text box" { label = str(e, kAXHelpAttribute) }
                     if k == "tab" { tabs.append(label); if want.isEmpty && !(n.value == "1" || n.picked) && tabs.count > 12 { return } }
@@ -210,6 +215,45 @@ public final class Hands: @unchecked Sendable {
     public private(set) var host = ""
     /// A box on this page has words in it, so "Reply" or "Comment" would post them.
     public var hasDraft: Bool { items.values.contains { ["text box", "field"].contains($0.role) && $0.web && !$0.secure && !node($0.el).value.isEmpty } }
+    /// The "open a file" window, if one is showing.
+    private func filePanel() -> AXUIElement? {
+        func look(_ e: AXUIElement, _ d: Int) -> AXUIElement? {
+            if ["open-panel", "NSOpenPanel", "OpenPanel"].contains(str(e, "AXIdentifier")) { return e }
+            guard d < 3 else { return nil }
+            for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).prefix(60) where [kAXSheetRole, kAXWindowRole, kAXGroupRole].contains(str(c, kAXRoleAttribute)) { if let f = look(c, d + 1) { return f } }
+            return nil
+        }
+        for w in (get(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement]) ?? [] { if let f = look(w, 0) { return f } }
+        return nil
+    }
+    public var choosing: Bool { filePanel() != nil }
+    private func inside(_ e: AXUIElement, _ d: Int = 0, _ ok: (AXUIElement) -> Bool) -> AXUIElement? {
+        if ok(e) { return e }; guard d < 14 else { return nil }
+        for c in ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).prefix(200) { if let f = inside(c, d + 1, ok) { return f } }
+        return nil
+    }
+    private func pressPanel(_ id: String) { if let p = filePanel(), let b = inside(p, 0, { str($0, "AXIdentifier") == id }) { AXUIElementPerformAction(b, kAXPressAction as CFString) } }
+    /// Types the file's place into that window and picks it. Only ever used while `choosing` is true.
+    public func choose(_ path: String) async throws {
+        func rest(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
+        func giveUp(_ s: String) async -> Failure { pressPanel("CancelButton"); await rest(500); if choosing { pressPanel("CancelButton") }; return Failure(s + " I closed that window.") }      // never leave it stuck open
+        NSRunningApplication(processIdentifier: pid)?.activate(); await rest(350)
+        guard let panel = filePanel(), inFront() == pid else { throw Failure("The window for picking a file isn't in front.") }
+        // It often opens without the keyboard. Its search box is a safe place to click.
+        if let s = inside(panel, 0, { str($0, kAXSubroleAttribute) == "AXSearchField" || str($0, "AXIdentifier") == "Search" || str($0, kAXDescriptionAttribute) == "Search" }) {
+            AXUIElementSetAttributeValue(s, kAXFocusedAttribute as CFString, kCFBooleanTrue); await rest(150)
+            let f = box(get(s, kAXPositionAttribute), get(s, kAXSizeAttribute)); if f.width > 4 { tap(f, 1); await rest(250) }
+        }
+        inFrontOnly = true; defer { inFrontOnly = false }
+        key("cmd+shift+g"); await rest(900)
+        let name = (path as NSString).lastPathComponent
+        await write(path); await rest(700); key("return"); await rest(1000)
+        guard let p = filePanel() else { return }
+        // Only go ahead if it really landed on that file.
+        guard inside(p, 0, { [kAXTextFieldRole, kAXStaticTextRole].contains(str($0, kAXRoleAttribute)) && str($0, kAXValueAttribute) == name }) != nil else { throw await giveUp("I couldn't find \(name) in the window for picking a file.") }
+        pressPanel("OKButton"); for _ in 0..<15 { await rest(200); if !choosing { return } }
+        throw await giveUp("That file couldn't be picked.")
+    }
     /// Something has been written in this window, so a button with no name might be the one that sends it.
     public var hasWords: Bool { hasDraft || items.values.contains { $0.role == "text box" && !$0.web && !$0.secure && !node($0.el).value.isEmpty } }
     /// For a button with no words, whatever the page's own code calls it, such as "send-btn".
@@ -220,7 +264,7 @@ public final class Hands: @unchecked Sendable {
     }
     /// What an item says right now. Pages often reuse one button, so "Next" can turn into "Submit".
     public func labelNow(_ it: Item) -> String {
-        let n = node(it.el), own = [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
+        let n = node(it.el), own = Self.name(n)
         return own.isEmpty ? (words(under: n.kids).isEmpty ? str(it.el, kAXHelpAttribute) : words(under: n.kids)) : own
     }
 
@@ -268,7 +312,9 @@ public final class Hands: @unchecked Sendable {
             guard let it = item(s.on) else { throw Failure("Say which item to click.") }
             if ["field", "text box"].contains(it.role) { AXUIElementSetAttributeValue(it.el, kAXFocusedAttribute as CFString, kCFBooleanTrue); if isFocused(it.el) { return } }
             var names: CFArray?; AXUIElementCopyActionNames(it.el, &names)
-            if s.kind == .click, (names as? [String] ?? []).contains(kAXPressAction) {
+            // Web pages only open the "pick a file" window for a real mouse click.
+            let picker = it.web && it.label.contains("(attach: ") && !quiet || it.web && it.label.range(of: #"(?i)\b(attach|upload|choose (a )?files?|browse|add (files?|photos?|images?))\b"#, options: .regularExpression) != nil && !quiet
+            if s.kind == .click, !picker, (names as? [String] ?? []).contains(kAXPressAction) {
                 let r = AXUIElementPerformAction(it.el, kAXPressAction as CFString)
                 if r == .success || r == .cannotComplete { return }     // cannotComplete: it opened something and is waiting
             }
@@ -411,7 +457,7 @@ public final class Hands: @unchecked Sendable {
         for c in s {
             if halted { return }
             var u = Array(String(c).utf16)
-            for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down); e?.flags = []; e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u); e?.postToPid(pid) }
+            for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down); e?.flags = []; e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u); deliver(e) }
             try? await Task.sleep(for: .milliseconds(9))
         }
     }
@@ -422,6 +468,9 @@ public final class Hands: @unchecked Sendable {
         "s": 1, "t": 17, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16, "z": 6, "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
         ",": 43, ".": 47, "/": 44, "-": 27, "=": 24, "[": 33, "]": 30,
     ]
+    /// The window for picking a file belongs to another program, so typing meant for it has to go to whatever is in front.
+    private var inFrontOnly = false
+    private func deliver(_ e: CGEvent?) { if inFrontOnly { e?.post(tap: .cghidEventTap) } else { e?.postToPid(pid) } }
     @discardableResult private func key(_ combo: String) -> Bool {
         let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
         guard let last = parts.last, let code = Self.codes[last] else { return false }
@@ -430,7 +479,7 @@ public final class Hands: @unchecked Sendable {
             switch m { case "cmd", "command": f.insert(.maskCommand); case "shift": f.insert(.maskShift); case "option", "alt": f.insert(.maskAlternate); case "ctrl", "control": f.insert(.maskControl); default: return false }
         }
         if code == 53 { lastEscape = Date() }
-        for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down); e?.flags = f; e?.postToPid(pid) }
+        for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down); e?.flags = f; deliver(e) }
         return true
     }
     private func menu(_ path: String) throws {

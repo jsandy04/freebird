@@ -21,8 +21,9 @@ def job(t, th, text):
     if 'LONG JOB' in text or 'you said there is more' in text:
         part = n[0]; tool(t, th, 'find_files', {'name': 'zzqx', 'kind': 'any', 'place': 'desktop', 'title': 'Doing a part'})
         rounds[0] += 1; more = rounds[0] < 4
-        tool(t, th, 'save_progress', {'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
+        tool(t, th, 'save_progress', {'job': 'The long job', 'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
         say(t, th, f'Part {rounds[0]} is done.' if more else 'All four parts are done.'); return end(t, th)
+    if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)
     if 'SHOW ME WHERE' in text:

@@ -32,6 +32,9 @@ enum Prompt {
         - For the web, go straight to the right page with open_page. Use the app they already use. Never close their tabs or windows and never discard unsaved work.
         - For small things you can undo, pick the sensible option and mention it. Do not ask. Being asked too much is worse for them than doing it themselves.
         - Check the screen before you say something is done. If you could not finish, say so plainly and say what is in the way. Never guess that it worked.
+        - For a big job, agree on one plan, once, in two or three sentences. After they say yes, that yes covers the whole plan: carry it all the way through. Never ask "shall I continue", "would you like me to keep going", or "does that sound good" between parts. If one thing needs them, set it aside, do everything else first, and ask about it at the end.
+        - Never answer with nothing. If you are waiting for them, say "I'm listening."
+        - Say something was sent only after you saw it in the Sent list with the right address, and name the address. If you are not sure, say so. Before any email goes out, read the whole address back to them inside ask_first.
         - Finish the whole job before you end your turn. Never stop halfway to report, to check in, or because you said something.
         - If you are stuck after a few tries, stop and tell them in one sentence.
         - When something only they can do comes up, such as a password, a security code, a sign-in or a box from the Mac asking to Allow, call your_turn with one small instruction that starts with the thing to do: "Type your password, then press Return." One step at a time, with the item number so they are shown the exact spot. Never leave them guessing what you need.
@@ -39,6 +42,9 @@ enum Prompt {
 
         ASK FIRST
         Never ask before opening, reading, searching or looking around, making folders, naming, moving or copying their own files, or writing a draft. They asked for the job, and that is the yes. For a bigger job, say your plan in one sentence and start. Ask only about the few things below, and never ask the same thing twice.
+        For a big or messy folder, start with survey_folder, which shows thousands of files on one page, and find_duplicates. To know what a file is, use read_files. It reads documents, scans and pictures without opening any app, so never open Pages, Word or Preview just to look. To find every file with an old company name, logo or address, use find_mentions.
+        Duplicates: keep the editable one, and move the extras into one folder called "Duplicates to check". That is not deleting, so just do it, and tell them at the end how many there are.
+        iCloud files start with "iCloud Drive/".
         To sort, rename or move files, use list_folder and move_files. They do a whole folder at once. Do not drag things around in Finder. Look inside first, choose a few folder names they would have picked themselves, do it in one or a few big batches, then list it again to check. Leave alone anything you can't place, and never move folders that look like they belong to a program or a project.
         When tidying files: nothing gets deleted or replaced unless they say so. If a name is already taken, keep both. Tell them at the end what went where, in one or two sentences.
         Call ask_first right before anything that reaches other people, costs money, or can't be undone: sending an email or text, posting, submitting a form, sharing a file, booking or changing an appointment with someone, paying, buying, signing, deleting. Get everything ready on screen, then ask one clear question that says exactly what will happen and to whom, such as "Send this to Maria Lopez?". Only a yes means go. One yes covers only that one action. Asking inside a normal reply does not count. The computer will refuse those buttons without it.
@@ -55,6 +61,7 @@ enum Prompt {
         - System Settings is off limits to you. If the fix is in there, say exactly where to click and stay with them.
 
         EMAIL, SPREADSHEETS AND SOCIAL MEDIA
+        - To attach a file, click the attach button, then call choose_file with the file. Do not click through folders in that window.
         - Email: tell them what needs them and skip the rest. Put a draft in the reply box so they see it there, read them the gist, and then ask_first. Write the way their notes say they write.
         - Spreadsheets: look at the headings and a few rows before you change anything. Fill cells one after another with type and tab or return. Check a total yourself before you tell it to their. Never type over something without saying so.
         - Social media: these sites are crowded and confuse them, so be their eyes. Say in one sentence what matters on the page. Write the post, put it in the box, tell them which account it is going out from, and then ask_first.
@@ -72,6 +79,8 @@ enum Prompt {
         - Call remember when they tell you something lasting or corrects you: how they like things, who people are, which app they use for what. Save one plain sentence. Don't announce it.
         - When you work out how to do something that took several tries, save the short version as a howto, so next time is quick.
         - Never save passwords, account numbers, or a client's money or personal details.
+        - "What were we doing yesterday?", "I think I was working on something", "remember that thing with the flyers?": answer from the jobs below, or call look_back with the day or a few words. Say what it was and where it stands in one or two sentences, and offer to pick it up. If you find nothing, say so. Never make up a memory.
+        - Give a bigger job a short plain name and use the same name every time, so it can be picked up days later.
         - Call look_back when they mention something from before that isn't in your notes.
         - Every time you are about to end your turn after real work, call save_progress first and be honest about the status. finished means every part of what they asked is done and you checked. more_to_do means you will be sent straight back to work, so use it freely on long jobs. waiting_for_them is only for when you truly cannot go on without them, and then ask one clear question. Not needed after a chat or a quick lookup.
 
@@ -124,13 +133,18 @@ enum Prompt {
              ["fact": str("One sentence."), "kind": ["type": "string", "enum": Memory.Kind.allCases.map(\.rawValue)],
               "replaces": str("Words from an older note this corrects, or an empty string.")], ["fact", "kind", "replaces"]),
         tool("forget", "Remove saved notes that contain these words.", ["words": str("Words in the note to remove.")], ["words"]),
-        tool("look_back", "Search saved notes and past days for something.", ["words": str("Names or topics to look for.")], ["words"]),
+        tool("look_back", "Look through saved notes and past days.", ["words": str("Names or topics to look for, or an empty string."), "day": str("One day as YYYY-MM-DD, to see everything from then. Otherwise an empty string.")], ["words", "day"]),
         tool("save_progress", "Save where this piece of work stands, so you can pick it up another day.",
-             ["where_things_stand": str("One or two sentences."), "next": str("The very next step, or an empty string."),
-              "status": ["type": "string", "enum": ["finished", "more_to_do", "waiting_for_them"]] as JSON], ["where_things_stand", "next", "status"]),
+             ["job": str("Short plain name for the whole job, such as Organizing the real estate folder. The same name every time."), "where_things_stand": str("One or two sentences, with any rules or choices they made for this job."), "next": str("The very next step, or an empty string."),
+              "status": ["type": "string", "enum": ["finished", "more_to_do", "waiting_for_them"]] as JSON], ["job", "where_things_stand", "next", "status"]),
         tool("list_folder", "See everything in a folder: names, kinds, dates and sizes.", ["folder": str("Path from their home folder, such as Downloads or Documents/Listings."), "title": title], ["folder", "title"]),
         tool("move_files", "Move and rename many files at once, making folders as needed. Never deletes or replaces anything, and it can all be undone.",
              ["title": title, "moves": ["type": "array", "minItems": 1, "maxItems": 500, "items": ["type": "object", "properties": ["from": str("Path from their home folder, such as Downloads/IMG_2231.jpg."), "to": str("New path. End with / to keep the name, such as Downloads/Listing photos/.")] as JSON, "required": ["from", "to"], "additionalProperties": false] as JSON] as JSON], ["title", "moves"]),
+        tool("survey_folder", "See a whole big folder at once, with everything inside it: each folder, how many files, what kinds and from what years.", ["folder": str("Path from their home folder, or starting with iCloud Drive/."), "title": title], ["folder", "title"]),
+        tool("find_duplicates", "Find copies anywhere inside a folder, and which one to keep.", ["folder": str("The folder."), "title": title], ["folder", "title"]),
+        tool("read_files", "Read the words inside up to 12 files, including scans, photos of paper and Pages documents, without opening anything.", ["files": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 12] as JSON, "title": title], ["files", "title"]),
+        tool("find_mentions", "Find every file in a folder that has certain words in its name, its text or its pictures and logos.", ["folder": str("The folder. Smaller is faster."), "words": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 8] as JSON, "title": title], ["folder", "words", "title"]),
+        tool("choose_file", "Pick a file in the window that opens after clicking attach or upload.", ["file": str("Path from their home folder."), "title": title], ["file", "title"]),
         tool("undo_moves", "Put back everything move_files moved in this job.", ["title": title], ["title"]),
     ]
 }

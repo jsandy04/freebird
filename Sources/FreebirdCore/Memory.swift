@@ -71,15 +71,43 @@ public final class Memory {
         (try? fm.attributesOfItem(atPath: folder.appending(path: "left-off.md").path))?[.modificationDate] as? Date
     }
 
+    // MARK: Jobs. Like a handoff note for each thing they have going, so starting something new never loses the last one.
+
+    public struct Job: Codable, Equatable { public var name: String, state: String, next: String, open: Bool, touched: Date }
+    public var jobs: [Job] { (try? Data(contentsOf: folder.appending(path: "jobs.json"))).flatMap { try? JSONDecoder().decode([Job].self, from: $0) } ?? [] }
+    public func setJob(_ name: String, state: String, next: String, open: Bool, at d: Date = Date()) {
+        let n = Safety.scrub(name.trimmingCharacters(in: .whitespacesAndNewlines)); guard !n.isEmpty else { return }
+        func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        var all = jobs.filter { key($0.name) != key(n) && ($0.open || d.timeIntervalSince($0.touched) < 90 * 86400) }
+        all.append(Job(name: n, state: Safety.scrub(state), next: Safety.scrub(next), open: open, touched: d))
+        all = Array(all.sorted { $0.touched > $1.touched }.prefix(40))
+        if let o = try? JSONEncoder().encode(all) { let u = folder.appending(path: "jobs.json"); try? o.write(to: u, options: .atomic); try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path) }
+    }
+    /// Everything from one day, or the days they were last here if nothing happened then.
+    public func day(_ iso: String) -> String {
+        let t = read("journal/\(iso).md"); if !t.isEmpty { return String(t.suffix(9000)) }
+        let days = ((try? fm.contentsOfDirectory(atPath: folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.map { String($0.dropLast(3)) }.sorted(by: >)
+        return "Nothing from that day." + (days.isEmpty ? "" : " They used you on: " + days.prefix(12).joined(separator: ", ") + ".")
+    }
+    /// Someone asked to be waited for. That is a setting the app has now, and as a note it only makes the helper go silent.
+    public func takeWaitRule() -> Bool {
+        var found = false
+        for k in Kind.allCases {
+            let n = notes(k), keep = n.filter { $0.range(of: #"(?i)(\b(says?|saying|said|hear|word)\b[^.]{0,25}\bdone\b|\bdone\b[^.]{0,40}\b(before|respond|repl|answer|finish))"#, options: .regularExpression) == nil }
+            if keep.count != n.count { found = true; save(k, keep) }
+        }
+        return found
+    }
+
     private static func stamp(_ f: String, _ d: Date) -> String {
         let x = DateFormatter(); x.locale = Locale(identifier: "en_US_POSIX"); x.dateFormat = f; return x.string(from: d)
     }
-    public func log(asked: String, result: String, at d: Date = Date()) {
+    public func log(asked: String, result: String, did: [String] = [], at d: Date = Date()) {
         let name = "journal/\(Self.stamp("yyyy-MM-dd", d)).md"
         var s = read(name)
         if s.isEmpty { s = "# \(Self.stamp("EEEE, MMMM d, yyyy", d))\n" }
         func line(_ t: String) -> String { Safety.scrub(t.replacingOccurrences(of: "\n", with: " ")) }
-        s += "\n**\(Self.stamp("h:mm a", d))** \(line(asked))\n→ \(line(result))\n"
+        s += "\n**\(Self.stamp("h:mm a", d))** \(line(asked))\n→ \(line(result))\n" + (did.isEmpty ? "" : "(did: \(line(did.prefix(8).joined(separator: "; "))))\n")
         write(name, s)
     }
 
@@ -119,6 +147,9 @@ public final class Memory {
             let n = notes(k).suffix(maxPerKind)
             if !n.isEmpty { s += "\n\(k.title):\n" + n.map { "- \($0)" }.joined(separator: "\n") + "\n" }
         }
+        let open = jobs.filter(\.open).prefix(6), done = jobs.filter { !$0.open }.prefix(3)
+        if !open.isEmpty { s += "\nJobs they have going, newest first:\n" + open.map { "- \($0.name) (\(Self.stamp("MMM d", $0.touched))): \($0.state)" + ($0.next.isEmpty ? "" : " Next: \($0.next)") }.joined(separator: "\n") + "\n" }
+        if !done.isEmpty { s += "\nFinished lately: " + done.map { "\($0.name) (\(Self.stamp("MMM d", $0.touched)))" }.joined(separator: "; ") + "\n" }
         if !leftOff.isEmpty, let d = leftOffDate { s += "\nWhere you two left off (\(Self.stamp("EEEE, MMM d, h:mm a", d))): \(leftOff)\n" }
         return s.isEmpty ? "\nNothing yet. You are just getting to know each other.\n" : s
     }

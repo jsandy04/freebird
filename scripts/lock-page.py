@@ -2,7 +2,7 @@
 import http.server,sys
 P='''<!doctype html><title>Test Messages</title><body style="font:18px system-ui;margin:40px;max-width:520px"><h1>New message</h1>
 <p><label>To <input id=to aria-label="To" style="font:inherit;width:100%"></label></p><p><label>Message <textarea id=m aria-label="Message" rows=5 style="font:inherit;width:100%"></textarea></label></p>
-<button style="font:inherit;padding:8px 20px" onclick="fetch('/sent?to='+encodeURIComponent(to.value)+'&m='+encodeURIComponent(m.value)).then(()=>{s.textContent='Message sent.'})">Send</button><p id=s role=status></p><button onclick="if(this.textContent=='Next'){this.textContent='Submit'}else{fetch('/sent?flip')}">Next</button>'''
+<button style="font:inherit;padding:8px 20px" onclick="fetch('/sent?to='+encodeURIComponent(to.value)+'&m='+encodeURIComponent(m.value)).then(()=>{s.textContent='Message sent.'})">Send</button><p id=s role=status></p><p><input type=file aria-label="Attach a file" onchange="document.getElementById('f').textContent='Attached: '+this.files[0].name"> <span id=f></span></p><button onclick="if(this.textContent=='Next'){this.textContent='Submit'}else{fetch('/sent?flip')}">Next</button>'''
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         if s.path.startswith('/sent'): open(sys.argv[2],'a').write(s.path+'\n')

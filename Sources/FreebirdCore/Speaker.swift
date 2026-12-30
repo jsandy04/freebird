@@ -19,7 +19,7 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private var turn = 0
     public var isSpeaking: Bool { synth.isSpeaking || natural?.speaking == true }
     /// Called as she starts talking, so the voice is ready by the time there is something to say.
-    public func getReady() { if isOn { natural?.open() } }
+    public func getReady() { if isOn, !Self.short { natural?.open() } }
 
     public override init() { super.init(); synth.delegate = self }
 
@@ -43,10 +43,19 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// People read faster than a voice can talk. Out loud it says the first sentence, and the question if there is one. The rest is on the screen.
+    nonisolated public static func gist(_ s: String) -> String {
+        var parts: [String] = []; spoken(s).enumerateSubstrings(in: spoken(s).startIndex..., options: .bySentences) { p, _, _, _ in if let p = p?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { parts.append(p) } }
+        guard parts.count > 1, let first = parts.first, let last = parts.last else { return spoken(s) }
+        if last.hasSuffix("?") { return first.count + last.count < 170 ? first + " " + last : last }
+        return first.count < 25 && parts.count > 1 ? first + " " + parts[1] : first
+    }
+    /// The live voice needs a little room to sound right. On a Mac that is out of memory it comes out garbled, so the Mac's own is used.
+    private static var short: Bool { var l: Int32 = 0, n = MemoryLayout<Int32>.size; return sysctlbyname("kern.memorystatus_vm_pressure_level", &l, &n, nil, 0) == 0 && l >= 2 }
     public func say(_ s: String, then: (() -> Void)? = nil) {
-        let t = Self.spoken(s)
+        let t = Self.gist(s)
         guard isOn, !t.isEmpty else { then?(); return }
-        guard let n = natural else { stop(); speakHere(t, then); return }
+        guard let n = natural, !Self.short || n.isReady else { stop(); speakHere(t, then); return }
         turn += 1; let mine = turn
         Task {
             // Let a short progress note finish, and give the voice a moment to connect.

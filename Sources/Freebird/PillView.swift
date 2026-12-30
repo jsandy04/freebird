@@ -319,10 +319,17 @@ struct PillView: View {
         }.buttonStyle(.plain)
     }
     /// Voice on or off, always in reach. The words stay on the screen either way.
-    private var speakerButton: some View {
+    @ViewBuilder private var speakerButton: some View {
+        if desk.speaker.isSpeaking || desk.talking {
+            Button { desk.hush() } label: {
+                Label("Quiet", systemImage: "speaker.slash.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.calm).padding(.horizontal, 11).frame(height: 34)
+                    .overlay(Capsule().strokeBorder(Look.calm, lineWidth: 1.5)).contentShape(Capsule())
+            }.buttonStyle(.plain).help("Stop reading this out loud")
+        } else {
         Button { desk.openVoices?() } label: {
             Image(systemName: desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 15)).foregroundStyle(desk.talksBack ? Look.calm : Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
         }.buttonStyle(.plain).help("My voice").accessibilityLabel(desk.talksBack ? "Voice is on" : "Voice is off")
+        }
     }
     private var closeButton: some View {
         Button(action: close) {

@@ -1,3 +1,4 @@
+import AppKit
 import CryptoKit
 import Foundation
 import FreebirdCore
@@ -108,6 +109,48 @@ func selfCheck() -> Bool {
 
     for s in ["I'll organize that for you.", "Sure, let me take a look at your downloads.", "On it!", "I'm going to sort these by house.", "Okay, I'm working on it now."] { expect(Quick.onlyPromised(s), "only a promise: \(s)") }
     for s in ["I'll remember that.", "I sorted 32 files.", "I'll wait here. Whenever you're ready, tell me.", "Which folder do you mean?", "You have three emails.", "Let me know if you need anything else, whenever you like."] { expect(!Quick.onlyPromised(s), "a real answer: \(s)") }
+    // Picking things up days later
+    do {
+        let d = FileManager.default.temporaryDirectory.appending(path: "bird-mem-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: d) }
+        let m = Memory(folder: d), iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd"; let day = Date().addingTimeInterval(-86400)
+        m.log(asked: "organize my real estate folder", result: "Nine folders are in Marketing now.", did: ["Looking through it", "Moving ads"], at: day)
+        m.setJob("Organizing the real estate folder", state: "Marketing is done. Client folders are named last name first.", next: "Closed files", open: true, at: day)
+        m.setJob("Catching up on email", state: "Read 12.", next: "Answer Tom", open: true); m.setJob("organizing the real estate folder.", state: "Marketing and closed files are done.", next: "Active files", open: true)
+        let again = Memory(folder: d)
+        expect(again.jobs.count == 2 && again.jobs.first?.next == "Active files", "keeps every open job, and one note per job")
+        expect(again.briefing().contains("Catching up on email") && again.briefing().contains("Marketing and closed files are done"), "knows about all of them when it starts")
+        expect(again.day(iso.string(from: day)).contains("Nine folders") && again.day(iso.string(from: day)).contains("Moving ads"), "what were we doing yesterday")
+        expect(again.day("2020-01-01").hasPrefix("Nothing from that day. They used you on: " + iso.string(from: day)), "and is honest about a day with nothing")
+        again.setJob("Catching up on email", state: "All answered.", next: "", open: false); expect(again.briefing().contains("Finished lately: Catching up on email"), "finished jobs step aside")
+        m.remember("Wait until she says \"done\" before responding", as: .preferences); m.remember("Likes a plan before changes are made", as: .preferences); m.remember("The kitchen remodel is done", as: .about)
+        expect(m.takeWaitRule() && m.notes(.preferences) == ["Likes a plan before changes are made"] && m.notes(.about).count == 1 && !m.takeWaitRule(), "an old wait-for-done note becomes the real setting, and nothing else is touched")
+    }
+    // Big messy folders
+    do {
+        let fm = FileManager.default, b = fm.temporaryDirectory.appending(path: "bird-lib-\(UUID().uuidString)"), oldHome = Tidy.home; defer { Tidy.home = oldHome; try? fm.removeItem(at: b) }
+        Tidy.home = b.path; let cloud = "Library/Mobile Documents/com~apple~CloudDocs/Work"
+        func put(_ p: String, _ d: Data) { let u = b.appending(path: p); try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try? d.write(to: u) }
+        func text(_ s: String) -> Data { Data(s.utf8) }
+        for i in 1...1200 { put("\(cloud)/Closed/deal \(i).txt", text("deal number \(i)")) }
+        put("\(cloud)/Ads/spring flyer.docx", text("same")); put("\(cloud)/Ads/spring flyer (1).docx", text("same")); put("\(cloud)/Old/flyer again.docx", text("same")); put("\(cloud)/Ads/Home Values.pages", text("aa")); put("\(cloud)/Ads/Home Values.pdf", text("bbb"))
+        let img = NSImage(size: .init(width: 900, height: 300), flipped: false) { r in NSColor.white.setFill(); r.fill(); ("Oldtown Realty Group" as NSString).draw(at: .init(x: 60, y: 120), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 64), .foregroundColor: NSColor.black]); return true }
+        put("\(cloud)/Ads/postcard.png", NSBitmapImageRep(data: img.tiffRepresentation!)!.representation(using: .png, properties: [:])!); put("\(cloud)/Ads/letter.txt", text("From your friends at Oldtown Realty Group"))
+        let t0 = Date(), s = Library.survey("iCloud Drive/Work")
+        expect(s.contains("1207 files in 3 folders") && s.contains("Closed/  1200 files (1200 txt)") && s.count < 3000 && Date().timeIntervalSince(t0) < 5, "a thousand files on one page: \(s.prefix(90))")
+        let d = Library.copies("iCloud Drive/Work")
+        expect(d?.same.count == 1 && d?.same.first?.count == 3 && d.map { Library.best($0.same[0]).name } == "spring flyer.docx", "finds exact copies in different folders and keeps the plain one")
+        expect(d?.alike.count == 1 && d.map { Library.best($0.alike[0]).ext } == "pages", "same flyer in two formats: keeps the editable one")
+        expect(d?.alike.contains { $0.contains { $0.name.hasPrefix("deal") } } == false, "Deal 1 and Deal 2 aren't copies of each other")
+        let m = Library.mentions("iCloud Drive/Work/Ads", ["Oldtown Realty"])
+        expect(m.contains("postcard.png") && m.contains("letter.txt") && m.hasPrefix("Found 2"), "finds an old company name in a letter and in a picture")
+        expect(Library.read(["iCloud Drive/Work/Ads/postcard.png"]).contains("Oldtown Realty"), "reads a picture without opening it")
+        expect(Library.survey("Library").contains("can't look") && Library.read(["/etc/hosts"]).contains("Not found"), "still can't look where it shouldn't")
+    }
+    // Out loud
+    expect(Speaker.gist("I moved nine folders into Marketing. They cover ads, mailers and web content. Nothing was deleted.") == "I moved nine folders into Marketing.", "says the first sentence, not the paragraph")
+    expect(Speaker.gist("Got it. For example, Smith on Mountain View. Would you like the street too?") == "Got it. Would you like the street too?" && Speaker.gist("Done.") == "Done.", "always says the question")
+    expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
+
     // Cleaning up after itself, and only after itself
     do {
         let fm = FileManager.default, b = fm.temporaryDirectory.appending(path: "bird-clean-\(UUID().uuidString)"), app = b.appending(path: "Freebird"), desk = b.appending(path: "Desktop"); defer { try? fm.removeItem(at: b) }

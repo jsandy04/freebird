@@ -14,6 +14,7 @@ public enum Tidy {
     static func full(_ p: String) -> String? {
         var s = p.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("~/") { s = String(s.dropFirst(2)) } else if s == "~" || s == "Home" { s = "" } else if s.hasPrefix("Home/") { s = String(s.dropFirst(5)) } else if s.hasPrefix(home + "/") { s = String(s.dropFirst(home.count + 1)) } else if s.hasPrefix("/") { return nil }
+        for n in ["iCloud Drive/", "iCloud/"] where s.hasPrefix(n) || s + "/" == n { s = "Library/Mobile Documents/com~apple~CloudDocs/" + s.dropFirst(n.count) }
         let u = URL(fileURLWithPath: home).appending(path: s).standardizedFileURL
         // Follow links, so a link inside home can't lead somewhere else.
         var there = u; var tail: [String] = []
@@ -25,7 +26,10 @@ public enum Tidy {
         guard !parts.contains(where: { $0.hasPrefix(".") }), cloud || parts.first != "Library", !parts.dropLast().contains(where: { ["app", "photoslibrary", "musiclibrary", "bundle"].contains(($0 as NSString).pathExtension.lowercased()) }) else { return nil }
         return u.path
     }
-    static func short(_ p: String) -> String { p.hasPrefix(home + "/") ? String(p.dropFirst(home.count + 1)) : p }
+    static func short(_ p: String) -> String {
+        let r = p.hasPrefix(home + "/") ? String(p.dropFirst(home.count + 1)) : p == home ? "" : p, c = "Library/Mobile Documents/com~apple~CloudDocs"
+        return r == c ? "iCloud Drive" : r.hasPrefix(c + "/") ? "iCloud Drive" + r.dropFirst(c.count) : r
+    }
 
     public static func list(_ folder: String, limit: Int = 400) -> String {
         guard let p = full(folder) else { return "That folder is off limits." }

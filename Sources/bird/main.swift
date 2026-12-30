@@ -109,6 +109,8 @@ Task { @MainActor in
         expect(brain.saying == "All four parts are done." && brain.steps.count == 4 && !brain.busy, "keeps itself going through a long job without being told")
         expect(brain.asked == "LONG JOB please", "and it is still one job on the screen")
 
+        brain.startFresh(); brain.hear("BLANK"); await finish()
+        expect(brain.saying == "I'm listening. Go ahead." && !said.contains { $0.contains("All done") }, "silence is never called done")
         brain.startFresh(); brain.hear("EMPTY PROMISE"); let e2 = Date().addingTimeInterval(8); while brain.saying != "It is all organized.", Date() < e2 { await pause(0.1) }; await pause(0.2)
         expect(brain.saying == "It is all organized." && brain.steps.count == 1 && !brain.busy, "says it will and then doesn't: sent back to really do it")
         brain.startFresh(); brain.hear("NEEDS ME"); while brain.question == nil, brain.busy { await pause(0.1) }
@@ -123,6 +125,21 @@ Task { @MainActor in
         expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
         brain.shutDown(); try? FileManager.default.removeItem(at: dir)
         print(bad == 0 ? "The conversation held together." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
+    case "library":     // bird library FOLDER   times the big-folder tools on a real folder, printing only the counts
+        for (n, f) in [("survey", { Library.survey(args[0]) }), ("duplicates", { Library.duplicates(args[0]) }), ("mentions", { Library.mentions(args[0], ["Oldtown Realty"], seconds: 20) })] as [(String, () -> String)] {
+            let t = Date(), r = f(); print(String(format: "%@: %.1fs, %d characters. ", n, Date().timeIntervalSince(t), r.count) + String(r.prefix(130)).replacingOccurrences(of: "\n", with: " "))
+        }
+        exit(0)
+    case "attach":      // bird attach http://127.0.0.1:PORT/ "Desktop/file.txt"   picks a file on the test page
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-attach-\(UUID().uuidString)")))
+        brain.autoAnswer = { _, app in app == "com.apple.Safari" }
+        var r = await brain.rehearse("open_page", ["address": args[0], "title": ""])
+        let n = r.screen.split(separator: "\n").first { $0.contains("Attach a file") || $0.contains("Choose File") }.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1
+        print("     it sees:", r.screen.split(separator: "\n").first { $0.contains("Attach a file") || $0.contains("Choose File") } ?? "nothing in:\n" + r.screen.split(separator: "\n").filter { !$0.contains(" tab ") }.suffix(16).joined(separator: "\n"))
+        let early = await brain.rehearse("choose_file", ["file": args[1], "title": ""]); print(early.ok ? "FAIL picked with no window open" : "ok   waits for the window")
+        r = await brain.rehearse("act", ["title": "", "steps": [["do": "click", "on": n, "text": ""]]]); r = await brain.rehearse("choose_file", ["file": args[1], "title": ""])
+        let good = r.screen.contains("Attached: " + (args[1] as NSString).lastPathComponent); print(good ? "ok   the file is attached" : "FAIL " + String(r.screen.prefix(500)))
+        try? FileManager.default.removeItem(at: brain.memory.folder); exit(good ? 0 : 1)
     case "swap": print(Updater.swap); exit(0)
     case "quiet":       // bird quiet http://127.0.0.1:PORT/mail   shows which steps pull an app to the front
         let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-quiet-\(UUID().uuidString)")))

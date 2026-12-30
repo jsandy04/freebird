@@ -1,13 +1,21 @@
 # Changelog
 
-## Next
+## 0.1.7 (December 30, 2026)
 
-- Always says whose turn it is: "You don't need to do anything", or "Your turn" with one small thing to do, the bird on the exact spot, and "I did it" or "I need help". She never knew what it needed from her.
-- Talks once at the start and once at the end, instead of announcing every part and stopping to be heard.
-- Says it will do something and then doesn't? The app notices and sends it back to do it.
-- Picks a job back up even if it did one more step before stopping early.
+From reading through a first real session: 42 messages in 42 minutes, about 16 of them about dealing with Freebird instead of the job.
+
+- Never says "All done" when it did nothing. If the helper answered with silence, the app used to fill it in with "All done", which left someone asking four times what was done.
+- Always says whose turn it is: "You don't need to do anything", or "Your turn" with one small thing to do, the bird on the exact spot, and "I did it" or "I need help".
+- One plan, one yes, then the whole job. No more "shall I continue?" between parts.
+- Handles big old folders. It sees thousands of files on one page in under a second, finds copies and keeps the editable one, reads documents, scans, photos and Pages files without opening any app, and finds every file that mentions something, even in a logo. Works in iCloud Drive without downloading anything.
+- Attaches files to emails and upload pages.
+- Remembers every job that's open, not only the last one, and can answer "what were we doing yesterday?"
+- Out loud, it says the first sentence and the question. The rest is on the screen, with a Quiet button while it talks. It speaks at the start and end of a job, not between parts.
+- Uses the Mac's own voice when the Mac is short on memory, which is what made the other one sound garbled.
+- Says something was sent only after checking, and reads the address back first.
+- If it says it will do something and then doesn't, or stops early after being spoken to, the app sends it back to work.
 - A soft sound when it's finished, and a different one when it needs you.
-- Cleans up after itself: old updates, journal days older than six months, and reports left on the Desktop. It closes what it opened and doesn't leave copies around. It never touches files it didn't make.
+- Cleans up after itself: old updates, journal days older than six months, and reports left on the Desktop. It closes what it opened, and never touches files it didn't make.
 - Asks before restarting, shutting down, logging out or force quitting.
 
 ## 0.1.6 (December 30, 2026)

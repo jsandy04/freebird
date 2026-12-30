@@ -325,7 +325,7 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/")
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]]])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file"].contains(name) {
                 let mine = turn
                 Task { let r = await self.work(name, args, mine); send(r.0, r.1) }
             } else { tool(name, args, send) }
@@ -381,7 +381,7 @@ public final class Brain: ObservableObject {
             log?("DOES quit_apps \(a["apps"] ?? "")")
             return (true, await Checkup.quit(list))
         }
-        if ["list_folder", "move_files", "undo_moves"].contains(name) {
+        if ["list_folder", "move_files", "undo_moves", "survey_folder", "find_duplicates", "read_files", "find_mentions"].contains(name) {
             guard await mayUse("com.apple.finder", "Finder") else { return (false, "They said no to using their files.") }
             if stopped() { return (false, "They stopped this.") }
             let step = begun(title.isEmpty ? "Looking through the folder" : title); defer { ended(step) }
@@ -389,6 +389,10 @@ public final class Brain: ObservableObject {
             if !inBackground { await point?(nil, title) }
             switch name {
             case "list_folder": let f = a["folder"] as? String ?? ""; return (true, await Task.detached { Tidy.list(f) }.value)
+            case "survey_folder": let f = a["folder"] as? String ?? ""; return (true, await Task.detached { Library.survey(f) }.value)
+            case "find_duplicates": let f = a["folder"] as? String ?? ""; return (true, await Task.detached { Library.duplicates(f) }.value)
+            case "read_files": let f = a["files"] as? [String] ?? []; return (true, await Task.detached { Library.read(f) }.value)
+            case "find_mentions": let f = a["folder"] as? String ?? "", w = a["words"] as? [String] ?? []; return (true, await Task.detached { Library.mentions(f, w) }.value)
             case "undo_moves":
                 let n = max(1, putBackable); putBackable = 0; return (true, await Task.detached { Tidy.undo(batches: n) }.value)
             default:
@@ -448,6 +452,12 @@ public final class Brain: ObservableObject {
         func seen() async -> String { await Task.detached { h.look() }.value }
         do {
             switch name {
+            case "choose_file":
+                guard let f = Tidy.full(a["file"] as? String ?? ""), FileManager.default.fileExists(atPath: f) else { return (false, "There is no file by that name. Use find_files or list_folder to get it right.") }
+                guard hands.choosing else { return (false, "No window for picking a file is open yet. Click the attach or upload button first, then call this.") }
+                if !inBackground { await point?(nil, title) }
+                try await hands.choose(f); await hands.settle()
+                return (true, "Picked \((f as NSString).lastPathComponent). Make sure it shows as attached before you go on. Now on screen:\n" + (await seen()))
             case "show_file":
                 guard let i = a["number"] as? Int, found.indices.contains(i - 1) else { return (false, "Use find_files first, then a number from that list.") }
                 guard await mayUse("com.apple.finder", "Finder") else { return (false, "They said no to using Finder.") }
@@ -560,10 +570,12 @@ public final class Brain: ObservableObject {
         case "remember": done(true, memory.remember(s("fact"), as: Memory.Kind(rawValue: s("kind")) ?? .about, replacing: s("replaces")))
         case "forget": done(true, "Removed \(memory.forget(s("words"))) notes.")
         case "look_back":
+            if !s("day").isEmpty { done(true, memory.day(String(s("day").prefix(10).filter { $0.isNumber || $0 == "-" }))); return }
             let h = memory.search(s("words")); done(true, h.isEmpty ? "Nothing found." : h.joined(separator: "\n"))
         case "save_progress":
             guard !steps.isEmpty else { done(true, "Not needed for a chat."); return }   // only real work counts
             moreToDo = s("status") == "more_to_do"
+            memory.setJob(s("job"), state: s("where_things_stand"), next: s("next"), open: s("status") != "finished")
             memory.setLeftOff(s("where_things_stand") + (s("next").isEmpty ? "" : " Next: " + s("next"))); savedProgress = true; done(true, "Saved.")
         default: done(false, "Unknown tool.")
         }
@@ -634,10 +646,11 @@ public final class Brain: ObservableObject {
             switch t["status"] as? String {
             case "completed":
                 if !asked.isEmpty {
-                    memory.log(asked: asked, result: final)
+                    memory.log(asked: asked, result: final, did: steps.reduce(into: [String]()) { if $0.last != $1.text { $0.append($1.text) } })
                     if !savedProgress && !steps.isEmpty { memory.setLeftOff("Asked: \(asked) Result: \(final)") }
                 }
-                saying = final.isEmpty ? "All done." : final
+                // Silence is not success. It once told someone "All done" when it had done nothing at all.
+                if final.isEmpty { saying = steps.isEmpty ? "I'm listening. Go ahead." : "I've stopped there. Tell me what you'd like next." } else { saying = final }
                 phase = .done; onSay?(saying, true)
             case "interrupted": if phase != .done { saying = "Okay, stopped."; phase = .done }
             default:
