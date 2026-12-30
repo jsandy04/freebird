@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
+    private var keeper: Keeper!
     private var windowOpen: Bool { [setup, yours, notes].contains { $0?.isVisible == true } }
     private var leaving = false, escapeWatch: Any?
     private var icon = "", escape = Date.distantPast
@@ -51,6 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             desk.brain.log = { print(String(format: "%6.1fs ", Date().timeIntervalSince(start)) + $0) }
         }
         desk.brain.watchFront()
+        keeper = Keeper(desk: desk, busy: { [weak self] in
+            guard let self else { return true }
+            return self.desk.brain.busy || self.desk.brain.question != nil || self.desk.listening || self.desk.typing || self.desk.draftWaiting || self.desk.speaker.isSpeaking || self.windowOpen || self.leaving
+        })
+        keeper.start()
         desk.turnOn()
         if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
             let start = Date(); setvbuf(stdout, nil, _IOLBF, 0)
@@ -141,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let k = NSMenuItem(title: "Key to hold", action: nil, keyEquivalent: ""); k.submenu = keys; m.addItem(k)
         add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
+        add(m, "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
         add(m, "Save a report for whoever helps me…", #selector(saveReport))
         m.addItem(.separator()); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
     }
@@ -165,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func fresh() { desk.speaker.stop(); desk.brain.startFresh() }
     @objc func toggleVoice() { desk.talksBack.toggle() }
+    @objc func checkNow() { keeper.now() }
+    @objc func toggleUpdates() { keeper.on.toggle() }
     @objc func toggleDone() { desk.waitForDone.toggle() }
     @objc func saveReport() {
         do {

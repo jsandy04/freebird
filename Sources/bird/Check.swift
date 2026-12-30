@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import FreebirdCore
 
@@ -89,6 +90,21 @@ func selfCheck() -> Bool {
         expect(text("Documents/x.txt") == "X" && text("Documents/New/mine.txt") == "added later", "undo leaves anything added since")
     }
     expect(Quick.wantsUndo("undo that") && Quick.wantsUndo("no put it all back how it was") && !Quick.wantsUndo("put it back in the kitchen folder"), "undo by voice")
+
+    // Updates: only newer, only the maker's, only untouched
+    expect(Updater.newer("0.1.10", than: "0.1.9") && Updater.newer("0.2", than: "0.1.9") && Updater.newer("1.0.0", than: "0.9.9"), "newer versions")
+    expect(!Updater.newer("0.1.5", than: "0.1.5") && !Updater.newer("0.1.4", than: "0.1.5") && !Updater.newer("0.1", than: "0.1.0") && !Updater.newer("nightly", than: "0.1.0") && !Updater.newer("", than: "0.1.0") && !Updater.newer("9.x", than: "0.1.0"), "same, older or odd versions")
+    do {
+        let mine = Curve25519.Signing.PrivateKey(), other = Curve25519.Signing.PrivateKey(), zip = Data("pretend app".utf8), pub = mine.publicKey.rawRepresentation.base64EncodedString()
+        func sign(_ k: Curve25519.Signing.PrivateKey, _ v: String, _ z: Data) -> String { try! k.signature(for: Data("freebird \(v)\n".utf8) + Data(SHA256.hash(data: z))).base64EncodedString() }
+        expect(Updater.genuine(zip: zip, version: "0.2.0", signature: sign(mine, "0.2.0", zip) + "\n", key: pub), "a real update is accepted")
+        expect(!Updater.genuine(zip: zip + Data([1]), version: "0.2.0", signature: sign(mine, "0.2.0", zip), key: pub), "a changed file is refused")
+        expect(!Updater.genuine(zip: zip, version: "0.3.0", signature: sign(mine, "0.2.0", zip), key: pub), "an old release dressed up as new is refused")
+        expect(!Updater.genuine(zip: zip, version: "0.2.0", signature: sign(other, "0.2.0", zip), key: pub) && !Updater.genuine(zip: zip, version: "0.2.0", signature: "", key: pub) && !Updater.genuine(zip: zip, version: "0.2.0", signature: sign(mine, "0.2.0", zip)), "anyone else's signature is refused")
+        let d = FileManager.default.temporaryDirectory.appending(path: "bird-up-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: d) }
+        expect((try? Updater.unpack(zip: zip, version: "0.2.0", signature: sign(other, "0.2.0", zip), key: pub, into: d)) == nil && !FileManager.default.fileExists(atPath: d.path), "and nothing from it is even written down")
+        expect((try? Updater.unpack(zip: zip, version: "0.2.0", signature: sign(mine, "0.2.0", zip), key: pub, into: d)) == nil, "a signed file that isn't an app is refused")
+    }
 
     // Patience
     func wait(_ s: String, yesNo: Bool = false, first: Bool = false, until: Bool = false) -> Double { Patience.seconds(heard: s, yesNo: yesNo, gettingToKnow: first, untilDone: until) }

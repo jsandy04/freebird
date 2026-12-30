@@ -55,7 +55,7 @@ struct PillView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private var brain: Brain { desk.brain }
 
-    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil && !desk.showPlan }
+    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil && !desk.showPlan && desk.news == nil }
 
     var body: some View {
         Group { if small { resting } else { card } }
@@ -120,7 +120,7 @@ struct PillView: View {
         case .asking: return "Quick question"
         case .done: return "Done"
         case .trouble: return "Hang on"
-        case .resting: return desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
+        case .resting: return desk.news != nil && desk.note == nil ? "I just got better!" : desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
         }
     }
     private var under: String? {
@@ -134,7 +134,7 @@ struct PillView: View {
             if desk.holdingKey {
                 Text("Keep holding. Let go when you're done.").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.soft)
             } else { doneButton }
-        } else if let n = desk.note { say(n) } else if let q = brain.question {
+        } else if let n = desk.note { say(n) } else if brain.phase == .resting, let n = desk.news { say(n) } else if let q = brain.question {
             say(q.text)
             if !q.press.isEmpty, q.press != "quit" { Text("If you say yes, I'll press “\(q.press)”.").font(.system(size: 14)).foregroundStyle(Look.soft) }
             HStack(spacing: 12) {
@@ -309,7 +309,7 @@ struct PillView: View {
             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Close")
     }
-    private func close() { desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
+    private func close() { desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     private var typeBox: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(hint, text: $draft, axis: .vertical)
@@ -327,7 +327,7 @@ struct PillView: View {
         .onAppear { if desk.typing { focused = true } }
         .onChange(of: desk.focusAsk) { focused = true }
         .onChange(of: desk.wantsKeyboard) { _, on in focused = on }
-        .onChange(of: draft) { _, d in if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
+        .onChange(of: draft) { _, d in desk.draftWaiting = !d.isEmpty; if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
     }
     private func send() { let t = draft; draft = ""; focused = false; desk.type(t) }
     private var hint: String {

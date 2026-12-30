@@ -27,6 +27,9 @@ final class Desk: ObservableObject {
     var caption: ((String) -> Void)?        // the chat bubble by the bird
     var solid = false                       // for drawing to image files, where glass can't show
     @Published var note: String?            // a short message from the app itself
+    @Published var news: String?            // what changed, shown once after it updated itself
+    /// When they last did anything with it, and whether there are words waiting in the box.
+    var lastUsed = Date.distantPast, draftWaiting = false
     @Published var pickUp: String?          // yesterday's work, offered once a day
     @Published var keyChoice: HotKey.Choice { didSet { store.set(keyChoice.rawValue, forKey: "key"); if !key.use(keyChoice) { note = "Another app is using \(keyChoice.label). Pick a different one in the menu." } } }
     @Published var talksBack: Bool { didSet { store.set(talksBack, forKey: "talksBack"); speaker.isOn = talksBack; if !talksBack { speaker.stop(); chatVoice?.close() } } }
@@ -144,7 +147,7 @@ final class Desk: ObservableObject {
 
     private func listen() {
         guard !listening else { return }
-        shown = true
+        shown = true; lastUsed = Date(); news = nil
         speaker.stop(); rest?.cancel(); note = nil; pickUp = nil; showPlan = false
         guard playing != nil || Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
         typing = false; words = ""; listening = true; began = Date(); lastWord = Date(); lastSound = Date(); fuse = 0; hearing = false; Report.note("listening, \(holdingKey ? "holding the key" : "hands free")"); wave = wave.map { _ in 0 }
@@ -196,7 +199,7 @@ final class Desk: ObservableObject {
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.
     func toggle() { if shown { shown = false; typing = false; if listening { stop() }; if !brain.busy { speaker.stop() } } else { shown = true } }
-    func type(_ t: String) { showPlan = false; note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
+    func type(_ t: String) { lastUsed = Date(); news = nil; showPlan = false; note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
 
     private func say(_ t: String, _ final: Bool) {
         if !final { caption?(t); if !listening { speaker.murmur(t) }; return }
@@ -204,6 +207,7 @@ final class Desk: ObservableObject {
         if listening { return }             // never talk over them, or into the open microphone
         // When it asks her something, it listens for the answer. The microphone is on this Mac only and closes by itself.
         let expects = brain.question != nil || t.hasSuffix("?")
+        lastUsed = Date()
         // In a back-and-forth by typing, the cursor is ready for the next answer.
         if expects, !typing, Date().timeIntervalSince(typedLast) < 25 { startTyping() }
         speaker.say(t) { [weak self] in

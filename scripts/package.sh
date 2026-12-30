@@ -33,4 +33,5 @@ P
 codesign --force --sign - --identifier "$ID" --requirements "=designated => identifier \"$ID\"" "$APP"
 codesign --verify --strict "$APP"
 (cd "$OUT" && ditto -c -k --keepParent "Freebird.app" Freebird.zip && shasum -a 256 Freebird.zip > SHA256SUMS)
+swift scripts/sign.swift "$VERSION" "$OUT/Freebird.zip"        # without this, nobody's Freebird will accept it as an update
 echo "Built $APP and $OUT/Freebird.zip ($VERSION)"

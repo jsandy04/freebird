@@ -117,6 +117,7 @@ Task { @MainActor in
         expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
         brain.shutDown(); try? FileManager.default.removeItem(at: dir)
         print(bad == 0 ? "The conversation held together." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
+    case "swap": print(Updater.swap); exit(0)
     case "quiet":       // bird quiet http://127.0.0.1:PORT/mail   shows which steps pull an app to the front
         let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-quiet-\(UUID().uuidString)")))
         defer { try? FileManager.default.removeItem(at: brain.memory.folder) }

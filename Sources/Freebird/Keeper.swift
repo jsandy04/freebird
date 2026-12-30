@@ -1,0 +1,59 @@
+import AppKit
+import FreebirdCore
+
+/// Looks for a newer version now and then, gets it ready quietly, and switches over when nobody is in the middle of anything.
+@MainActor
+final class Keeper {
+    private let desk: Desk, busy: () -> Bool
+    private var ready: (app: URL, version: String)?, loop: Task<Void, Never>?, asked = false
+    private let store = UserDefaults.standard
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    private static let work = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird/update")
+    private static let alive = work.appending(path: "alive")
+    var on: Bool { get { store.object(forKey: "updatesItself") as? Bool ?? true } set { store.set(newValue, forKey: "updatesItself") } }
+
+    init(desk: Desk, busy: @escaping () -> Bool) { self.desk = desk; self.busy = busy }
+
+    func start() {
+        guard Bundle.main.bundleIdentifier == "uk.jsandy.freebird", !Self.version.isEmpty else { return }       // not while developing
+        let args = CommandLine.arguments
+        if args.contains("--hidden") { desk.shown = false }
+        if args.contains("--updated"), let n = store.string(forKey: "news") { store.removeObject(forKey: "news"); desk.news = n }
+        loop = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            // Tells the switch-over that this version starts properly, so it doesn't put the old one back.
+            try? FileManager.default.createDirectory(at: Self.work, withIntermediateDirectories: true); try? Self.version.write(to: Self.alive, atomically: true, encoding: .utf8)
+            try? await Task.sleep(for: .seconds(25))
+            var next = Date.distantPast
+            while !Task.isCancelled {
+                guard let self else { return }
+                if self.on, self.ready == nil, Date() >= next { next = Date().addingTimeInterval(4 * 3600); await self.look() }
+                if self.on, self.ready != nil, self.quiet { self.switchOver() }
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+    /// Nothing going on, and nothing has been for a few minutes.
+    private var quiet: Bool { !busy() && Date().timeIntervalSince(desk.lastUsed) > (asked ? 2 : 240) }
+
+    private func look() async {
+        do {
+            guard let r = try await Updater.check(current: Self.version) else { if asked { asked = false; desk.note = "You have the newest version." }; return }
+            if (try? String(contentsOf: Self.work.appending(path: "bad"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == r.version { asked = false; return }      // it didn't start on this Mac before
+            guard FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path) else {
+                desk.note = "There's a newer version of me, but this Mac won't let me put it in myself. Ask whoever set me up."; asked = false; return
+            }
+            let app = try await Updater.fetch(r, into: Self.work.appending(path: "next"))
+            store.set(r.news, forKey: "news"); ready = (app, r.version); Report.note("update \(r.version) is ready")
+        } catch { Report.note("update: \(error.localizedDescription)"); if asked { asked = false; desk.note = "I couldn't check just now. I'll try again later." } }
+    }
+    private func switchOver() {
+        guard let r = ready else { return }
+        do {
+            try Updater.install(r.app, over: Bundle.main.bundleURL, version: r.version, work: Self.work, alive: Self.alive, hidden: !desk.shown)
+            Report.note("switching to \(r.version)"); NSApp.terminate(nil)
+        } catch { ready = nil; Report.note("update: \(error.localizedDescription)") }
+    }
+    /// From the menu.
+    func now() { asked = true; desk.note = "Let me look for a newer version."; desk.shown = true; Task { if ready == nil { await look() }; if ready != nil { desk.note = "Found one! I'll be right back."; try? await Task.sleep(for: .seconds(2)); if !busy() { switchOver() } } } }
+}

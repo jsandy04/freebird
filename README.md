@@ -22,6 +22,8 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
+**It keeps itself up to date.** You never have to install anything again. It switches to a new version when you're not using it, and only accepts ones signed by the maker.
+
 **To reach it:** hold Control + Space and talk, or tap it and type. You can also click it in the Dock, or click the bird at the top of the screen.
 **It won't cut you off:** hold the keys as long as you like and pause all you want. Or click the round button and click "I'm done" when you are.
 **To stop it:** say "stop," click **Stop**, or press Escape twice.
@@ -38,7 +40,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 - What you say (as text), and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
 - **Your voice does not.** Speech is turned into words on your Mac.
 - Your memory is plain text files in `~/Library/Application Support/Freebird/Memory`. The notes are sent along so it knows you.
-- Nothing goes to the people who made Freebird. There's no tracking.
+- Nothing goes to the people who made Freebird. There's no tracking. It asks GitHub every few hours if there's a newer version, and says nothing about you or your Mac when it does.
 
 ## Limits worth knowing
 

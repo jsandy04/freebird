@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 (December 30, 2026)
+
+- Updates itself. The people this is for will never run an install command, and some of them live far from whoever set it up. It looks for a new version every few hours, gets it ready quietly, and switches over when nobody has used it for a few minutes. Next time they open it, it says what got better.
+- Updates are signed with a key that exists only on the maker's Mac. Freebird refuses anything unsigned, changed, or older than what it has, so getting into the download page isn't enough to change what runs on people's Macs.
+- If a new version doesn't start, the old one goes back by itself and that version isn't tried again.
+- "Check for a new version" and "Update by itself" are in the menu.
+
 ## 0.1.4 (December 30, 2026, preview)
 
 Her first real job was organizing a folder. She had to keep telling it to keep going, it asked about every little thing, and asking "are you working on it?" made it stop.
