@@ -24,6 +24,8 @@ enum Pictures {
             ("5-done", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 74, weekLeft: 80, refills: nil)) }),
             ("6-welcome-back", desk { $0.pickUp = "The open house flyer is drafted in Pages. Next: add the kitchen photo." }),
             ("7-no-mic", desk { $0.typing = true; $0.note = ListenError.noMicrophone.errorDescription }),
+            ("14-plan", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 38, weekLeft: 64, refills: Date().addingTimeInterval(7200), weekRefills: Date().addingTimeInterval(400000)), lastJob: 2); $0.showPlan = true }),
+            ("15-resting-battery", desk { $0.brain.pose(.resting, energy: .init(left: 72, weekLeft: 64, refills: nil)) }),
             ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
         ]
         for look in [NSAppearance.Name.aqua, .darkAqua] {

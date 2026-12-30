@@ -39,7 +39,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 
 ## Limits worth knowing
 
-- It shares your ChatGPT plan's limits. When you run low it says so, and when you run out it tells you when it'll be back. The natural voice uses a little of the plan while it's talking.
+- It shares your ChatGPT plan's limits. A little battery shows what's left, and clicking it shows when it fills up again. When you run low it says so, and when you run out it tells you when it'll be back. The natural voice uses a little of the plan while it's talking.
 - These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button. It keeps passwords, codes and account numbers out of its memory.
 - That lock goes by the words on the button. A misleading name could get past it, so watch when it matters.
 - It's new, it can make mistakes, and it isn't made by OpenAI or Apple.

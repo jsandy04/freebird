@@ -50,6 +50,10 @@ func selfCheck() -> Bool {
     }
     expect(!key("cmd+c", "com.apple.mail", nil), "copy")
     expect(Safety.typed("a\r\nb\rc\u{3}d\u{2028}e\u{1B}f") == "a\nb\nc\nd\nef", "hidden Enter keys are taken out of typed text")
+    // The battery
+    let e = Brain.energy(["primary": ["usedPercent": 62, "resetsAt": 1_798_677_752], "secondary": ["usedPercent": 90.4, "resetsAt": 1_799_204_791]])
+    expect(e?.left == 38 && e?.weekLeft == 10 && e?.least == 10 && e?.leastRefills == Date(timeIntervalSince1970: 1_799_204_791), "shows whichever runs out first, and when that one refills")
+    expect(Brain.energy(["primary": ["usedPercent": 5]])?.least == 95 && Brain.energy([:]) == nil, "copes with missing numbers")
     // A yes covers one button
     expect(Brain.same("Send", "Send") && Brain.same("“Send”", "Send now") && !Brain.same("Share", "Send") && !Brain.same("", "Send") && !Brain.same("Se", "Send") && !Brain.same("return", "cmd+return"), "a yes for one button doesn't cover another")
 

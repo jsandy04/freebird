@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (December 30, 2026)
+
+- A battery on the pill and the card shows what's left of your ChatGPT plan. Click it for what's left right now and this week, when each fills up again, and about how much the last job used. Heavy use can empty a plan quickly, and until now you only heard about it near the end. Checking it doesn't use any of the plan.
+
 ## 0.1.1 (December 30, 2026)
 
 Typing is now as easy as talking. The first person to try it was a typer, and had to hunt for the keyboard button.

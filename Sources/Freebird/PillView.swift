@@ -55,7 +55,7 @@ struct PillView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private var brain: Brain { desk.brain }
 
-    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil }
+    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil && !desk.showPlan }
 
     var body: some View {
         Group { if small { resting } else { card } }
@@ -82,6 +82,7 @@ struct PillView: View {
                 .frame(width: 226, alignment: .leading).padding(.horizontal, 14).frame(height: 42)
                 .background(Look.line.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Type to Freebird")
+            battery
             speakerButton
             Button { desk.openMenu?() } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.soft).frame(width: 30, height: 34).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("More").accessibilityLabel("More")
@@ -97,12 +98,14 @@ struct PillView: View {
                     if let s = under { Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).lineLimit(2) }
                 }
                 Spacer(minLength: 0)
+                battery
                 speakerButton
                 if brain.busy || [.thinking, .working, .asking].contains(brain.phase) { stopButton } else if !desk.listening { closeButton }
             }
             content
+            if desk.showPlan { plan }
             typeBox
-            if let e = brain.energy, min(e.left, e.weekLeft) <= 20, brain.phase != .trouble { low(e) }
+            if let e = brain.energy, e.least <= 20, brain.phase != .trouble, !desk.showPlan { low(e) }
         }
         .padding(20).frame(width: 460, alignment: .leading)
     }
@@ -117,7 +120,7 @@ struct PillView: View {
         case .asking: return "Quick question"
         case .done: return "Done"
         case .trouble: return "Hang on"
-        case .resting: return desk.pickUp != nil ? "Welcome back" : desk.typing ? "Type to me" : "Hi there"
+        case .resting: return desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
         }
     }
     private var under: String? {
@@ -168,8 +171,58 @@ struct PillView: View {
         }
     }
     private func low(_ e: Brain.Energy) -> some View {
-        let when = e.refills.map { " More at \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? ""
+        let when = e.leastRefills.map { " More at \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? ""
         return Text("Your ChatGPT plan is running low.\(when)").font(.system(size: 13)).foregroundStyle(Look.soft)
+    }
+
+    // MARK: The plan
+
+    /// Everyone knows how to read a battery.
+    @ViewBuilder private var battery: some View {
+        if let e = brain.energy {
+            Button { desk.showPlan.toggle() } label: {
+                HStack(spacing: 4) {
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 3.5).strokeBorder(Look.soft, lineWidth: 1.3).frame(width: 23, height: 12)
+                        RoundedRectangle(cornerRadius: 1.8).fill(tone(e.least)).frame(width: max(2, 18.4 * CGFloat(e.least) / 100), height: 7.4).padding(.leading, 2.3)
+                    }
+                    Text("\(e.least)%").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(e.least <= 20 ? Look.listen : Look.soft)
+                }.frame(height: 34).padding(.horizontal, 3).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("What's left of your ChatGPT plan").accessibilityLabel("ChatGPT plan, \(e.least) percent left")
+        }
+    }
+    private func tone(_ left: Int) -> Color { left <= 20 ? Look.listen : left <= 45 ? Look.ask : Look.calm }
+    @ViewBuilder private var plan: some View {
+        if let e = brain.energy {
+            VStack(alignment: .leading, spacing: 13) {
+                Text("Your ChatGPT plan").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink)
+                bar("Right now", e.left, e.refills)
+                bar("This week", e.weekLeft, e.weekRefills)
+                Text((brain.lastJob.map { $0 == 0 ? "The last thing you asked used less than 1%. " : "The last thing you asked used about \($0)%. " } ?? "") + "Using ChatGPT or Codex yourself counts too.")
+                    .font(.system(size: 13)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(15).background(Look.line.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+    private func bar(_ t: String, _ left: Int, _ refills: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(t).font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink)
+                Text("\(left)% left").font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(left <= 20 ? Look.listen : Look.ink)
+                Spacer()
+                if let d = refills { Text("Full again \(Self.when(d))").font(.system(size: 13)).foregroundStyle(Look.soft) }
+            }
+            GeometryReader { g in
+                Capsule().fill(Look.line)
+                Capsule().fill(tone(left)).frame(width: max(8, g.size.width * CGFloat(left) / 100))
+            }.frame(height: 9)
+        }.accessibilityElement(children: .combine)
+    }
+    private static func when(_ d: Date) -> String {
+        let c = Calendar.current, t = d.formatted(date: .omitted, time: .shortened)
+        if c.isDateInToday(d) { return "at \(t)" }
+        if c.isDateInTomorrow(d) { return "tomorrow at \(t)" }
+        return d.formatted(.dateTime.weekday(.wide)) + " at \(t)"
     }
 
     // MARK: Controls
@@ -226,7 +279,7 @@ struct PillView: View {
             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Close")
     }
-    private func close() { desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
+    private func close() { desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     private var typeBox: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(hint, text: $draft, axis: .vertical)

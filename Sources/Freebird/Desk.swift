@@ -17,6 +17,7 @@ final class Desk: ObservableObject {
     @Published private(set) var focusAsk = 0        // goes up by one each time the box should take the cursor
     /// How they said they'd mostly use it. Decides what a quick tap of the key does; holding it always talks.
     @Published var mostlyTypes: Bool { didSet { store.set(mostlyTypes, forKey: "mostlyTypes") } }
+    @Published var showPlan = false { didSet { if showPlan { Task { await brain.refreshPlan() } } } }
     @Published private(set) var trying: String?     // the voice being tried out right now
     /// On screen or put away. The menu bar button and the talk key bring it back.
     @Published var shown = true
@@ -64,6 +65,8 @@ final class Desk: ObservableObject {
             Status.save(brain, speech: speech)
         }
         offerToPickUp()
+        // Keeps the battery honest when the plan is used somewhere else, such as in ChatGPT itself.
+        Task { while true { try? await Task.sleep(for: .seconds(300)); if shown, !brain.busy { await brain.refreshPlan() } } }
     }
 
     private func useVoice() {
@@ -110,7 +113,7 @@ final class Desk: ObservableObject {
     private func listen() {
         guard !listening else { return }
         shown = true
-        speaker.stop(); rest?.cancel(); note = nil; pickUp = nil
+        speaker.stop(); rest?.cancel(); note = nil; pickUp = nil; showPlan = false
         guard Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
         typing = false; words = ""; listening = true; began = Date(); wave = wave.map { _ in 0 }
         speaker.getReady()
@@ -146,7 +149,7 @@ final class Desk: ObservableObject {
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.
     func toggle() { if shown { shown = false; typing = false; if listening { stop() }; if !brain.busy { speaker.stop() } } else { shown = true } }
-    func type(_ t: String) { note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
+    func type(_ t: String) { showPlan = false; note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
 
     private func say(_ t: String, _ final: Bool) {
         if !final { caption?(t); if !listening { speaker.murmur(t) }; return }

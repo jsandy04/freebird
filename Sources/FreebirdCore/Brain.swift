@@ -9,8 +9,13 @@ public final class Brain: ObservableObject {
         public init(id: String, text: String, finished: Bool, app: String?) { self.id = id; self.text = text; self.finished = finished; self.app = app }
     }
     public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
-    public struct Energy: Equatable { public var left: Int; public var weekLeft: Int; public var refills: Date?
-        public init(left: Int, weekLeft: Int, refills: Date?) { self.left = left; self.weekLeft = weekLeft; self.refills = refills }
+    /// What is left of their ChatGPT plan, in percent: for the next few hours, and for the week.
+    public struct Energy: Equatable {
+        public var left: Int, weekLeft: Int, refills: Date?, weekRefills: Date?
+        public init(left: Int, weekLeft: Int, refills: Date?, weekRefills: Date? = nil) { self.left = left; self.weekLeft = weekLeft; self.refills = refills; self.weekRefills = weekRefills }
+        /// Whichever runs out first is the one that matters.
+        public var least: Int { min(left, weekLeft) }
+        public var leastRefills: Date? { weekLeft < left ? weekRefills : refills }
     }
 
     @Published public private(set) var phase: Phase = .resting
@@ -103,14 +108,17 @@ public final class Brain: ObservableObject {
         guard let l = (try? await client?.call("account/rateLimits/read"))?["rateLimits"] as? JSON else { return }
         energy = Self.energy(l)
     }
-    static func energy(_ l: JSON) -> Energy? {
-        guard let p = l["primary"] as? JSON, let used = p["usedPercent"] as? Double ?? (p["usedPercent"] as? Int).map(Double.init) else { return nil }
-        let s = l["secondary"] as? JSON
-        let week = s?["usedPercent"] as? Double ?? (s?["usedPercent"] as? Int).map(Double.init) ?? 0
-        let limiting = week >= 100 ? s : p
-        return Energy(left: max(0, 100 - Int(used)), weekLeft: max(0, 100 - Int(week)),
-                      refills: (limiting?["resetsAt"] as? Double ?? (limiting?["resetsAt"] as? Int).map(Double.init)).map { Date(timeIntervalSince1970: $0) })
+    nonisolated public static func energy(_ l: JSON) -> Energy? {
+        func number(_ w: Any?, _ k: String) -> Double? { ((w as? JSON)?[k] as? NSNumber)?.doubleValue }
+        func when(_ w: Any?) -> Date? { number(w, "resetsAt").map { Date(timeIntervalSince1970: $0) } }
+        guard let used = number(l["primary"], "usedPercent") else { return nil }
+        let week = number(l["secondary"], "usedPercent") ?? 0
+        return Energy(left: max(0, 100 - Int(used.rounded())), weekLeft: max(0, 100 - Int(week.rounded())), refills: when(l["primary"]), weekRefills: when(l["secondary"]))
     }
+    /// How much of the plan the last job took. nil if it refilled in between. Checking costs nothing.
+    @Published public private(set) var lastJob: Int?
+    private var atStart: Int?
+    public func refreshPlan() async { await refreshEnergy() }
     private func lost() {
         client = nil; thread = nil; turn = nil; question = nil; starting = false
         if phase == .working || phase == .thinking || phase == .asking { trouble("I lost my connection. Ask me again and I'll pick it back up.") }
@@ -182,6 +190,7 @@ public final class Brain: ObservableObject {
                 guard signedIn else { starting = false; trouble("I need you to sign in to ChatGPT first."); return }
                 await refreshEnergy()
                 guard mine == attempt else { return }
+                atStart = energy?.left
                 if let e = energy, e.left == 0 || e.weekLeft == 0 { starting = false; outOfEnergy(); return }
                 if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
                 guard mine == attempt, let thread, let client else { return }
@@ -523,13 +532,16 @@ public final class Brain: ObservableObject {
                 if e.localizedCaseInsensitiveContains("usage limit") || e.localizedCaseInsensitiveContains("rate limit") { outOfEnergy() }
                 else { trouble("Something went wrong on my end. Ask me again in a moment.") }
             }
-            Task { await refreshEnergy() }
+            Task {
+                await refreshEnergy()
+                if let a = atStart, let b = energy?.left { lastJob = a >= b ? a - b : nil }
+            }
         default: break
         }
     }
     private func outOfEnergy() {
         var when = "later"
-        if let d = energy?.refills {
+        if let d = energy?.leastRefills {
             let f = DateFormatter(); f.dateFormat = Calendar.current.isDateInToday(d) ? "h:mm a" : "EEEE 'at' h:mm a"
             when = (Calendar.current.isDateInToday(d) ? "at " : "on ") + f.string(from: d)
         }
@@ -547,7 +559,8 @@ public extension Brain {
         return await work(tool, a, "rehearsal")
     }
     /// Fills in a state for pictures of the app. Never used in normal running.
-    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil) {
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil, lastJob: Int? = nil) {
+        self.lastJob = lastJob
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
         question = q.map { Question(text: $0, isAppAccess: false, press: "Send") { _, _ in } }
     }
