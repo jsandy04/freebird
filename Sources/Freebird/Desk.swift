@@ -12,7 +12,12 @@ final class Desk: ObservableObject {
     @Published var words = ""
     @Published var level = 0.0
     @Published var wave = [Double](repeating: 0, count: 36)     // the last couple of seconds of loudness
+    /// The type box has the keyboard.
     @Published var typing = false
+    @Published private(set) var focusAsk = 0        // goes up by one each time the box should take the cursor
+    /// How they said they'd mostly use it. Decides what a quick tap of the key does; holding it always talks.
+    @Published var mostlyTypes: Bool { didSet { store.set(mostlyTypes, forKey: "mostlyTypes") } }
+    @Published private(set) var trying: String?     // the voice being tried out right now
     /// On screen or put away. The menu bar button and the talk key bring it back.
     @Published var shown = true
     var openMenu: (() -> Void)?, openVoices: (() -> Void)?
@@ -30,6 +35,7 @@ final class Desk: ObservableObject {
     private var chatVoice: ChatVoice?
 
     private let store = UserDefaults.standard
+    private var holding: Task<Void, Never>?, typedLast = Date.distantPast
     private var pressed = Date.distantPast, handsFree = false, began = Date.distantPast
     private var quiet: Task<Void, Never>?, rest: Task<Void, Never>?
     private var bag = Set<AnyCancellable>()
@@ -39,6 +45,7 @@ final class Desk: ObservableObject {
         keyChoice = HotKey.Choice(rawValue: UserDefaults.standard.string(forKey: "key") ?? "") ?? .controlSpace
         talksBack = UserDefaults.standard.object(forKey: "talksBack") as? Bool ?? true
         voice = UserDefaults.standard.string(forKey: "voice") ?? "marin"
+        mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
         speaker.isOn = talksBack
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
@@ -63,19 +70,36 @@ final class Desk: ObservableObject {
         if voice == "mac" { chatVoice?.close(); chatVoice = nil } else if let c = chatVoice { c.voice = voice } else { chatVoice = ChatVoice(brain: brain, voice: voice) }
         speaker.natural = chatVoice
     }
-    func tryVoice(_ v: String) { voice = v; speaker.stop(); speaker.say("Hi, it's me. This is how I'd sound.") }
+    func tryVoice(_ v: String) {
+        if !talksBack { talksBack = true }
+        speaker.stop(); voice = v; trying = v
+        speaker.say("Hi, I'm Freebird. What can I do for you today?") { [weak self] in if self?.trying == v { self?.trying = nil } }
+    }
+    func wordsOnly() { trying = nil; talksBack = false }
 
     // MARK: Talking
 
     private func keyDown() {
         if listening && handsFree { finish(); return }
-        pressed = Date(); handsFree = false; listen()
+        pressed = Date(); handsFree = false
+        guard mostlyTypes else { listen(); return }
+        // For someone who types, the microphone only comes on if the key is really held.
+        holding = Task { [weak self] in try? await Task.sleep(for: .milliseconds(320)); if !Task.isCancelled { self?.holding = nil; self?.listen() } }
     }
     /// Hold and let go, or just tap: a tap keeps listening until she stops talking.
     private func keyUp() {
+        if let h = holding { h.cancel(); holding = nil; if typing { typing = false } else { startTyping() }; return }
         guard listening, !handsFree else { return }
         if Date().timeIntervalSince(pressed) > 0.4 { finish() } else { handsFree = true; waitForQuiet() }
     }
+    /// Puts the cursor in the type box, from anywhere.
+    func startTyping() {
+        shown = true; quiet?.cancel()
+        if listening { listening = false; level = 0; Task { await listener.cancel() } }
+        typing = true; focusAsk += 1
+    }
+    /// True when the box should have the keyboard. After a tap it listens and is ready for typing, whichever comes first.
+    var wantsKeyboard: Bool { typing || listening && handsFree }
     /// Plays a recording through the listening screen, for a Mac with no microphone.
     func pretendToHear(_ f: URL) {
         shown = true; words = ""; listening = true
@@ -87,7 +111,7 @@ final class Desk: ObservableObject {
         guard !listening else { return }
         shown = true
         speaker.stop(); rest?.cancel(); note = nil; pickUp = nil
-        guard Listener.hasMicrophone else { typing = true; note = ListenError.noMicrophone.errorDescription; return }
+        guard Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
         typing = false; words = ""; listening = true; began = Date(); wave = wave.map { _ in 0 }
         speaker.getReady()
         Task {
@@ -96,7 +120,7 @@ final class Desk: ObservableObject {
                 if try await listener.start(vocabulary: brain.memory.vocabulary) { if handsFree { waitForQuiet() } }
                 else if asking, Listener.microphoneAllowed { note = "Thank you! Now hold \(keyChoice.label) and talk." }      // they let go to click Allow
             }
-            catch { listening = false; typing = true; note = error.localizedDescription }
+            catch { startTyping(); note = error.localizedDescription }
         }
     }
     private func finish() {
@@ -122,7 +146,7 @@ final class Desk: ObservableObject {
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.
     func toggle() { if shown { shown = false; typing = false; if listening { stop() }; if !brain.busy { speaker.stop() } } else { shown = true } }
-    func type(_ t: String) { note = nil; pickUp = nil; typing = false; speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
+    func type(_ t: String) { note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
 
     private func say(_ t: String, _ final: Bool) {
         if !final { caption?(t); if !listening { speaker.murmur(t) }; return }
@@ -130,8 +154,10 @@ final class Desk: ObservableObject {
         if listening { return }             // never talk over them, or into the open microphone
         // When it asks her something, it listens for the answer. The microphone is on this Mac only and closes by itself.
         let expects = brain.question != nil || t.hasSuffix("?")
+        // In a back-and-forth by typing, the cursor is ready for the next answer.
+        if expects, !typing, Date().timeIntervalSince(typedLast) < 25 { startTyping() }
         speaker.say(t) { [weak self] in
-            guard let self, expects, !self.listening, !self.typing, self.talksBack, Listener.hasMicrophone, Listener.microphoneAllowed else { return }
+            guard let self, expects, !self.mostlyTypes, !self.listening, !self.typing, self.talksBack, Listener.hasMicrophone, Listener.microphoneAllowed else { return }
             self.handsFree = true; self.listen()
         }
         settle()

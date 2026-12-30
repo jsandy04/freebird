@@ -59,7 +59,12 @@ struct PillView: View {
 
     var body: some View {
         Group { if small { resting } else { card } }
-            .overlay(alignment: .topTrailing) { if desk.birdHome { BirdView().frame(width: small ? 34 : 46, height: small ? 27 : 36).offset(x: small ? -52 : -34, y: small ? -23 : -31).transition(.opacity) } }
+            .overlay(alignment: .topTrailing) {
+                if desk.birdHome {
+                    Button { desk.toggle() } label: { BirdView().frame(width: small ? 34 : 46, height: small ? 27 : 36).contentShape(Rectangle()) }
+                        .buttonStyle(.plain).help("Put me away").accessibilityLabel("Put away").offset(x: small ? -52 : -34, y: small ? -23 : -31).transition(.opacity)
+                }
+            }
             .background { GlassBack(radius: small ? 27 : 28, solid: desk.solid) }
             .animation(still ? nil : .smooth(duration: 0.28), value: small)
             .padding(.top, 38).padding([.horizontal, .bottom], 28)
@@ -69,10 +74,15 @@ struct PillView: View {
     private var resting: some View {
         HStack(spacing: 12) {
             orb(34)
-            Text("Hold \(desk.keyChoice.label) and talk").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink)
+            Button { desk.startTyping() } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Type to me here").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink)
+                    Text(desk.mostlyTypes ? "or tap \(desk.keyChoice.label)" : "or hold \(desk.keyChoice.label) and talk").font(.system(size: 12)).foregroundStyle(Look.soft)
+                }
+                .frame(width: 226, alignment: .leading).padding(.horizontal, 14).frame(height: 42)
+                .background(Look.line.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Type to Freebird")
             speakerButton
-            Button { desk.typing = true } label: { Image(systemName: "keyboard").font(.system(size: 15)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help("Type instead").accessibilityLabel("Type instead")
             Button { desk.openMenu?() } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.soft).frame(width: 30, height: 34).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("More").accessibilityLabel("More")
         }.padding(.leading, 9).padding(.trailing, 8).padding(.vertical, 8)
@@ -91,7 +101,7 @@ struct PillView: View {
                 if brain.busy || [.thinking, .working, .asking].contains(brain.phase) { stopButton } else if !desk.listening { closeButton }
             }
             content
-            if desk.typing { typeBox }
+            typeBox
             if let e = brain.energy, min(e.left, e.weekLeft) <= 20, brain.phase != .trouble { low(e) }
         }
         .padding(20).frame(width: 460, alignment: .leading)
@@ -212,16 +222,39 @@ struct PillView: View {
         }.buttonStyle(.plain).help("My voice").accessibilityLabel(desk.talksBack ? "Voice is on" : "Voice is off")
     }
     private var closeButton: some View {
-        Button { desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() } label: {
+        Button(action: close) {
             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Close")
     }
+    private func close() { desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     private var typeBox: some View {
-        TextField("What can I do for you?", text: $draft, axis: .vertical)
-            .textFieldStyle(.plain).font(.system(size: 17)).lineLimit(1...4).focused($focused)
-            .padding(13).background(Look.line.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .onSubmit { let t = draft; draft = ""; desk.type(t) }
-            .onAppear { focused = true }
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(hint, text: $draft, axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 17)).foregroundStyle(Look.ink).lineLimit(1...5).focused($focused)
+                .padding(.vertical, 12)
+                .onSubmit(send)
+                .onExitCommand { focused = false; desk.typing = false; if !brain.busy, draft.isEmpty { close() } }
+            Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 26)).foregroundStyle(draft.isEmpty ? Look.soft.opacity(0.45) : Look.calm) }
+                .buttonStyle(.plain).disabled(draft.isEmpty).padding(.bottom, 8).accessibilityLabel("Send to Freebird")
+        }
+        .padding(.leading, 14).padding(.trailing, 9)
+        .background(Look.line.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(focused ? Look.calm : .clear, lineWidth: 2))
+        .contentShape(Rectangle()).onTapGesture { desk.startTyping() }
+        .onAppear { if desk.typing { focused = true } }
+        .onChange(of: desk.focusAsk) { focused = true }
+        .onChange(of: desk.wantsKeyboard) { _, on in focused = on }
+        .onChange(of: draft) { _, d in if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
+    }
+    private func send() { let t = draft; draft = ""; focused = false; desk.type(t) }
+    private var hint: String {
+        if desk.listening { return "or start typing" }
+        switch brain.phase {
+        case .asking: return "or type your answer"
+        case .working, .thinking: return "Add something, or type stop"
+        case .done, .trouble: return "What's next?"
+        case .resting: return "What can I do for you?"
+        }
     }
 
     private var appURL: URL? { brain.app.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } }

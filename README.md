@@ -12,15 +12,15 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 ## What it's like
 
-- **You talk.** "Did Maria write me back?" "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
+- **You talk, or type.** "Did Maria write me back?" "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember**.
-- **It talks back** in a natural voice, or not. The speaker button turns the voice off and lets you pick another. The words always show on screen.
+- **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
-**To reach it:** hold Control + Space, click it in the Dock, click the bird at the top of the screen, or type.
+**To reach it:** hold Control + Space and talk, or tap it and type. You can also click it in the Dock, or click the bird at the top of the screen.
 **To stop it:** say "stop," click **Stop**, or press Escape twice.
 
 ## What you need

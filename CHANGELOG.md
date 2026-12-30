@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1 (December 30, 2026)
+
+Typing is now as easy as talking. The first person to try it was a typer, and had to hunt for the keyboard button.
+
+- A type box is always there: in the pill, on every answer, while it works, and when it asks something. Before, it vanished after each answer.
+- Tap Control + Space and start typing. Hold it to talk. Return sends, Escape closes, and the keyboard goes back to the app you were using.
+- A "Make it yours" page after the permissions: mostly talk or mostly type, and a voice you pick by hearing it. It's in the menu too.
+- It goes through things one by one when asked to look at them, and just gets on with it when asked to do them. Pointing at every row had doubled the time a spreadsheet took.
+- Click the bird on the card to put it away, the same as the bird at the top of the screen.
+
 ## 0.1.0 (December 30, 2026)
 
 First version.

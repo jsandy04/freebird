@@ -125,6 +125,8 @@ public final class Brain: ObservableObject {
         if let f = NSWorkspace.shared.frontmostApplication, f.processIdentifier != me { return f }
         return lastFront.flatMap { $0.isTerminated ? nil : $0 }
     }
+    /// Puts their own app back in front of ours.
+    public func giveBack() { hers?.activate() }
     private var lastFront: NSRunningApplication?
     public func watchFront() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in

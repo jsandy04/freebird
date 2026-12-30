@@ -44,8 +44,9 @@ You are helping someone who isn't a computer person. Give one step at a time, in
    /Applications/Freebird.app/Contents/MacOS/Freebird --doctor
    ```
    If the app went to the person's own Applications folder, use `~/Applications/Freebird.app/Contents/MacOS/Freebird --doctor`.
+   When the list is done, they click **Next** and choose whether they'll mostly talk or type, and a voice.
 5. **Free up the shortcut.** If they used Skydive, it also opens with Control + Space. In the ChatGPT app, open **Settings**, then **Keyboard shortcuts**, and under **Skydive** pick something else.
-6. **Hand over.** Tell them to click **Say hello**, or hold **Control + Space** and talk. Show them the bird at the top of the screen near the Wi-Fi: one click shows it, another puts it away. Then stop. Freebird introduces itself from there.
+6. **Hand over.** Tell them to click **Say hello**, or hold **Control + Space** and talk, or tap it and type. Show them the bird at the top of the screen near the Wi-Fi: one click shows it, another puts it away. Then stop. Freebird introduces itself from there.
 
 It speaks with a natural ChatGPT voice, which uses a little of their plan while it talks. The speaker button turns it off or picks another voice, including the Mac's own free one.
 

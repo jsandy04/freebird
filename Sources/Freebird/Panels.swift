@@ -5,16 +5,17 @@ import FreebirdCore
 
 /// The pill floats above every app and never takes the keyboard away unless she is typing to it.
 final class PillPanel: NSPanel {
-    var wantsKeys = false
-    override var canBecomeKey: Bool { wantsKeys }
+    override var canBecomeKey: Bool { true }
     init(_ desk: Desk) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 400, height: 110), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false; backgroundColor = .clear; hasShadow = false; level = .statusBar; hidesOnDeactivate = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; isMovableByWindowBackground = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]; isMovableByWindowBackground = true; becomesKeyOnlyIfNeeded = true       // only the type box takes the keyboard
         let v = NSHostingView(rootView: PillView(desk: desk).onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] s in self?.fit(s) })
         v.sizingOptions = []
         contentView = v
     }
+    /// Hands the keyboard back to the app they were using, so what it types next goes there.
+    func dropKeyboard() { guard isKeyWindow else { return }; makeFirstResponder(nil); orderOut(nil); orderFrontRegardless() }
     private var home: NSRect?
     /// Steps aside when it would cover the thing being worked on.
     func makeRoom(for r: CGRect) {
@@ -65,8 +66,65 @@ struct MemoryView: View {
     }
 }
 
+/// Talk or type, and which voice. Shown after setup, and any time from the menu.
+struct YoursView: View {
+    @ObservedObject var desk: Desk
+    var button: String, done: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Make it yours").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("How will you mostly use me?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink)
+                HStack(spacing: 12) {
+                    way("I'll talk", "Hold \(desk.keyChoice.label), say it, and let go.", "mic.fill", !desk.mostlyTypes) { desk.mostlyTypes = false }
+                    way("I'll type", "Tap \(desk.keyChoice.label) and start typing.", "keyboard", desk.mostlyTypes) { desk.mostlyTypes = true }
+                }
+                Text("Both always work. This just sets what a quick tap does.").font(.system(size: 14)).foregroundStyle(Look.soft)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("How should I sound?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.ink)
+                Text("Click one to hear it. The first takes a couple of seconds.").font(.system(size: 14)).foregroundStyle(Look.soft)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                    ForEach(ChatVoice.voices, id: \.self) { v in chip(v.capitalized, desk.talksBack && desk.voice == v, desk.trying == v) { desk.tryVoice(v) } }
+                    chip("Mac's own", desk.talksBack && desk.voice == "mac", desk.trying == "mac") { desk.tryVoice("mac") }
+                    chip("Just words", !desk.talksBack, false, quiet: true) { desk.wordsOnly() }
+                }
+                Text("The named voices use a little of your ChatGPT plan while they talk. My words always show on the screen too.").font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }
+            Button { desk.speaker.stop(); done() } label: {
+                Text(button).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 26).frame(height: 46)
+                    .background(Look.calm, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }.buttonStyle(.plain)
+        }
+        .padding(30).frame(width: 560, alignment: .leading).background(Look.paper)
+    }
+    private func way(_ t: String, _ s: String, _ icon: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack { Image(systemName: icon).font(.system(size: 19)).foregroundStyle(on ? Look.calm : Look.soft); Spacer(); Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 19)).foregroundStyle(on ? Look.calm : Look.soft) }
+                Text(t).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.ink)
+                Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16).frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(on ? Look.calm : Look.line, lineWidth: on ? 2.5 : 1.5)).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func chip(_ t: String, _ on: Bool, _ playing: Bool, quiet: Bool = false, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            HStack(spacing: 7) {
+                Image(systemName: quiet ? "text.bubble" : playing ? "speaker.wave.3.fill" : "play.fill").font(.system(size: 12)).symbolEffect(.variableColor.iterative, isActive: playing)
+                Text(t).font(.system(size: 15, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(on ? Look.onAccent : Look.ink).frame(maxWidth: .infinity).frame(height: 42)
+            .background(on ? Look.calm : Look.line.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 struct SetupView: View {
     @ObservedObject var desk: Desk
+    @State private var permissionsDone = false
     @State private var mic = Listener.microphoneAllowed
     @State private var speech = false
     @State private var problem: String?
@@ -78,6 +136,11 @@ struct SetupView: View {
     private var ready: Bool { hasApp && desk.brain.signedIn && hasHands }
 
     var body: some View {
+        if permissionsDone {
+            YoursView(desk: desk, button: desk.brain.memory.isNew ? "Say hello" : "Done") { done(); if desk.brain.memory.isNew { desk.brain.getToKnowHer() } }
+        } else { permissions }
+    }
+    private var permissions: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Let's get set up").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
             Text("You only do this once. After that I open when your Mac starts, and the button at the top of your screen shows or hides me.").font(.system(size: 16)).foregroundStyle(Look.soft)
@@ -95,8 +158,8 @@ struct SetupView: View {
             }
             if let problem { Text(problem).font(.system(size: 15)).foregroundStyle(Look.listen) }
             HStack {
-                Button { done(); if desk.brain.memory.isNew { desk.brain.getToKnowHer() } } label: {
-                    Text(desk.brain.memory.isNew ? "Say hello" : "Done").font(.system(size: 17, weight: .semibold)).foregroundStyle(ready ? Look.onAccent : Look.soft).padding(.horizontal, 26).frame(height: 46)
+                Button { permissionsDone = true } label: {
+                    Text("Next").font(.system(size: 17, weight: .semibold)).foregroundStyle(ready ? Look.onAccent : Look.soft).padding(.horizontal, 26).frame(height: 46)
                         .background(ready ? Look.calm : Look.line, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }.buttonStyle(.plain).disabled(!ready)
                 if !ready { Text("Finish the first three to start.").font(.system(size: 14)).foregroundStyle(Look.soft) }

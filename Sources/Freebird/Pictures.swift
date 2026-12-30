@@ -35,6 +35,7 @@ enum Pictures {
             }
             let t = look == .aqua ? "light" : "dark"
             for (n, d) in states { shot(PillView(desk: d), look, "\(dir)/\(n)-\(t).png") }
+            shot(YoursView(desk: desk { $0.mostlyTypes = false; $0.talksBack = true }, button: "Say hello", done: {}), look, "\(dir)/13-yours-\(t).png")
             shot(SetupView(desk: desk { _ in }, done: {}, preview: true), look, "\(dir)/9-setup-\(t).png")
             shot(MemoryView(memory: mem).frame(width: 520, height: 520), look, "\(dir)/10-memory-\(t).png")
         }
