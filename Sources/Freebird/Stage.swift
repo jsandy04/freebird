@@ -148,12 +148,12 @@ final class Stage {
     private func tag(_ s: Sheet, _ title: String, at p: CGPoint, chat: Bool = false) {
         s.tag.isHidden = title.isEmpty
         let font = NSFont.systemFont(ofSize: 17, weight: chat ? .medium : .semibold), most: CGFloat = chat ? 330 : 340
-        let need = (title as NSString).boundingRect(with: .init(width: most, height: 200), options: [.usesLineFragmentOrigin], attributes: [.font: font])
-        let w = min(most, ceil(need.width) + 3), h = chat ? min(84, ceil(need.height)) : 21, size = CGSize(width: w + 28, height: h + 17)
+        let need = (title as NSString).boundingRect(with: .init(width: most, height: 900), options: [.usesLineFragmentOrigin], attributes: [.font: font]), long = chat || title.count > 38       // never cut anything short
+        let w = min(most, ceil(need.width) + 3), h = long ? ceil(need.height) : 21, size = CGSize(width: w + 28, height: h + 17)
         // Keep the bubble on the screen when the pointer is near an edge.
         let x = p.x + 22 + size.width > s.screen.frame.width - 12 ? -size.width - 6 : 22, y: CGFloat = p.y - 40 - size.height < 12 ? 14 : -40 - size.height
         let bright = (color.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.68
-        s.words.font = font; s.words.isWrapped = chat; s.words.string = title
+        s.words.font = font; s.words.isWrapped = long; s.words.truncationMode = .none; s.words.string = title
         s.tag.backgroundColor = chat ? NSColor.white.cgColor : color.cgColor
         s.words.foregroundColor = chat || bright ? NSColor(white: 0.1, alpha: 1).cgColor : .white
         s.tag.cornerRadius = chat ? 17 : 12

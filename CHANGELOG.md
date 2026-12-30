@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8 (December 30, 2026)
+
+- One voice, always the one you picked. It used to switch to the Mac's own voice when the Mac was short on memory, so people heard two. If yours can't play cleanly, it stays quiet for a while and shows the words.
+- You can see when it's talking: the bird bobs, and the button says "Talking". Click it for quiet. The voice starts sooner, and skips a line it would be late for.
+- Everything is written out in full. No more "..." at the end of your own words or its steps.
+- Keeps the Mac and its screen on so it's always ready: all the time when plugged in, and on battery during a job and for an hour after anyone last touched it, so it isn't dead later. It's in the menu as "Keep this Mac on". If the Mac gets locked, it waits and carries on when you're back. On a laptop it reminds you to leave the lid open.
+
 ## 0.1.7 (December 30, 2026)
 
 From reading through a first real session: 42 messages in 42 minutes, about 16 of them about dealing with Freebird instead of the job.

@@ -19,7 +19,7 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private var turn = 0
     public var isSpeaking: Bool { synth.isSpeaking || natural?.speaking == true }
     /// Called as she starts talking, so the voice is ready by the time there is something to say.
-    public func getReady() { if isOn, !Self.short { natural?.open() } }
+    public func getReady() { if isOn, Date() >= restingUntil { natural?.open() } }
 
     public override init() { super.init(); synth.delegate = self }
 
@@ -50,28 +50,33 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         if last.hasSuffix("?") { return first.count + last.count < 170 ? first + " " + last : last }
         return first.count < 25 && parts.count > 1 ? first + " " + parts[1] : first
     }
-    /// The live voice needs a little room to sound right. On a Mac that is out of memory it comes out garbled, so the Mac's own is used.
-    private static var short: Bool { var l: Int32 = 0, n = MemoryLayout<Int32>.size; return sysctlbyname("kern.memorystatus_vm_pressure_level", &l, &n, nil, 0) == 0 && l >= 2 }
+    /// Nobody should hear two different voices. If the one they picked can't talk right now, it stays quiet and the words are on the screen.
+    public private(set) var restingUntil = Date.distantPast
+    public func rest(minutes: Double) { restingUntil = Date().addingTimeInterval(minutes * 60) }
+    /// True while sound is really coming out.
+    public var onSound: ((Bool) -> Void)?
+    /// How often the Mac's own voice was used, for the tester.
+    public private(set) var usedMacVoice = 0
+
     public func say(_ s: String, then: (() -> Void)? = nil) {
         let t = Self.gist(s)
         guard isOn, !t.isEmpty else { then?(); return }
-        guard let n = natural, !Self.short || n.isReady else { stop(); speakHere(t, then); return }
+        guard let n = natural else { stop(); speakHere(t, then); return }
+        guard Date() >= restingUntil else { then?(); return }
         turn += 1; let mine = turn
         Task {
-            // Let a short progress note finish, and give the voice a moment to connect.
+            // Let a short line finish, and give the voice a moment to connect. A voice that starts long after the words is only confusing.
             n.open()
-            let connect = Date().addingTimeInterval(4), end = Date().addingTimeInterval(14)
+            let connect = Date().addingTimeInterval(3.2), end = Date().addingTimeInterval(14)
             while n.speaking ? Date() < end : !n.isReady && Date() < connect { try? await Task.sleep(for: .milliseconds(60)); if mine != self.turn { return } }
             guard mine == self.turn else { return }
             if n.speaking { n.hush() }      // an earlier line got stuck
-            n.say(t) { [weak self] ok in
-                guard let self, mine == self.turn else { return }
-                if ok { then?() } else { self.speakHere(t, then) }
-            }
+            guard n.isReady else { then?(); return }
+            n.say(t) { [weak self] _ in guard let self, mine == self.turn else { return }; then?() }
         }
     }
     private func speakHere(_ t: String, _ then: (() -> Void)?) {
-        synth.stopSpeaking(at: .immediate)
+        synth.stopSpeaking(at: .immediate); usedMacVoice += 1
         let u = AVSpeechUtterance(string: t)
         u.voice = Self.bestVoice
         done = then
@@ -80,11 +85,13 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /// Used for progress notes: skipped if it is already talking, so it never falls behind.
     public func murmur(_ s: String) {
         guard isOn, !isSpeaking else { return }
-        if let n = natural { if n.isReady { n.say(Self.spoken(s)) { _ in } } } else { say(s) }     // never two different voices in one task
+        if let n = natural { if n.isReady, Date() >= restingUntil { n.say(Self.gist(s)) { _ in } } } else { say(s) }     // never two different voices in one task
     }
     public func stop() { done = nil; turn += 1; natural?.hush(); if synth.isSpeaking { synth.stopSpeaking(at: .immediate) } }
 
+    nonisolated public func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart u: AVSpeechUtterance) { Task { @MainActor in self.onSound?(true) } }
+    nonisolated public func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { Task { @MainActor in self.onSound?(false) } }
     nonisolated public func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        Task { @MainActor in let d = self.done; self.done = nil; d?() }
+        Task { @MainActor in self.onSound?(false); let d = self.done; self.done = nil; d?() }
     }
 }

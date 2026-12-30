@@ -42,6 +42,10 @@ final class Desk: ObservableObject {
     /// In hands-free listening, how close it is to answering, from 0 to 1. Talking puts it back to 0.
     @Published private(set) var fuse = 0.0
     @Published private(set) var holdingKey = false
+    /// Keeps the Mac on so they can walk up and use it. They won't remember to change a setting, so it is on from the start.
+    @Published var keepsMacOn: Bool { didSet { store.set(keepsMacOn, forKey: "keepsMacOn"); stayOn() } }
+    private let on = Awake("Freebird is keeping this Mac ready")
+    private func stayOn() { on.set(Awake.stayOn(wanted: keepsMacOn, onBattery: Awake.onBattery, idle: Awake.idle)) }
     /// The microphone is really on.
     @Published private(set) var hearing = false
     @Published var waitForDone: Bool { didSet { store.set(waitForDone, forKey: "waitForDone") } }
@@ -61,6 +65,7 @@ final class Desk: ObservableObject {
         voice = UserDefaults.standard.string(forKey: "voice") ?? "marin"
         mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
         waitForDone = UserDefaults.standard.bool(forKey: "waitForDone")
+        keepsMacOn = UserDefaults.standard.object(forKey: "keepsMacOn") as? Bool ?? true
         if given == nil, brain.memory.takeWaitRule() { waitForDone = true }
         speaker.isOn = talksBack
         useVoice()
@@ -72,6 +77,7 @@ final class Desk: ObservableObject {
             self.hearing = true; self.lastWord = Date(); Report.note("microphone on after \(String(format: "%.2f", Date().timeIntervalSince(self.began)))s")
             if let s = NSSound(named: "Tink") { s.volume = 0.25; s.play() }
         }
+        brain.onWriting = { [weak self] in self?.speaker.getReady() }       // so the voice is there when the words are
         brain.onWaitForDone = { [weak self] on in self?.waitForDone = on }
         brain.log = { Report.note($0.hasPrefix("TOOL") || $0.hasPrefix("SAYS") ? String($0.prefix(18)) : $0) }
         brain.onVoiceSwitch = { [weak self] on in self?.talksBack = on }
@@ -87,6 +93,7 @@ final class Desk: ObservableObject {
             Status.save(brain, speech: speech)
         }
         offerToPickUp()
+        Task { while true { stayOn(); try? await Task.sleep(for: .seconds(45)) } }
         // Keeps the battery honest when the plan is used somewhere else, such as in ChatGPT itself.
         Task { while true { try? await Task.sleep(for: .seconds(300)); if shown, !brain.busy { await brain.refreshPlan() } } }
     }
@@ -94,9 +101,10 @@ final class Desk: ObservableObject {
     private func useVoice() {
         if voice == "mac" { chatVoice?.close(); chatVoice = nil } else if let c = chatVoice { c.voice = voice } else { chatVoice = ChatVoice(brain: brain, voice: voice) }
         speaker.natural = chatVoice
+        chatVoice?.onSound = { [weak self] on in self?.sounding = on }; speaker.onSound = { [weak self] on in self?.sounding = on }
         chatVoice?.onChoppy = { [weak self] in
             guard let self, let c = self.chatVoice else { return }
-            Report.note("VOICE switched to the Mac's own until the app is reopened"); self.speaker.natural = nil; c.close()
+            Report.note("VOICE resting for 10 minutes, too choppy"); self.speaker.rest(minutes: 10); c.close(); self.talking = false; self.sounding = false
         }
     }
     func tryVoice(_ v: String) {
@@ -105,8 +113,10 @@ final class Desk: ObservableObject {
         speaker.say("Hi, I'm Freebird. What can I do for you today?") { [weak self] in if self?.trying == v { self?.trying = nil } }
     }
     /// Stops reading this one out loud. The words stay, and the voice stays on for next time.
-    func hush() { speaker.stop(); talking = false }
+    func hush() { speaker.stop(); talking = false; sounding = false }
     @Published private(set) var talking = false
+    /// Sound is really coming out.
+    @Published private(set) var sounding = false
     func wordsOnly() { trying = nil; talksBack = false }
 
     // MARK: Talking
@@ -146,6 +156,7 @@ final class Desk: ObservableObject {
         for (i, s) in times.enumerated() { Task { try? await Task.sleep(for: .seconds(s)); if i % 2 == 0 { self.keyDown() } else { self.keyUp() } } }
     }
     /// For pictures of the app only.
+    func pretendTalking() { sounding = true }
     func pretendListening(_ w: String) { listening = true; hearing = true; words = w; fuse = 0.35; wave = (0..<36).map { 0.25 + 0.6 * abs(sin(Double($0) * 0.55)) } }
     func imDone() { if listening { finish("clicked done") } }
     func tapOrb() { if listening { finish("clicked the button") } else { handsFree = true; listen() } }

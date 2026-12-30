@@ -31,6 +31,7 @@ enum Pictures {
             ("18-listening-new", desk { $0.pretendListening("So what I need is, um, all the pictures from") }),
             ("19-your-turn", desk { $0.brain.pose(.asking, asked: "Check my MLS messages", app: "com.apple.Safari", question: "Type your password, then press Return.", theirPart: true) }),
             ("20-asks", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "They're all sorted. Which house do the four photos without names belong to?") }),
+            ("21-long", desk { $0.pretendTalking(); $0.brain.pose(.done, asked: "Now, with that said, we need to organize a folder I have with all my work documents, completely from start to finish so that it makes more sense. There are tons of files, there might be some duplicates, and I want to make sure we keep the correct versions.", saying: "Here's my plan: active clients by last name, then listings, marketing, forms and closed files by year. Extra copies go in one folder for you to check.") }),
             ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
         ]
         for look in [NSAppearance.Name.aqua, .darkAqua] {

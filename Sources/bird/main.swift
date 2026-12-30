@@ -88,6 +88,7 @@ Task { @MainActor in
         CodexClient.standIn = args[0]
         let brain = Brain(memory: Memory(folder: dir.appending(path: "Memory"))); var said: [String] = [], bad = 0
         brain.onSay = { t, _ in said.append(t) }
+        brain.isLocked = { false }          // whatever this Mac's own screen is doing
         func seen(_ w: String) -> Int { ((try? String(contentsOf: record, encoding: .utf8)) ?? "").components(separatedBy: "\n").filter { $0.hasPrefix(w) }.count }
         func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -123,6 +124,18 @@ Task { @MainActor in
 
         brain.hear("Tidy my folder"); await pause(1.5); brain.hear("stop, that's the wrong one"); await pause(0.6)
         expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
+        // Awake while working, and patient with a locked screen
+        brain.startFresh(); brain.hear("Tidy my folder"); await pause(1.2); let held = brain.awake.isOn; await finish(); await pause(1.3)
+        expect(held && !brain.awake.isOn, "keeps the Mac awake during a job, and lets it sleep after")
+        var locked = true; brain.isLocked = { locked }; let t0 = Date(); Task { await pause(1.6); locked = false }
+        _ = await brain.rehearse("look", ["find": "nothing at all"]); let waited = Date().timeIntervalSince(t0); expect(waited > 1.5 && waited < 8, String(format: "waits for a locked Mac to come back (%.1fs)", waited)); brain.isLocked = { false }
+
+        // Voices: the one they picked, or none. Never a different one.
+        @MainActor final class Pretend: NaturalVoice { var isReady = false, speaking = false, lines: [String] = []; func open() {}; func hush() {}; func say(_ t: String, done: @escaping (Bool) -> Void) { lines.append(t); done(false) } }
+        let v = Pretend(), sp = Speaker(); sp.natural = v; var went = 0
+        sp.say("The voice never connects.") { went += 1 }; await pause(3.8); expect(went == 1 && v.lines.isEmpty && sp.usedMacVoice == 0, "if their voice can't connect, it stays quiet instead of using another")
+        v.isReady = true; sp.say("Now it does.") { went += 1 }; await pause(0.4); expect(went == 2 && v.lines == ["Now it does."] && sp.usedMacVoice == 0, "even if a line fails halfway")
+        sp.rest(minutes: 1); sp.say("Resting.") { went += 1 }; await pause(0.3); expect(went == 3 && v.lines.count == 1 && sp.usedMacVoice == 0, "and rests without swapping")
         brain.shutDown(); try? FileManager.default.removeItem(at: dir)
         print(bad == 0 ? "The conversation held together." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "library":     // bird library FOLDER   times the big-folder tools on a real folder, printing only the counts

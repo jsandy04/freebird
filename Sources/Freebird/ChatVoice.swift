@@ -9,11 +9,14 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
     static let voices = ["marin", "vale", "juniper", "maple", "breeze", "sol", "cove", "ember", "arbor", "spruce"]
     private enum State { case closed, opening, ready }
     private let brain: Brain
-    private var state = State.closed { didSet { if state != .ready { speaking = false } } }
+    private var state = State.closed { didSet { if state != .ready { speaking = false; sounding = false } } }
     private var web: WKWebView?, window: NSWindow?, thread: String?, generation = 0
     private var line: (text: String, done: (Bool) -> Void)?
     private(set) var speaking = false
     private var choppy = 0
+    /// Sound is really coming out right now, which is a little after the words appear.
+    private(set) var sounding = false { didSet { if sounding != oldValue { onSound?(sounding) } } }
+    var onSound: ((Bool) -> Void)?
     /// The connection is too poor for this voice right now.
     var onChoppy: (() -> Void)?
     private var loud = Date.distantPast         // when sound last came out
@@ -82,7 +85,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
             Task {
                 try? await Task.sleep(for: .milliseconds(500))
                 for _ in 0..<80 { if self.generation != g { return }; if Date().timeIntervalSince(self.loud) > 0.55 { break }; try? await Task.sleep(for: .milliseconds(100)) }
-                guard self.generation == g else { return }; self.speaking = false; self.restSoon(); self.brain.log?("VOICE spoke: \(l.text.prefix(60))"); l.done(true) }
+                guard self.generation == g else { return }; self.speaking = false; self.sounding = false; self.restSoon(); self.brain.log?("VOICE spoke: \(l.text.prefix(60))"); l.done(true) }
         }
     }
     func webView(_ v: WKWebView, didFinish n: WKNavigation!) { v.evaluateJavaScript("offer()") }
@@ -102,7 +105,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
         case "open": brain.log?("VOICE ready"); state = .ready; restSoon()
         case "chop":        // how much of the last few seconds never arrived and had to be made up, which sounds garbled
             if let c = Double(v), speaking, c > 8 { choppy += 1; brain.log?("VOICE choppy \(v)%"); if choppy >= 2 { onChoppy?() } }
-        case "loud": loud = Date()
+        case "loud": loud = Date(); if speaking { sounding = true }
         case "fail": brain.log?("VOICE \(v)"); fail()
         case "state": if ["failed", "disconnected"].contains(v), state != .closed { fail() }
         default: break

@@ -143,7 +143,7 @@ struct SetupView: View {
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Let's get set up").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
-            Text("You only do this once. After that I open when your Mac starts and keep myself up to date, and the bird at the top of your screen shows or hides me.").font(.system(size: 16)).foregroundStyle(Look.soft)
+            Text("You only do this once. After that I open when your Mac starts, keep myself up to date, and keep your Mac on so I'm always ready, and the bird at the top of your screen shows or hides me.").font(.system(size: 16)).foregroundStyle(Look.soft)
             VStack(spacing: 0) {
                 row("The ChatGPT app", "It does the thinking, on the plan you already have.", hasApp, "Get it") { NSWorkspace.shared.open(URL(string: "https://chatgpt.com/download")!) }
                 row("Signed in to ChatGPT", desk.brain.signedIn ? "You're in." : "Opens your browser. Come back here after.", desk.brain.signedIn, "Sign in") {

@@ -152,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let keys = NSMenu()
         for c in HotKey.Choice.allCases { let i = add(keys, c.label, #selector(pickKey(_:))); i.representedObject = c.rawValue; i.state = c == desk.keyChoice ? .on : .off }
         let k = NSMenuItem(title: "Key to hold", action: nil, keyEquivalent: ""); k.submenu = keys; m.addItem(k)
+        add(m, "Keep this Mac on", #selector(toggleKeepOn)).state = desk.keepsMacOn ? .on : .off
         add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
         add(m, "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
@@ -181,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleVoice() { desk.talksBack.toggle() }
     @objc func checkNow() { keeper.now() }
     @objc func toggleUpdates() { keeper.on.toggle() }
+    @objc func toggleKeepOn() { desk.keepsMacOn.toggle() }
     @objc func toggleDone() { desk.waitForDone.toggle() }
     @objc func saveReport() {
         do {

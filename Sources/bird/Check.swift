@@ -151,6 +151,7 @@ func selfCheck() -> Bool {
     expect(Speaker.gist("Got it. For example, Smith on Mountain View. Would you like the street too?") == "Got it. Would you like the street too?" && Speaker.gist("Done.") == "Done.", "always says the question")
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
+    expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
     // Cleaning up after itself, and only after itself
     do {
         let fm = FileManager.default, b = fm.temporaryDirectory.appending(path: "bird-clean-\(UUID().uuidString)"), app = b.appending(path: "Freebird"), desk = b.appending(path: "Desktop"); defer { try? fm.removeItem(at: b) }

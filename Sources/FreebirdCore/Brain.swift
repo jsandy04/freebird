@@ -200,14 +200,28 @@ public final class Brain: ObservableObject {
     private var moreToDo = false
     private var nudged = false, nudgedAt = 0, carriedOn = 0, lastStep = Date()
     private var pulse: Task<Void, Never>?
+    public let awake = Awake()
+    /// Replaced only by the tester.
+    public var isLocked: () -> Bool = { Awake.isLocked }
+    /// Nothing on the screen can be reached while the Mac is locked. Wait for them to come back, then carry on as if nothing happened.
+    private func waitIfLocked(_ stopped: () -> Bool) async -> Bool {
+        guard isLocked() else { return true }
+        log?("LOCKED SCREEN waiting"); let end = Date().addingTimeInterval(45 * 60)
+        while isLocked(), Date() < end { if stopped() { return false }; note = "Your Mac is locked. I'll carry on when you're back."; lastStep = Date(); try? await Task.sleep(for: .milliseconds(700)) }
+        note = nil; try? await Task.sleep(for: .milliseconds(isLocked() ? 0 : 900)); return !isLocked()
+    }
     /// Long quiet stretches feel broken, so it says something small now and then.
     private func startPulse() {
+        awake.set(true)
         pulse?.cancel(); startedAt = Date(); lastStep = Date(); note = nil
         pulse = Task { [weak self] in
-            var said = 0
+            var said = 0, saidLid = false
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1)); guard let self, !Task.isCancelled else { return }
-                guard self.busy else { self.startedAt = nil; return }
+                guard self.busy else { self.startedAt = nil; self.awake.set(false); return }
+                // Not while waiting on them for ages: if they've wandered off, let the Mac rest.
+                self.awake.set(self.question.map { Date().timeIntervalSince($0.shown) < 600 } ?? true)
+                if !saidLid, Awake.onBattery, Date().timeIntervalSince(self.startedAt ?? Date()) > 90, self.question == nil { saidLid = true; self.note = "This one takes a while. Leave the lid open and I'll keep going." }
                 let still = Date().timeIntervalSince(self.lastStep)
                 if let q = self.question {
                     if Date().timeIntervalSince(q.shown) > Double(25 * (said + 1)), said < 3 { said += 1; self.onSay?((q.theirPart ? "No rush. When you're ready: " : "Whenever you're ready. ") + q.text, true) }
@@ -272,7 +286,7 @@ public final class Brain: ObservableObject {
         attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true
         if let turn { dead.insert(turn); interrupt(turn) }
         turn = nil
-        note = nil; startedAt = nil; carriedOn = 0
+        note = nil; startedAt = nil; carriedOn = 0; if !quietly { awake.set(false) }
         if wasBusy, !quietly {
             memory.log(asked: asked, result: "Stopped.")
             saying = "Okay, stopped."; phase = .done; onSay?(saying, true)
@@ -414,6 +428,7 @@ public final class Brain: ObservableObject {
             found = await Task.detached { Files.find(name: n, kind: k, place: w) }.value
             return (true, found.isEmpty ? "Nothing found. Try fewer words, another kind, or anywhere." : Files.say(found) + "\nUse show_file with a number to put it in front of them.")
         }
+        guard await waitIfLocked(stopped) else { return (false, "Their Mac is locked, so nothing on the screen can be used. Say you'll carry on when they're back.") }
         guard Hands.allowed else { return (false, "This Mac hasn't allowed Freebird to use apps yet. Tell them to open Setup from the menu bar and allow Accessibility.") }
         // Looking before opening anything means she is asking about what is in front of them.
         if name == "look", steps.isEmpty, let a = hers, let id = a.bundleIdentifier {
@@ -615,7 +630,7 @@ public final class Brain: ObservableObject {
             }
         case "item/agentMessage/delta":         // shows the words as they are written
             guard turn != nil, question == nil, let id = p["itemId"] as? String, let d = p["delta"] as? String else { return }
-            if id != writingID { writingID = id; writing = "" }
+            if id != writingID { writingID = id; writing = ""; onWriting?() }
             writing += d; lastStep = Date()
             if phase == .thinking || steps.isEmpty { saying = writing }
         case "thread/tokenUsage/updated":
@@ -666,6 +681,8 @@ public final class Brain: ObservableObject {
         default: break
         }
     }
+    /// It has started writing an answer.
+    public var onWriting: (() -> Void)?
     private var writingID = "", writing = "", quietly = false
     private func outOfEnergy() {
         var when = "later"

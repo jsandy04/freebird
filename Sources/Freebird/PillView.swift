@@ -48,6 +48,19 @@ struct Waveform: View {
     }
 }
 
+/// The bird bobs and chirps along while it is talking, and sits still when it isn't.
+struct TalkingBird: View {
+    let on: Bool
+    var body: some View {
+        if on {
+            TimelineView(.animation(minimumInterval: 1 / 15)) { c in
+                let t = c.date.timeIntervalSinceReferenceDate
+                BirdView().rotationEffect(.degrees(sin(t * 9) * 7), anchor: .bottom).offset(y: -abs(sin(t * 7)) * 5)
+            }
+        } else { BirdView() }
+    }
+}
+
 struct PillView: View {
     @ObservedObject var desk: Desk
     @State private var draft = ""
@@ -61,7 +74,7 @@ struct PillView: View {
         Group { if small { resting } else { card } }
             .overlay(alignment: .topTrailing) {
                 if desk.birdHome {
-                    Button { desk.toggle() } label: { BirdView().frame(width: small ? 34 : 46, height: small ? 27 : 36).contentShape(Rectangle()) }
+                    Button { desk.toggle() } label: { TalkingBird(on: desk.sounding && !still).frame(width: small ? 34 : 46, height: small ? 27 : 36).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Put me away").accessibilityLabel("Put away").offset(x: small ? -52 : -34, y: small ? -23 : -31).transition(.opacity)
                 }
             }
@@ -95,13 +108,15 @@ struct PillView: View {
                 orb(48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline).font(.system(size: 19, weight: .semibold)).foregroundStyle(Look.ink)
-                    if let s = under { Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).lineLimit(2) }
+                    if let s = under, s.count <= 60 { Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
                 }
                 Spacer(minLength: 0)
                 battery
                 speakerButton
                 if brain.busy || [.thinking, .working, .asking].contains(brain.phase) { stopButton } else if !desk.listening { closeButton }
             }
+            // A long request gets the whole width, written out in full.
+            if let s = under, s.count > 60 { Text(s).font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
             content
             if desk.showPlan { plan }
             typeBox
@@ -215,7 +230,7 @@ struct PillView: View {
             ForEach(brain.steps.suffix(4)) { s in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: s.finished ? "checkmark" : "arrow.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Look.calm).frame(width: 14)
-                    Text(s.text).font(.system(size: 16, weight: s.finished ? .regular : .semibold)).foregroundStyle(s.finished ? Look.soft : Look.ink).lineLimit(2)
+                    Text(s.text).font(.system(size: 16, weight: s.finished ? .regular : .semibold)).foregroundStyle(s.finished ? Look.soft : Look.ink).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -320,11 +335,12 @@ struct PillView: View {
     }
     /// Voice on or off, always in reach. The words stay on the screen either way.
     @ViewBuilder private var speakerButton: some View {
-        if desk.speaker.isSpeaking || desk.talking {
+        if desk.sounding {
             Button { desk.hush() } label: {
-                Label("Quiet", systemImage: "speaker.slash.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.calm).padding(.horizontal, 11).frame(height: 34)
-                    .overlay(Capsule().strokeBorder(Look.calm, lineWidth: 1.5)).contentShape(Capsule())
-            }.buttonStyle(.plain).help("Stop reading this out loud")
+                HStack(spacing: 6) { Image(systemName: "waveform").symbolEffect(.variableColor.iterative, isActive: !still); Text("Talking") }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 12).frame(height: 34)
+                    .background(Look.calm, in: Capsule()).contentShape(Capsule())
+            }.buttonStyle(.plain).help("Click to stop reading this out loud").accessibilityLabel("Talking. Click to stop.")
         } else {
         Button { desk.openVoices?() } label: {
             Image(systemName: desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 15)).foregroundStyle(desk.talksBack ? Look.calm : Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())

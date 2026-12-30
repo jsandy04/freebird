@@ -22,6 +22,8 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
+**It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in the menu.
+
 **It keeps itself up to date.** You never have to install anything again. It switches to a new version when you're not using it, and only accepts ones signed by the maker.
 
 **To reach it:** hold Control + Space and talk, or tap it and type. You can also click it in the Dock, or click the bird at the top of the screen.
