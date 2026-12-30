@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 (December 30, 2026)
+
+- Setup says that it keeps itself up to date. This was also the first update to arrive by itself.
+
 ## 0.1.5 (December 30, 2026)
 
 - Updates itself. The people this is for will never run an install command, and some of them live far from whoever set it up. It looks for a new version every few hours, gets it ready quietly, and switches over when nobody has used it for a few minutes. Next time they open it, it says what got better.
