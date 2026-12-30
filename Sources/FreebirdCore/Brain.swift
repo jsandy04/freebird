@@ -42,6 +42,8 @@ public final class Brain: ObservableObject {
     public var onSay: ((String, Bool) -> Void)?
     /// They asked for the voice to go on or off.
     public var onVoiceSwitch: ((Bool) -> Void)?
+    /// They asked it to wait until they say they are done, or to go back to normal.
+    public var onWaitForDone: ((Bool) -> Void)?
     public var log: ((String) -> Void)?
     /// Events from the natural voice's own call.
     public var onVoice: ((String, JSON) -> Void)?
@@ -172,7 +174,10 @@ public final class Brain: ObservableObject {
         } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
         else { begin(full, shown: text) }
     }
-    public func getToKnowHer() { startFresh(); begin(Prompt.getToKnow, shown: "") }
+    /// The first conversation. People are still finding out how this works, so everything waits longer.
+    private var metAt: Date?
+    public var gettingToKnow: Bool { metAt.map { Date().timeIntervalSince($0) < 900 } ?? false }
+    public func getToKnowHer() { startFresh(); metAt = Date(); begin(Prompt.getToKnow, shown: "") }
     public func startFresh() { if busy { stop() }; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
     public func rest() { if !busy && question == nil { phase = .resting } }
 
@@ -459,6 +464,7 @@ public final class Brain: ObservableObject {
                 case .other: done(true, "They didn't give a clear yes, so don't do it yet. They said: \"\(said)\". Follow that, then ask again if it is still needed.")
                 }
             }
+        case "wait_until_done": onWaitForDone?(a["on"] as? Bool ?? true); done(true, "Done. The app handles it from here. Don't talk about the word done again.")
         case "set_voice": onVoiceSwitch?(a["on"] as? Bool ?? true); done(true, "Done. Your words always show on the screen.")
         case "work_in_background":
             let on = a["on"] as? Bool ?? false; inBackground = on; hands.quiet = on

@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Speech
 
 public enum ListenError: LocalizedError {
@@ -17,17 +18,34 @@ public enum ListenError: LocalizedError {
 public final class Listener {
     /// One stretch of listening. Each has its own state, so a quick second press can never mix with the first,
     /// and one that was ended while it was still starting can never leave the microphone on.
+    /// Holds what was said while the speech engine was still waking up, then passes everything on in order.
+    private final class Intake: @unchecked Sendable {
+        private let lock = NSLock(); private var early: [AVAudioPCMBuffer] = [], sink: ((AVAudioPCMBuffer) -> Void)?
+        func take(_ b: AVAudioPCMBuffer) {
+            lock.lock(); defer { lock.unlock() }
+            if let sink { sink(b); return }
+            guard early.count < 1500, let c = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength), let from = b.floatChannelData, let to = c.floatChannelData else { return }
+            c.frameLength = b.frameLength       // the microphone reuses its buffers, so keep a copy
+            for ch in 0..<Int(b.format.channelCount) { to[ch].update(from: from[ch], count: Int(b.frameLength) * b.stride) }
+            early.append(c)
+        }
+        func connect(_ s: @escaping (AVAudioPCMBuffer) -> Void) { lock.lock(); defer { lock.unlock() }; early.forEach(s); early = []; sink = s }
+    }
     private final class Session {
+        let intake = Intake(); var cancelled = false, connected = false
         var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?
         var reader: Task<Void, Never>?, nameReader: Task<String, Never>?
         var settled = "", guess = "", names: [String] = []
         var heard: String { (settled + guess).trimmingCharacters(in: .whitespacesAndNewlines) }
-        func closeMicrophone() { engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil; feed?.finish(); feed = nil }
+        func stopHearing() { engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil }
+        func closeMicrophone() { stopHearing(); feed?.finish(); feed = nil }
     }
     private var now: Session?
     public var isListening: Bool { now != nil }
     /// True only while the microphone is really on.
     public var microphoneIsOn: Bool { now?.engine != nil }
+    /// The microphone is really on, so this is the moment to start talking.
+    public var onReady: (() -> Void)?
     /// Everything heard so far, updated as they talk.
     public var onWords: ((String) -> Void)?
     /// Loudness from 0 to 1, for the moving bars.
@@ -68,7 +86,7 @@ public final class Listener {
                 s.nameReader = Task { var w = ""; do { for try await r in d.results where r.isFinal { w += String(r.text.characters) } } catch {}; return w }
             }
         }
-        let a = SpeechAnalyzer(modules: modules)
+        let a = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .lingering))      // stays warm for the next time
         if modules.count > 1 { let c = AnalysisContext(); c.contextualStrings[.general] = vocabulary; try? await a.setContext(c) }
         let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
         s.reader = Task { @MainActor [weak self, weak s] in
@@ -85,28 +103,46 @@ public final class Listener {
         s.analyzer = a; s.feed = cont
         return format
     }
-    private func discard(_ s: Session) async { s.closeMicrophone(); await s.analyzer?.cancelAndFinishNow(); s.reader?.cancel(); s.nameReader?.cancel() }
+    private func discard(_ s: Session) async { s.cancelled = true; s.closeMicrophone(); await s.analyzer?.cancelAndFinishNow(); s.reader?.cancel(); s.nameReader?.cancel() }
 
     /// Returns false if it was ended before the microphone came on, which is normal and not an error.
-    @discardableResult public func start(vocabulary: [String] = []) async throws -> Bool {
+    /// `playing` feeds it a recording at speaking speed, then silence, in place of the microphone.
+    @discardableResult public func start(vocabulary: [String] = [], playing: URL? = nil) async throws -> Bool {
         guard now == nil else { return true }
-        guard Self.hasMicrophone else { throw ListenError.noMicrophone }
+        guard playing != nil || Self.hasMicrophone else { throw ListenError.noMicrophone }
         let s = Session(); now = s
         do {
-            if !Self.microphoneAllowed { guard await Self.askForMicrophone() else { throw ListenError.noPermission } }
+            if playing == nil, !Self.microphoneAllowed { guard await Self.askForMicrophone() else { throw ListenError.noPermission } }
             guard now === s else { return false }
-            let want = try await open(s, vocabulary: vocabulary)
-            guard now === s else { await discard(s); return false }
-            let e = AVAudioEngine(), mic = e.inputNode, have = mic.outputFormat(forBus: 0)
-            guard have.sampleRate > 0, have.channelCount > 0, let conv = AVAudioConverter(from: have, to: want) else { throw ListenError.noMicrophone }
-            let feed = s.feed
-            mic.installTap(onBus: 0, bufferSize: 2048, format: have) { [weak self] b, _ in
-                if let out = Self.convert(b, conv, want) { feed?.yield(AnalyzerInput(buffer: out)) }
-                let l = Self.loudness(b)
-                DispatchQueue.main.async { self?.onLevel?(l) }
+            // Start hearing first. Waking the speech engine can take a second, and people start talking right away.
+            let from: AVAudioFormat
+            if let playing {
+                let f = try AVAudioFile(forReading: playing); from = f.processingFormat
+                Task { @MainActor [weak self] in
+                    while self?.now === s, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 2048) {
+                        if f.framePosition < f.length { try? f.read(into: b, frameCount: 2048) } else { b.frameLength = 2048 }
+                        s.intake.take(b); self?.onLevel?(Self.loudness(b)); try? await Task.sleep(for: .seconds(2048 / b.format.sampleRate))
+                    }
+                }
+            } else {
+                let e = AVAudioEngine(), mic = e.inputNode; Self.preferBuiltInMicrophone(mic)
+                from = mic.outputFormat(forBus: 0)
+                guard from.sampleRate > 0, from.channelCount > 0 else { throw ListenError.noMicrophone }
+                let intake = s.intake
+                mic.installTap(onBus: 0, bufferSize: 2048, format: from) { [weak self] b, _ in
+                    intake.take(b); let l = Self.loudness(b)
+                    DispatchQueue.main.async { self?.onLevel?(l) }
+                }
+                e.prepare(); try e.start(); s.engine = e
             }
-            e.prepare(); try e.start(); s.engine = e
-            return true
+            onReady?()
+            let want = try await open(s, vocabulary: vocabulary)
+            guard !s.cancelled else { await discard(s); return false }
+            guard let conv = AVAudioConverter(from: from, to: want) else { throw ListenError.noMicrophone }
+            let feed = s.feed
+            s.intake.connect { b in if let out = Self.convert(b, conv, want) { feed?.yield(AnalyzerInput(buffer: out)) } }
+            s.connected = true
+            return now === s
         } catch {
             let mine = now === s; if mine { now = nil }
             await discard(s)
@@ -120,15 +156,18 @@ public final class Listener {
         return await close(s)
     }
     private func close(_ s: Session) async -> String {
-        s.closeMicrophone()
-        guard let a = s.analyzer else { return "" }     // it never got as far as listening
+        s.stopHearing()
+        // They may have finished before the engine woke up. What they said is waiting, so wait for it.
+        for _ in 0..<100 where !s.connected && !s.cancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        s.feed?.finish(); s.feed = nil
+        guard let a = s.analyzer, !s.cancelled else { return "" }
         try? await a.finalizeAndFinishThroughEndOfInput()
         await s.reader?.value
         let second = await s.nameReader?.value ?? "", first = s.heard
         nameHints = s.names.filter { second.localizedCaseInsensitiveContains($0) && !first.localizedCaseInsensitiveContains($0) }
         return first
     }
-    public func cancel() async { guard let s = now else { return }; now = nil; await discard(s) }
+    public func cancel() async { guard let s = now else { return }; now = nil; s.cancelled = true; s.stopHearing(); if s.connected { await discard(s) } }
 
     /// Same path as the microphone, fed from a recording. Lets us test without a mic.
     public func transcribe(file: URL, vocabulary: [String] = [], live: Bool = false) async throws -> String {
@@ -142,10 +181,31 @@ public final class Listener {
             if let out = Self.convert(b, conv, want) { s.feed?.yield(AnalyzerInput(buffer: out)) }
             if live { onLevel?(Self.loudness(b)); try? await Task.sleep(for: .seconds(Double(b.frameLength) / b.format.sampleRate)) }     // at speaking speed, to watch it
         }
-        if now === s { now = nil }
+        s.connected = true; if now === s { now = nil }
         return await close(s)
     }
 
+    /// Using the microphone in Bluetooth headphones makes everything played in them sound muffled and garbled.
+    /// If this Mac has its own microphone, use that instead and leave the headphones for listening.
+    nonisolated private static func preferBuiltInMicrophone(_ n: AVAudioInputNode) {
+        func get<T>(_ id: AudioObjectID, _ s: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope, _ v: T) -> T? {
+            var a = AudioObjectPropertyAddress(mSelector: s, mScope: scope, mElement: kAudioObjectPropertyElementMain), v = v, z = UInt32(MemoryLayout<T>.size)
+            return AudioObjectGetPropertyData(id, &a, 0, nil, &z, &v) == noErr ? v : nil
+        }
+        let sys = AudioObjectID(kAudioObjectSystemObject), all = kAudioObjectPropertyScopeGlobal
+        guard let now = get(sys, kAudioHardwarePropertyDefaultInputDevice, all, AudioObjectID(0)), let how = get(now, kAudioDevicePropertyTransportType, all, UInt32(0)),
+              [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(how) else { return }
+        var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: all, mElement: kAudioObjectPropertyElementMain), z: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(sys, &a, 0, nil, &z) == noErr else { return }
+        var ids = [AudioObjectID](repeating: 0, count: Int(z) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(sys, &a, 0, nil, &z, &ids) == noErr else { return }
+        for id in ids where get(id, kAudioDevicePropertyTransportType, all, UInt32(0)) == kAudioDeviceTransportTypeBuiltIn {
+            var s = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain), n0: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(id, &s, 0, nil, &n0) == noErr, n0 > 0, let unit = n.audioUnit else { continue }
+            var pick = id
+            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &pick, UInt32(MemoryLayout<AudioObjectID>.size)); return
+        }
+    }
     nonisolated private static func convert(_ b: AVAudioPCMBuffer, _ c: AVAudioConverter, _ to: AVAudioFormat) -> AVAudioPCMBuffer? {
         let room = AVAudioFrameCount(Double(b.frameLength) * to.sampleRate / b.format.sampleRate) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: room) else { return nil }

@@ -36,6 +36,15 @@ final class Desk: ObservableObject {
     private var chatVoice: ChatVoice?
 
     private let store = UserDefaults.standard
+    /// In hands-free listening, how close it is to answering, from 0 to 1. Talking puts it back to 0.
+    @Published private(set) var fuse = 0.0
+    @Published private(set) var holdingKey = false
+    /// The microphone is really on.
+    @Published private(set) var hearing = false
+    @Published var waitForDone: Bool { didSet { store.set(waitForDone, forKey: "waitForDone") } }
+    /// For testing without using the plan: says what it would have sent, and doesn't send it.
+    var rehearsal: ((String) -> Void)?
+    private var lastWord = Date(), lastSound = Date(), letGo: Task<Void, Never>?, playing: URL?
     private var holding: Task<Void, Never>?, typedLast = Date.distantPast
     private var pressed = Date.distantPast, handsFree = false, began = Date.distantPast
     private var quiet: Task<Void, Never>?, rest: Task<Void, Never>?
@@ -47,11 +56,19 @@ final class Desk: ObservableObject {
         talksBack = UserDefaults.standard.object(forKey: "talksBack") as? Bool ?? true
         voice = UserDefaults.standard.string(forKey: "voice") ?? "marin"
         mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
+        waitForDone = UserDefaults.standard.bool(forKey: "waitForDone")
         speaker.isOn = talksBack
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
-        listener.onWords = { [weak self] w in self?.words = w; self?.waitForQuiet() }
-        listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level) }
+        listener.onWords = { [weak self] w in guard let self else { return }; if w != self.words { self.lastWord = Date() }; self.words = w }
+        listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level); if l > 0.42 { self.lastSound = Date() } }
+        listener.onReady = { [weak self] in
+            guard let self else { return }
+            self.hearing = true; self.lastWord = Date(); Report.note("microphone on after \(String(format: "%.2f", Date().timeIntervalSince(self.began)))s")
+            if let s = NSSound(named: "Tink") { s.volume = 0.25; s.play() }
+        }
+        brain.onWaitForDone = { [weak self] on in self?.waitForDone = on }
+        brain.log = { Report.note($0.hasPrefix("TOOL") || $0.hasPrefix("SAYS") ? String($0.prefix(18)) : $0) }
         brain.onVoiceSwitch = { [weak self] on in self?.talksBack = on }
         brain.onSay = { [weak self] t, final in self?.say(t, final) }
         key.onDown = { [weak self] in MainActor.assumeIsolated { self?.keyDown() } }
@@ -72,6 +89,10 @@ final class Desk: ObservableObject {
     private func useVoice() {
         if voice == "mac" { chatVoice?.close(); chatVoice = nil } else if let c = chatVoice { c.voice = voice } else { chatVoice = ChatVoice(brain: brain, voice: voice) }
         speaker.natural = chatVoice
+        chatVoice?.onChoppy = { [weak self] in
+            guard let self, let c = self.chatVoice else { return }
+            Report.note("VOICE switched to the Mac's own until the app is reopened"); self.speaker.natural = nil; c.close()
+        }
     }
     func tryVoice(_ v: String) {
         if !talksBack { talksBack = true }
@@ -83,17 +104,24 @@ final class Desk: ObservableObject {
     // MARK: Talking
 
     private func keyDown() {
-        if listening && handsFree { finish(); return }
+        // Let go for a second and pressed again: still the same thought.
+        if let l = letGo { l.cancel(); letGo = nil; holdingKey = true; return }
+        // It was already listening, so holding the key just means "wait for me".
+        if listening && handsFree { handsFree = false; holdingKey = true; fuse = 0; quiet?.cancel(); pressed = Date(); return }
         pressed = Date(); handsFree = false
-        guard mostlyTypes else { listen(); return }
+        guard mostlyTypes else { holdingKey = true; listen(); return }
         // For someone who types, the microphone only comes on if the key is really held.
-        holding = Task { [weak self] in try? await Task.sleep(for: .milliseconds(320)); if !Task.isCancelled { self?.holding = nil; self?.listen() } }
+        holding = Task { [weak self] in try? await Task.sleep(for: .milliseconds(320)); if !Task.isCancelled { self?.holding = nil; self?.holdingKey = true; self?.listen() } }
     }
-    /// Hold and let go, or just tap: a tap keeps listening until she stops talking.
+    /// Hold and let go, or just tap: a tap keeps listening until they are done.
     private func keyUp() {
         if let h = holding { h.cancel(); holding = nil; if typing { typing = false } else { startTyping() }; return }
+        holdingKey = false
         guard listening, !handsFree else { return }
-        if Date().timeIntervalSince(pressed) > 0.4 { finish() } else { handsFree = true; waitForQuiet() }
+        if Date().timeIntervalSince(pressed) > 0.4 {
+            // People let go a little early, or by accident. Keep hearing for a moment, and forgive a slip.
+            letGo = Task { [weak self] in try? await Task.sleep(for: .milliseconds(850)); if !Task.isCancelled { self?.letGo = nil; self?.finish("let go") } }
+        } else { handsFree = true; waitForQuiet() }
     }
     /// Puts the cursor in the type box, from anywhere.
     func startTyping() {
@@ -103,48 +131,65 @@ final class Desk: ObservableObject {
     }
     /// True when the box should have the keyboard. After a tap it listens and is ready for typing, whichever comes first.
     var wantsKeyboard: Bool { typing || listening && handsFree }
-    /// Plays a recording through the listening screen, for a Mac with no microphone.
-    func pretendToHear(_ f: URL) {
-        shown = true; words = ""; listening = true
-        Task { _ = try? await listener.transcribe(file: f, live: true); try? await Task.sleep(for: .seconds(1)); listening = false; note = words }
+    /// Plays a recording through the real listening screen, for a Mac with no microphone.
+    func pretendToHear(_ f: URL) { playing = f; handsFree = true; listen() }
+    /// Presses and lets go of the talk key at these times, for testing.
+    func pretendToPress(_ times: [Double]) {
+        for (i, s) in times.enumerated() { Task { try? await Task.sleep(for: .seconds(s)); if i % 2 == 0 { self.keyDown() } else { self.keyUp() } } }
     }
-    func tapOrb() { if listening { finish() } else { handsFree = true; listen() } }
+    func imDone() { if listening { finish("clicked done") } }
+    func tapOrb() { if listening { finish("clicked the button") } else { handsFree = true; listen() } }
 
     private func listen() {
         guard !listening else { return }
         shown = true
         speaker.stop(); rest?.cancel(); note = nil; pickUp = nil; showPlan = false
-        guard Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
-        typing = false; words = ""; listening = true; began = Date(); wave = wave.map { _ in 0 }
+        guard playing != nil || Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
+        typing = false; words = ""; listening = true; began = Date(); lastWord = Date(); lastSound = Date(); fuse = 0; hearing = false; Report.note("listening, \(holdingKey ? "holding the key" : "hands free")"); wave = wave.map { _ in 0 }
         speaker.getReady()
         Task {
-            let asking = !Listener.microphoneAllowed
+            let asking = playing == nil && !Listener.microphoneAllowed
             do {
-                if try await listener.start(vocabulary: brain.memory.vocabulary) { if handsFree { waitForQuiet() } }
+                if try await listener.start(vocabulary: brain.memory.vocabulary, playing: playing) { if handsFree { waitForQuiet() } }
                 else if asking, Listener.microphoneAllowed { note = "Thank you! Now hold \(keyChoice.label) and talk." }      // they let go to click Allow
             }
             catch { startTyping(); note = error.localizedDescription }
         }
     }
-    private func finish() {
-        quiet?.cancel(); listening = false; level = 0
-        let since = began, knew = Listener.microphoneAllowed
+    private func finish(_ why: String) {
+        quiet?.cancel(); letGo?.cancel(); letGo = nil; listening = false; level = 0; fuse = 0
+        let since = began, knew = playing != nil || Listener.microphoneAllowed
         Task {
-            let t = await listener.finish()
+            let all = await listener.finish(), t = Patience.finished(all, untilDone: waitForDone) ?? all
+            Report.note("heard \(all.split(separator: " ").count) words in \(String(format: "%.1f", Date().timeIntervalSince(since)))s, ended because: \(why)")
             if !knew { return }         // still answering the Mac's own question about the microphone
-            if t.isEmpty { if brain.phase == .resting || brain.phase == .done { note = "I didn't catch that. Try again?" } } else { brain.hear(t, names: listener.nameHints, began: since) }
+            if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
+            else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
+            else if let rehearsal { rehearsal(t) }
+            else { brain.hear(t, names: listener.nameHints, began: since) }
             words = ""; settle()
         }
     }
-    /// Hands-free only: she has stopped talking when no new words come for a moment.
+    /// Hands-free only. Waits a good while after the last word, longer when the thought sounds unfinished.
     private func waitForQuiet() {
         guard handsFree, listening else { return }
         quiet?.cancel()
-        let wait = words.isEmpty ? 8.0 : 1.7
         quiet = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            guard !Task.isCancelled, let self, self.listening else { return }
-            if self.words.isEmpty { self.quiet = nil; self.listening = false; self.level = 0; await self.listener.cancel(); self.settle() } else { self.finish() }
+            while true {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self, self.listening, self.handsFree else { return }
+                // A voice counts as well as words, since words show up late. A noisy room can only add a few seconds.
+                let last = max(self.lastWord, min(self.lastSound, self.lastWord.addingTimeInterval(5))), gone = Date().timeIntervalSince(last)
+                let wait = Patience.seconds(heard: self.words, yesNo: self.brain.question != nil, gettingToKnow: self.brain.gettingToKnow, untilDone: self.waitForDone)
+                let f = self.words.isEmpty ? 0 : max(0, min(1, (gone - 1.2) / max(0.1, wait - 1.2)))
+                if abs(f - self.fuse) > 0.01 { self.fuse = f }
+                guard gone >= wait else { continue }
+                if self.words.isEmpty {
+                    self.quiet = nil; self.listening = false; self.level = 0; await self.listener.cancel()
+                    self.note = "No rush. When you're ready, hold \(self.keyChoice.label) and talk for as long as you like."
+                } else { self.finish(Patience.finished(self.words, untilDone: self.waitForDone) != nil ? "said done" : "quiet for \(String(format: "%.1f", wait))s") }
+                return
+            }
         }
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.

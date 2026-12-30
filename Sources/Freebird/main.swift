@@ -51,7 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         desk.brain.watchFront()
         desk.turnOn()
-        if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count { desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
+        if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
+            let start = Date(); setvbuf(stdout, nil, _IOLBF, 0)
+            desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) }
+            if let k = CommandLine.arguments.firstIndex(of: "--keys"), k + 1 < CommandLine.arguments.count { desk.pretendToPress(CommandLine.arguments[k + 1].split(separator: ",").compactMap { Double($0) }) }
+            desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { desk.type(CommandLine.arguments[i + 1]) }
         // Clicking in the box, or clicking away from it, counts too.
         for (n, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
@@ -126,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add(m, "Type to me", #selector(typeInstead)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
+        add(m, "Wait until I say “I'm done”", #selector(toggleDone)).state = desk.waitForDone ? .on : .off
         add(m, "Use my apps without asking", #selector(toggleApps)).state = desk.brain.usesAnyApp ? .on : .off
         let voices = NSMenu(); fillVoices(voices)
         let vi = NSMenuItem(title: "My voice", action: nil, keyEquivalent: ""); vi.submenu = voices; m.addItem(vi)
@@ -134,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let k = NSMenuItem(title: "Key to hold", action: nil, keyEquivalent: ""); k.submenu = keys; m.addItem(k)
         add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
+        add(m, "Save a report for whoever helps me…", #selector(saveReport))
         m.addItem(.separator()); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
     }
     /// Everything about the voice in one place: on or off, then which one.
@@ -157,6 +164,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func fresh() { desk.speaker.stop(); desk.brain.startFresh() }
     @objc func toggleVoice() { desk.talksBack.toggle() }
+    @objc func toggleDone() { desk.waitForDone.toggle() }
+    @objc func saveReport() {
+        do {
+            let u = try Report.save(desk.brain.memory, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
+            NSWorkspace.shared.activateFileViewerSelecting([u]); desk.shown = true; desk.note = "It's on your Desktop, called Freebird report. It has what you asked me lately, so look it over before you share it."
+        } catch { desk.note = "I couldn't save it to your Desktop." }
+    }
     @objc func toggleApps() { desk.brain.usesAnyApp.toggle() }
     @objc func pickVoice(_ i: NSMenuItem) { if let v = i.representedObject as? String { desk.tryVoice(v) } }
     @objc func pickKey(_ i: NSMenuItem) { if let r = i.representedObject as? String, let c = HotKey.Choice(rawValue: r) { desk.keyChoice = c } }

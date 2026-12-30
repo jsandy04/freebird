@@ -113,7 +113,7 @@ struct PillView: View {
     // MARK: What it says
 
     private var headline: String {
-        if desk.listening { return "I'm listening" }
+        if desk.listening { return desk.hearing ? "I'm listening" : "One second…" }
         switch brain.phase {
         case .thinking: return "One moment"
         case .working: return brain.inBackground ? "Working in the background" : appName.map { "Working in \($0)" } ?? "Working on it"
@@ -124,13 +124,16 @@ struct PillView: View {
         }
     }
     private var under: String? {
-        if desk.listening { return desk.words.isEmpty ? "Go ahead, just say it." : nil }
+        if desk.listening { return !desk.hearing ? "Getting my ears ready." : desk.waitForDone ? "I'll wait until you say “I'm done.”" : "Take your time. Pausing is fine." }
         return brain.asked.isEmpty || brain.phase == .resting ? nil : "“\(brain.asked)”"
     }
     @ViewBuilder private var content: some View {
         if desk.listening {
             Waveform(levels: desk.wave, color: Look.listen).frame(height: 44)
             heard
+            if desk.holdingKey {
+                Text("Keep holding. Let go when you're done.").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.soft)
+            } else { doneButton }
         } else if let n = desk.note { say(n) } else if let q = brain.question {
             say(q.text)
             if !q.press.isEmpty, q.press != "quit" { Text("If you say yes, I'll press “\(q.press)”.").font(.system(size: 14)).foregroundStyle(Look.soft) }
@@ -155,6 +158,16 @@ struct PillView: View {
         return Text("\(Text(sure).foregroundStyle(Look.ink)) \(Text(fresh).foregroundStyle(Look.soft))")
             .font(.system(size: 21, weight: .medium)).lineSpacing(4).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             .animation(still ? nil : .easeOut(duration: 0.18), value: desk.words)
+    }
+    /// Fills up slowly in a long silence, so it is never a surprise when it answers. Talking empties it again.
+    private var doneButton: some View {
+        Button { desk.imDone() } label: {
+            Text("I'm done").font(.system(size: 17, weight: .semibold)).foregroundStyle(desk.fuse > 0.55 ? Look.onAccent : Look.ink)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(alignment: .leading) { GeometryReader { g in Look.listen.frame(width: g.size.width * desk.fuse) } }
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Look.listen, lineWidth: 1.5)).contentShape(Rectangle())
+        }.buttonStyle(.plain).animation(still ? nil : .linear(duration: 0.15), value: desk.fuse)
     }
     private func say(_ s: String) -> some View {
         Text(Speaker.spoken(s)).font(.system(size: 18)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)

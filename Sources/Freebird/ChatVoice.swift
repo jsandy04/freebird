@@ -13,6 +13,9 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
     private var web: WKWebView?, window: NSWindow?, thread: String?, generation = 0
     private var line: (text: String, done: (Bool) -> Void)?
     private(set) var speaking = false
+    private var choppy = 0
+    /// The connection is too poor for this voice right now.
+    var onChoppy: (() -> Void)?
     private var loud = Date.distantPast         // when sound last came out
     private var hangUp: Task<Void, Never>?, watch: Task<Void, Never>?
     var voice: String { didSet { if voice != oldValue { close() } } }
@@ -97,6 +100,8 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
                 } catch { if self.generation == g { self.fail() } }
             }
         case "open": brain.log?("VOICE ready"); state = .ready; restSoon()
+        case "chop":        // how much of the last few seconds never arrived and had to be made up, which sounds garbled
+            if let c = Double(v), speaking, c > 8 { choppy += 1; brain.log?("VOICE choppy \(v)%"); if choppy >= 2 { onChoppy?() } }
         case "loud": loud = Date()
         case "fail": brain.log?("VOICE \(v)"); fail()
         case "state": if ["failed", "disconnected"].contains(v), state != .closed { fail() }
@@ -121,8 +126,8 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
       g.gain.value=0.00002; o.connect(g); g.connect(d); o.start(); await c.resume(); d.stream.getTracks().forEach(t=>pc.addTrack(t,d.stream));
       pc.createDataChannel('oai-events').onopen=()=>say('open','');
       pc.onconnectionstatechange=()=>say('state',pc.connectionState);
-      pc.ontrack=e=>{ a.srcObject=e.streams[0]||new MediaStream([e.track]); a.play().catch(x=>say('fail',x)) };
-      let last=0; setInterval(async()=>{ if(!pc||pc.connectionState!='connected') return; (await pc.getStats()).forEach(r=>{ if(r.type=='inbound-rtp'&&r.kind=='audio'){ const e=r.totalAudioEnergy||0; if(e-last>0.00002) say('loud',''); last=e } }) },200);
+      pc.ontrack=e=>{ try{ e.receiver.jitterBufferTarget=250 }catch(x){} a.srcObject=e.streams[0]||new MediaStream([e.track]); a.play().catch(x=>say('fail',x)) };
+      let last=0, la=0, lb=0; setInterval(async()=>{ if(!pc||pc.connectionState!='connected') return; (await pc.getStats()).forEach(r=>{ if(r.type=='inbound-rtp'&&r.kind=='audio'){ const e=r.totalAudioEnergy||0; const all=r.totalSamplesReceived||0, bad=r.concealedSamples||0; if(all-la>48000*3){ say('chop',((bad-lb)*100/(all-la)).toFixed(1)); la=all; lb=bad } if(e-last>0.00002) say('loud',''); last=e } }) },200);
       const f=await pc.createOffer(); await pc.setLocalDescription(f);
       await new Promise(r=>{ if(pc.iceGatheringState=='complete') r(); else { pc.onicegatheringstatechange=()=>pc.iceGatheringState=='complete'&&r(); setTimeout(r,1200) } });
       say('offer',pc.localDescription.sdp) }catch(x){ say('fail',x) } }

@@ -21,6 +21,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
 **To reach it:** hold Control + Space and talk, or tap it and type. You can also click it in the Dock, or click the bird at the top of the screen.
+**It won't cut you off:** hold the keys as long as you like and pause all you want. Or click the round button and click "I'm done" when you are.
 **To stop it:** say "stop," click **Stop**, or press Escape twice.
 
 ## What you need

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.3 (December 30, 2026)
+
+The first person it was made for tried it, and it kept cutting her off. She got overwhelmed before she could say what she does for work. This version waits.
+
+- Waits 4.5 seconds after the last word instead of 1.7, longer in the first conversation, and 10 seconds when a thought sounds unfinished ("and um..."). A button fills up slowly, so it's never a surprise when it answers.
+- Holding the key while it was already listening used to end the turn. Now it means "wait for me". Letting go for a moment by accident is forgiven.
+- Hears the first word. The microphone now starts before the speech engine has woken up, and a soft sound says it's on.
+- "I'm done" is handled by the app and never sent to the helper, which used to argue about it. There's an "I'm done" button, and "Wait until I say I'm done" in the menu, or just ask for it.
+- The first conversation is gentler: three questions, no wrong answers, and it answers what people say before asking anything else.
+- Garbled voice: it keeps Bluetooth headphones in their good-sounding mode by using the Mac's own microphone, and switches to the Mac's own voice if the connection is too choppy.
+- "Save a report for whoever helps me" in the menu puts recent requests and a log of what the app did on the Desktop, to look over and share. Nothing is sent by itself.
+
 ## 0.1.2 (December 30, 2026)
 
 - A battery on the pill and the card shows what's left of your ChatGPT plan. Click it for what's left right now and this week, when each fills up again, and about how much the last job used. Heavy use can empty a plan quickly, and until now you only heard about it near the end. Checking it doesn't use any of the plan.

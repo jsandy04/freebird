@@ -50,6 +50,18 @@ func selfCheck() -> Bool {
     }
     expect(!key("cmd+c", "com.apple.mail", nil), "copy")
     expect(Safety.typed("a\r\nb\rc\u{3}d\u{2028}e\u{1B}f") == "a\nb\nc\nd\nef", "hidden Enter keys are taken out of typed text")
+    // Patience
+    func wait(_ s: String, yesNo: Bool = false, first: Bool = false, until: Bool = false) -> Double { Patience.seconds(heard: s, yesNo: yesNo, gettingToKnow: first, untilDone: until) }
+    expect(wait("I sell houses in Sun City") >= 4 && wait("I sell houses in Sun City", first: true) >= 6, "a finished thought still gets time")
+    for s in ["I sell houses and", "well um", "I mostly do, like,", "so what I need is"] { expect(wait(s) >= 9, "an unfinished thought gets longer: \(s)") }
+    expect(wait("") >= 20 && wait("", first: true) >= 45, "nobody is rushed to start")
+    expect(wait("yes", yesNo: true) < 2 && wait("stop") < 1 && wait("I sell houses", until: true) > 60, "quick for yes and stop, and never on its own when asked to wait")
+    for (s, left) in [("Find Maria's email. I'm done.", "Find Maria's email"), ("Organize my downloads okay I'm done", "Organize my downloads"), ("That's all", ""), ("done", ""), ("Done. Done.", ""), ("what's on my calendar, that's it", "what's on my calendar")] {
+        expect(Patience.finished(s, untilDone: false) == left, "done is taken off: \(s) -> \(Patience.finished(s, untilDone: false) ?? "nil")")
+    }
+    for s in ["Remind me when I'm done", "The kitchen is done", "tell Tom the paperwork is done", "I'm done with that client, archive her folder"] { expect(Patience.finished(s, untilDone: false) == nil, "done is part of it: \(s)") }
+    expect(Patience.finished("Move the photos into the listing folder. Done.", untilDone: true) == "Move the photos into the listing folder" && Patience.finished("The kitchen is done", untilDone: true) == nil, "plain done, once they asked for it")
+
     // The battery
     let e = Brain.energy(["primary": ["usedPercent": 62, "resetsAt": 1_798_677_752], "secondary": ["usedPercent": 90.4, "resetsAt": 1_799_204_791]])
     expect(e?.left == 38 && e?.weekLeft == 10 && e?.least == 10 && e?.leastRefills == Date(timeIntervalSince1970: 1_799_204_791), "shows whichever runs out first, and when that one refills")
