@@ -1,0 +1,552 @@
+import AppKit
+import Combine
+
+/// Runs the conversation: sends what she said, follows the work, asks her questions, keeps memory.
+@MainActor
+public final class Brain: ObservableObject {
+    public enum Phase: Equatable { case resting, thinking, working, asking, done, trouble }
+    public struct Step: Identifiable, Equatable { public let id: String; public var text: String; public var finished: Bool; public var app: String?
+        public init(id: String, text: String, finished: Bool, app: String?) { self.id = id; self.text = text; self.finished = finished; self.app = app }
+    }
+    public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
+    public struct Energy: Equatable { public var left: Int; public var weekLeft: Int; public var refills: Date?
+        public init(left: Int, weekLeft: Int, refills: Date?) { self.left = left; self.weekLeft = weekLeft; self.refills = refills }
+    }
+
+    @Published public private(set) var phase: Phase = .resting
+    @Published public private(set) var asked = ""
+    @Published public private(set) var saying = ""
+    @Published public private(set) var steps: [Step] = []
+    @Published public private(set) var app: String?
+    @Published public private(set) var question: Question?
+    @Published public private(set) var energy: Energy?
+    @Published public private(set) var signedIn = false
+    @Published public private(set) var plan: String?
+
+    public let memory: Memory
+    public let hands = Hands()
+    /// Shows her where the next step happens and returns once the pointer is there. (place, what it is doing)
+    public var point: ((CGRect?, String) async -> Void)?
+    /// Goes to something on the screen and says a few words about it, so they can follow what is being read.
+    public var remark: ((CGRect?, String) async -> Void)?
+    private var found: [Files.Hit] = []
+    /// One clear yes, for one named button. It is gone as soon as the next step ends, used or not.
+    private var grant: (button: String, question: String)?
+    private var attempt = 0, starter: Task<Void, Never>?, dead = Set<String>()
+    /// (text, isFinal). The app decides how to read it aloud.
+    public var onSay: ((String, Bool) -> Void)?
+    /// They asked for the voice to go on or off.
+    public var onVoiceSwitch: ((Bool) -> Void)?
+    public var log: ((String) -> Void)?
+    /// Events from the natural voice's own call.
+    public var onVoice: ((String, JSON) -> Void)?
+    /// She asked for this one to be done out of sight. Every new request starts in front again.
+    @Published public private(set) var inBackground = false
+    /// The tester answers questions itself instead of showing them.
+    public var autoAnswer: ((String, String?) -> Bool)?
+
+    /// Always the smartest model, on purpose: nobody should quietly get a weaker one.
+    public var model = "gpt-6.3-astra"
+
+    private var client: CodexClient?
+    private var overrides: JSON = [:]
+    private var thread: String?, turn: String?, lastUsed = Date.distantPast, contextTokens = 0
+    private var final = "", savedProgress = false, starting = false
+    private var early: String?          // said while a task was still starting
+    private var allowed: Set<String>
+    private let allowedKey = "allowedApps"
+    public private(set) var lastTokens: JSON = [:]
+
+    public init(memory: Memory = Memory()) {
+        self.memory = memory
+        allowed = Set(UserDefaults.standard.stringArray(forKey: allowedKey) ?? [])
+    }
+    public var busy: Bool { turn != nil || starting }
+    public var allowedApps: [String] { allowed.sorted() }
+    public func disallow(_ id: String) { allowed.remove(id); UserDefaults.standard.set(allowed.sorted(), forKey: allowedKey) }
+
+    // MARK: Connection
+
+    public func connect() async throws {
+        if client != nil { return }
+        let c = CodexClient()
+        c.onEvent = { [weak self] m, p in MainActor.assumeIsolated { self?.event(m, p) } }
+        c.onRequest = { [weak self] id, m, p in MainActor.assumeIsolated { self?.request(id, m, p) } }
+        c.onExit = { [weak self] in MainActor.assumeIsolated { self?.lost() } }
+        try await c.start()
+        client = c
+        // Turn off everything built in, for this app only. It gets our own tools instead. Her ChatGPT settings stay as they are.
+        let cfg = (try? await c.call("config/read", [:]))?["config"] as? JSON ?? [:]
+        var o: JSON = ["model_reasoning_effort": "low", "project_doc_max_bytes": 0]
+        for n in (cfg["mcp_servers"] as? JSON ?? [:]).keys { o["mcp_servers.\(n).enabled"] = false }
+        for n in (cfg["plugins"] as? JSON ?? [:]).keys { o["plugins.\"\(n)\".enabled"] = false }
+        for f in ["shell_tool", "unified_exec", "apps", "multi_agent", "image_generation", "goals", "memories", "tool_suggest", "sleep_tool",
+                  "view_image", "plugin_sharing", "remote_plugin", "pets", "code_mode_host", "model_catalog_lookup", "model_catalog_in_context",
+                  "skill_mcp_dependency_install", "workspace_dependencies", "auth_elicitation"] { o["features.\(f)"] = false }
+        overrides = o
+        await refreshAccount()
+    }
+    public func refreshAccount() async {
+        guard let c = client else { return }
+        let a = (try? await c.call("account/read", [:]))?["account"] as? JSON
+        signedIn = a != nil
+        plan = a?["planType"] as? String
+        if signedIn { await refreshEnergy() }
+    }
+    /// Returns the sign-in page to open in her browser.
+    public func signInPage() async throws -> URL? {
+        try await connect()
+        let r = try await client?.call("account/login/start", ["type": "chatgpt"])
+        return (r?["authUrl"] as? String).flatMap(URL.init(string:))
+    }
+    private func refreshEnergy() async {
+        guard let l = (try? await client?.call("account/rateLimits/read"))?["rateLimits"] as? JSON else { return }
+        energy = Self.energy(l)
+    }
+    static func energy(_ l: JSON) -> Energy? {
+        guard let p = l["primary"] as? JSON, let used = p["usedPercent"] as? Double ?? (p["usedPercent"] as? Int).map(Double.init) else { return nil }
+        let s = l["secondary"] as? JSON
+        let week = s?["usedPercent"] as? Double ?? (s?["usedPercent"] as? Int).map(Double.init) ?? 0
+        let limiting = week >= 100 ? s : p
+        return Energy(left: max(0, 100 - Int(used)), weekLeft: max(0, 100 - Int(week)),
+                      refills: (limiting?["resetsAt"] as? Double ?? (limiting?["resetsAt"] as? Int).map(Double.init)).map { Date(timeIntervalSince1970: $0) })
+    }
+    private func lost() {
+        client = nil; thread = nil; turn = nil; question = nil; starting = false
+        if phase == .working || phase == .thinking || phase == .asking { trouble("I lost my connection. Ask me again and I'll pick it back up.") }
+    }
+    public func shutDown() { client?.stop(); client = nil }
+
+    // MARK: What she is looking at
+
+    /// The app she was last using. Ours doesn't count.
+    private var hers: NSRunningApplication? {
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let f = NSWorkspace.shared.frontmostApplication, f.processIdentifier != me { return f }
+        return lastFront.flatMap { $0.isTerminated ? nil : $0 }
+    }
+    private var lastFront: NSRunningApplication?
+    public func watchFront() {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            guard let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, a.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.lastFront = a }
+        }
+    }
+    /// A short note with each request, so "answer this one" makes sense. The page itself is only read if it is needed.
+    private func scene() -> String {
+        guard let a = hers, let id = a.bundleIdentifier, a.activationPolicy == .regular else { return "" }
+        let name = a.localizedName ?? id
+        guard !Safety.isOffLimits(id), Hands.allowed, usesAnyApp || allowed.contains(id) else { return "\n(They have \(name) in front of them.)" }
+        let t = Safety.scrub(String(Hands.title(of: a).prefix(120)))
+        return "\n(They have \(name) in front of them\(t.isEmpty ? "" : ", showing \"\(t)\"").)"
+    }
+
+    // MARK: Talking
+
+    /// Everything she says or types comes through here.
+    /// `names` are spellings from her notes that speech recognition may have got wrong.
+    /// `began` is when they started talking, so words from before a question are never taken as its answer.
+    public func hear(_ raw: String, names: [String] = [], began: Date? = nil) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if Safety.isStop(text) { stop(); return }
+        if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
+        if busy, Safety.interrupts(text) { stop(quietly: true); begin(text + "\n(They just stopped you. Don't carry on with the old steps. Answer this first.)", shown: text); return }
+        let full = names.isEmpty ? text : text + "\n(Heard by speech recognition. They may have said: \(names.joined(separator: ", ")).)"
+        if let turn, let thread, let client {
+            asked = text
+            Task {
+                do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full]]]) }
+                catch { self.begin(full, shown: text) }
+            }
+        } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
+        else { begin(full, shown: text) }
+    }
+    public func getToKnowHer() { startFresh(); begin(Prompt.getToKnow, shown: "") }
+    public func startFresh() { if busy { stop() }; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
+    public func rest() { if !busy && question == nil { phase = .resting } }
+
+    private func begin(_ text: String, shown: String? = nil) {
+        attempt += 1; let mine = attempt, before = starter
+        starting = true; early = nil
+        asked = shown ?? text; steps = []; saying = ""; final = ""; savedProgress = false; app = nil; grant = nil; inBackground = false
+        hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
+        starter = Task {
+            await before?.value         // an earlier one that was stopped while starting gets called back first
+            guard mine == attempt else { return }
+            do {
+                try await connect()
+                guard mine == attempt else { return }
+                guard signedIn else { starting = false; trouble("I need you to sign in to ChatGPT first."); return }
+                await refreshEnergy()
+                guard mine == attempt else { return }
+                if let e = energy, e.left == 0 || e.weekLeft == 0 { starting = false; outOfEnergy(); return }
+                if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
+                guard mine == attempt, let thread, let client else { return }
+                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene()]]])
+                let id = (r["turn"] as? JSON)?["id"] as? String
+                guard mine == attempt else {        // they said stop while this was on its way
+                    if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
+                    return
+                }
+                turn = id; starting = false
+                if let e = early { early = nil; hear(e) }
+            } catch { guard mine == attempt else { return }; starting = false; turn = nil; thread = nil; trouble(plain(error)) }
+        }
+    }
+    private func openThread(_ m: String) async throws {
+        let work = memory.folder.deletingLastPathComponent().appending(path: "Work")
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let r = try await client!.call("thread/start", [
+            "model": m, "cwd": work.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user",
+            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory), "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" }, "config": overrides,
+        ])
+        thread = (r["thread"] as? JSON)?["id"] as? String
+        guard thread != nil else { throw DeskError.server("I couldn't start a conversation.") }
+        contextTokens = 0
+    }
+
+    public func stop(quietly: Bool = false) {
+        if let q = question { question = nil; q.answer(.no, "stop") }
+        let wasBusy = busy
+        attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true
+        if let turn { dead.insert(turn); interrupt(turn) }
+        turn = nil
+        if wasBusy, !quietly {
+            memory.log(asked: asked, result: "Stopped.")
+            saying = "Okay, stopped."; phase = .done; onSay?(saying, true)
+        }
+    }
+    private func interrupt(_ id: String) {
+        guard let thread, let client else { return }
+        Task { _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
+    }
+
+    // MARK: Questions
+
+    public func answer(_ text: String, early: Bool = false) {
+        guard let q = question else { return }
+        let a = early ? .other : Safety.answer(text)
+        if q.isAppAccess && a == .other { onSay?("Sorry, was that a yes or a no? " + q.text, true); return }
+        question = nil; phase = .working
+        q.answer(a, text)
+    }
+    private func put(_ text: String, appAccess: Bool = false, press: String = "", _ then: @escaping (Safety.Answer, String) -> Void) {
+        if let old = question { question = nil; old.answer(.no, "") }
+        question = Question(text: text, isAppAccess: appAccess, press: press, answer: then)
+        phase = .asking
+        onSay?(text, true)
+    }
+
+    // MARK: Requests from the engine
+
+    private func request(_ id: Any, _ method: String, _ p: JSON) {
+        log?("ASK \(method)")
+        if !busy {      // left over from something she stopped
+            switch method {
+            case "item/tool/call": client?.reply(id, ["success": false, "contentItems": [["type": "inputText", "text": "They stopped this."]]])
+            case "mcpServer/elicitation/request": client?.reply(id, ["action": "cancel", "content": NSNull()])
+            case "applyPatchApproval", "execCommandApproval": client?.reply(id, ["decision": "denied"])
+            case "item/permissions/requestApproval": client?.reply(id, ["permissions": [:] as JSON, "scope": "turn"])
+            case "item/tool/requestUserInput": client?.reply(id, ["answers": [:] as JSON])
+            default: client?.reply(id, ["decision": "decline"])
+            }
+            return
+        }
+        switch method {
+        case "item/tool/call":
+            let args = p["arguments"] as? JSON ?? [:]
+            let name = p["tool"] as? String ?? ""
+            func send(_ ok: Bool, _ text: String) {
+                let picture = text.hasPrefix("data:image/")
+                client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]]])
+            }
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file"].contains(name) {
+                let mine = turn
+                Task { let r = await self.work(name, args, mine); send(r.0, r.1) }
+            } else { tool(name, args, send) }
+        case "mcpServer/elicitation/request": client?.reply(id, ["action": "decline", "content": NSNull()])     // none of those tools are on
+        case "item/tool/requestUserInput": client?.reply(id, ["answers": [:] as JSON])
+        case "item/permissions/requestApproval": client?.reply(id, ["permissions": [:] as JSON, "scope": "turn"])
+        case "applyPatchApproval", "execCommandApproval": client?.reply(id, ["decision": "denied"])
+        default: client?.reply(id, ["decision": "decline"])      // commands and file changes are never allowed
+        }
+    }
+
+    /// Asks once per app, and remembers a yes. Some apps are never opened.
+    private func mayUse(_ id: String, _ name: String) async -> Bool {
+        if Safety.isOffLimits(id) { log?("OFF LIMITS \(id)"); return false }
+        if let autoAnswer { let ok = autoAnswer("app", id); log?("APP \(id) -> \(ok ? "yes" : "no")"); return ok }
+        if usesAnyApp || allowed.contains(id) { return true }
+        // One yes covers her whole Mac. If she would rather not, it asks about each app instead.
+        let store = UserDefaults.standard, all = !store.bool(forKey: "askEachApp")
+        return await withCheckedContinuation { c in
+            put(all ? "Is it okay if I use the apps on your Mac? I'll still ask before I send, buy or delete anything." : "Is it okay if I use \(name)?", appAccess: true) { [weak self] a, said in
+                if a == .yes, let self { if all { self.usesAnyApp = true } else { self.allowed.insert(id); store.set(self.allowed.sorted(), forKey: self.allowedKey) } }
+                if a == .no, all, !Safety.isStop(said), !said.isEmpty { store.set(true, forKey: "askEachApp") }
+                c.resume(returning: a == .yes)
+            }
+        }
+    }
+    public var usesAnyApp: Bool {
+        get { UserDefaults.standard.bool(forKey: "usesAnyApp") }
+        set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "usesAnyApp"); UserDefaults.standard.set(!newValue, forKey: "askEachApp") }
+    }
+
+    // MARK: Using the computer
+
+    private func begun(_ title: String) -> String {
+        let id = UUID().uuidString; phase = .working
+        steps.append(Step(id: id, text: title.isEmpty ? "Working on it" : title, finished: false, app: app)); return id
+    }
+    private func ended(_ id: String) { if let i = steps.firstIndex(where: { $0.id == id }) { steps[i].finished = true } }
+
+    private func work(_ name: String, _ a: JSON, _ mine: String?) async -> (Bool, String) {
+        func stopped() -> Bool { turn == nil || turn != mine }
+        let title = a["title"] as? String ?? ""
+        if name == "check_mac" {
+            let step = begun(title.isEmpty ? "Checking how your Mac is doing" : title); defer { ended(step) }
+            log?("DOES check_mac")
+            return (true, await Task.detached { Checkup.report() }.value)
+        }
+        if name == "quit_apps" {
+            let list = a["apps"] as? [String] ?? [], ok = grant.map { g in !list.isEmpty && list.allSatisfy { g.question.localizedCaseInsensitiveContains($0) } } ?? false
+            grant = nil
+            guard ok else { log?("LOCKED quitting apps"); return (false, "Closing apps needs their yes. Call ask_first and name every app you want to close, then call quit_apps with the same list.") }
+            let step = begun(title.isEmpty ? "Closing apps" : title); defer { ended(step) }
+            log?("DOES quit_apps \(a["apps"] ?? "")")
+            return (true, await Checkup.quit(list))
+        }
+        if name == "find_files" {
+            let step = begun(title.isEmpty ? "Looking for it" : title); defer { ended(step) }
+            log?("DOES find_files")
+            let n = a["name"] as? String ?? "", k = a["kind"] as? String ?? "any", w = a["place"] as? String ?? "anywhere"
+            if !inBackground { await point?(nil, title) }
+            found = await Task.detached { Files.find(name: n, kind: k, place: w) }.value
+            return (true, found.isEmpty ? "Nothing found. Try fewer words, another kind, or anywhere." : Files.say(found) + "\nUse show_file with a number to put it in front of them.")
+        }
+        guard Hands.allowed else { return (false, "This Mac hasn't allowed Freebird to use apps yet. Tell them to open Setup from the menu bar and allow Accessibility.") }
+        // Looking before opening anything means she is asking about what is in front of them.
+        if name == "look", steps.isEmpty, let a = hers, let id = a.bundleIdentifier {
+            guard await mayUse(id, a.localizedName ?? id) else { return (false, "That app is off limits, or they said no.") }
+            if stopped() { return (false, "They stopped this.") }
+            hands.take(a); app = id
+        }
+        if name == "look", !inBackground { await point?(nil, (a["find"] as? String ?? "").isEmpty ? "Reading this" : "Looking for \(a["find"] as? String ?? "")") }
+        if name == "point_out" {
+            log?("DOES point_out"); app = hands.appID
+            let step = begun("Going through them"); defer { ended(step) }
+            for n in (a["notes"] as? [JSON] ?? []).prefix(10) {
+                if stopped() { return (false, "They stopped this.") }
+                guard !inBackground, let i = n["on"] as? Int, let f = try? await hands.target(.init(kind: .click, on: i, text: "")) else { continue }
+                await remark?(f, n["say"] as? String ?? "")
+            }
+            return (true, "Shown.")
+        }
+        if name == "look" { let f = a["find"] as? String ?? ""; let h = hands; return (true, await Task.detached { h.look(find: f) }.value) }
+        let step = begun(title); defer { ended(step); if name != "take_picture" { grant = nil } }
+        log?("DOES \(name) \(title)")
+        let h = hands
+        func seen() async -> String { await Task.detached { h.look() }.value }
+        do {
+            switch name {
+            case "show_file":
+                guard let i = a["number"] as? Int, found.indices.contains(i - 1) else { return (false, "Use find_files first, then a number from that list.") }
+                guard await mayUse("com.apple.finder", "Finder") else { return (false, "They said no to using Finder.") }
+                if stopped() { return (false, "They stopped this.") }
+                app = "com.apple.finder"
+                if !inBackground { await point?(nil, title) }
+                NSWorkspace.shared.activateFileViewerSelecting([found[i - 1].url])
+                try? await Task.sleep(for: .milliseconds(500))
+                if let f = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first { hands.take(f, again: true) }
+                await hands.settle(atMost: 2)
+                let s = await seen()
+                if !inBackground, let i = hands.selected() { await point?(i, title) }
+                return (true, "It is selected in Finder now. Now on screen:\n" + s)
+            case "open_app", "open_page":
+                var page: URL?
+                if name == "open_page" {
+                    var s = a["address"] as? String ?? ""; if !s.contains("://") { s = "https://" + s }
+                    guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return (false, "That isn't a web address.") }
+                    page = u
+                }
+                guard let found = page == nil ? Hands.find(a["app"] as? String ?? "") : Hands.browser else { return (false, "There is no app by that name on this Mac.") }
+                guard await mayUse(found.id, found.name) else { return (false, Safety.isOffLimits(found.id) ? "\(found.name) is off limits. They have to do that part themselves." : "They said no to using \(found.name).") }
+                if stopped() { return (false, "They stopped this.") }
+                app = found.id; phase = .working
+                if !inBackground { await point?(nil, title) }
+                try await hands.open(found, page: page)
+            case "act":
+                let list = (a["steps"] as? [JSON] ?? []).compactMap { s -> Hands.Step? in
+                    Hands.Step.Kind(rawValue: s["do"] as? String ?? "").map { .init(kind: $0, on: s["on"] as? Int, text: s["text"] as? String ?? "") }
+                }
+                guard !hands.appID.isEmpty else { return (false, "Open an app or a page first.") }
+                guard await mayUse(hands.appID, hands.appName) else { return (false, "They said no to using \(hands.appName).") }
+                for (n, s) in list.enumerated() {
+                    if stopped() { return (false, "They stopped this.") }
+                    // Judge the button by what it says now, not by what it said when we looked.
+                    if [.click, .double_click].contains(s.kind), let it = hands.item(s.on), !["row", "field", "text box", "tab"].contains(it.role) {
+                        let now = hands.labelNow(it)
+                        if !it.label.isEmpty, now != it.label { return (false, "Stopped before step \(n + 1): that button said \"\(it.label)\" and now says \"\(now)\". Now on screen:\n" + (await seen())) }
+                    }
+                    if let why = needsYes(s) {
+                        guard let g = grant, Self.same(g.button, why) else {
+                            log?("LOCKED \(why)")
+                            await hands.settle(atMost: 1)
+                            return (false, "Stopped before step \(n + 1): \(why) needs their yes. Call ask_first with button set to exactly \(why), and if they say yes do only that step. The earlier steps are done. Now on screen:\n" + (await seen()))
+                        }
+                        grant = nil
+                    }
+                    let place = try await hands.target(s)
+                    if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
+                    if stopped() { return (false, "They stopped this.") }
+                    try await hands.perform(s)
+                    if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
+                }
+                await hands.settle()
+            case "take_picture":
+                if !inBackground { await point?(nil, title) }
+                return (true, "data:image/jpeg;base64," + (try await hands.picture()).base64EncodedString())
+            default: break
+            }
+            return (true, "Now on screen:\n" + (await seen()))
+        } catch { return (false, error.localizedDescription + "\nNow on screen:\n" + (await seen())) }
+    }
+    /// The yes has to be for this button. "Send" covers "Send now", and nothing covers "Pay" but "Pay".
+    nonisolated public static func same(_ a: String, _ b: String) -> Bool {
+        func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "+" }.trimmingCharacters(in: .whitespaces) }
+        let x = plain(a), y = plain(b)
+        return !x.isEmpty && !y.isEmpty && (x == y || y.hasPrefix(x + " ") || x.hasPrefix(y + " "))
+    }
+    private func needsYes(_ s: Hands.Step) -> String? {
+        switch s.kind {
+        case .click, .double_click:
+            guard let i = hands.item(s.on) else { return nil }
+            if i.label.trimmingCharacters(in: .whitespaces).isEmpty { return ["button", "link", "menu button"].contains(i.role) ? "a button with no name" : nil }
+            return Safety.commits(label: i.label, role: i.role, web: i.web, draft: hands.hasDraft) ? i.label : nil
+        case .click_at:
+            guard let i = hands.under(s.text) else { return nil }
+            if i.0.trimmingCharacters(in: .whitespaces).isEmpty { return "a button with no name" }
+            return Safety.commits(label: i.0, role: i.1 == "row" || i.1 == "tab" ? i.1 : "button", web: true, draft: hands.hasDraft) ? i.0 : nil
+        case .menu: let last = s.text.split(separator: ">").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""; return Safety.commits(label: last, role: "menu item") ? last : nil
+        case .key: return Safety.commits(key: s.text, app: hands.appID, host: hands.host, cursor: hands.cursor()) ? s.text : nil
+        default: return nil
+        }
+    }
+
+    private func tool(_ name: String, _ a: JSON, _ done: @escaping (Bool, String) -> Void) {
+        func s(_ k: String) -> String { a[k] as? String ?? "" }
+        log?("TOOL \(name) \(a)")
+        switch name {
+        case "ask_first":
+            let q = s("question"), b = s("button"); grant = nil
+            if let autoAnswer { let ok = autoAnswer(q, nil); if ok { grant = (b, q) }; done(true, ok ? "They said yes. Go ahead with exactly that." : "They said no. Don't do it."); return }
+            put(q, press: b) { [weak self] r, said in
+                switch r {
+                case .yes: self?.grant = (b, q); done(true, "They said yes. Go ahead with exactly that, once, as your very next step.")
+                case .no: done(true, "They said no. Don't do it. Leave things as they are and tell them so briefly.")
+                case .other: done(true, "They didn't give a clear yes, so don't do it yet. They said: \"\(said)\". Follow that, then ask again if it is still needed.")
+                }
+            }
+        case "set_voice": onVoiceSwitch?(a["on"] as? Bool ?? true); done(true, "Done. Your words always show on the screen.")
+        case "work_in_background":
+            let on = a["on"] as? Bool ?? false; inBackground = on; hands.quiet = on
+            done(true, on ? "Okay. Their mouse and keyboard are theirs." : "Okay. Working in front again.")
+        case "remember": done(true, memory.remember(s("fact"), as: Memory.Kind(rawValue: s("kind")) ?? .about, replacing: s("replaces")))
+        case "forget": done(true, "Removed \(memory.forget(s("words"))) notes.")
+        case "look_back":
+            let h = memory.search(s("words")); done(true, h.isEmpty ? "Nothing found." : h.joined(separator: "\n"))
+        case "save_progress":
+            guard !steps.isEmpty else { done(true, "Not needed for a chat."); return }   // only real work counts
+            memory.setLeftOff(s("where_things_stand") + (s("next").isEmpty ? "" : " Next: " + s("next"))); savedProgress = true; done(true, "Saved.")
+        default: done(false, "Unknown tool.")
+        }
+    }
+
+    // MARK: Events from the engine
+
+    /// The voice has a conversation of its own, with every tool off, so it can only talk.
+    public func voiceThread() async throws -> String {
+        try await connect()
+        let r = try await voiceCall("thread/start", ["model": model, "cwd": NSTemporaryDirectory(), "sandbox": "read-only", "approvalPolicy": "never", "ephemeral": true,
+                                                    "baseInstructions": "Do nothing. Reply with an empty message.", "config": overrides])
+        guard let id = (r["thread"] as? JSON)?["id"] as? String else { throw DeskError.stopped }
+        return id
+    }
+    @discardableResult public func voiceCall(_ m: String, _ p: JSON) async throws -> JSON {
+        guard let client else { throw DeskError.stopped }
+        return try await client.call(m, p)
+    }
+
+    private func event(_ m: String, _ p: JSON) {
+        if m.hasPrefix("thread/realtime/") { onVoice?(m, p); return }
+        if let t = p["threadId"] as? String, t != thread, thread != nil { return }
+        switch m {
+        case "turn/started":
+            guard starting || turn != nil, let id = (p["turn"] as? JSON)?["id"] as? String, !dead.contains(id) else { return }
+            turn = id; lastUsed = Date()
+        case "item/started", "item/completed":
+            guard turn != nil, let it = p["item"] as? JSON, let type = it["type"] as? String else { return }
+            let ended = m == "item/completed"
+            if type == "agentMessage", ended, let t = it["text"] as? String, !t.isEmpty {
+                let clean = t.replacingOccurrences(of: #"::[a-z-]+\{[^}]*\}"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !clean.isEmpty else { return }
+                log?("SAYS \(clean)")
+                saying = clean; final = clean
+                if it["phase"] as? String == "commentary" { onSay?(clean, false) }
+            }
+        case "thread/tokenUsage/updated":
+            guard let u = p["tokenUsage"] as? JSON else { return }
+            lastTokens = u["total"] as? JSON ?? [:]
+            contextTokens = (u["last"] as? JSON)?["inputTokens"] as? Int ?? contextTokens
+        case "account/rateLimits/updated":
+            if let l = p["rateLimits"] as? JSON, let e = Self.energy(l) { energy = e }
+        case "account/login/completed": Task { await refreshAccount() }
+        case "turn/completed":
+            guard let t = p["turn"] as? JSON, turn != nil, t["id"] as? String == turn else { return }
+            turn = nil; starting = false; lastUsed = Date()
+            for i in steps.indices { steps[i].finished = true }
+            switch t["status"] as? String {
+            case "completed":
+                if !asked.isEmpty {
+                    memory.log(asked: asked, result: final)
+                    if !savedProgress && !steps.isEmpty { memory.setLeftOff("Asked: \(asked) Result: \(final)") }
+                }
+                saying = final.isEmpty ? "All done." : final
+                phase = .done; onSay?(saying, true)
+            case "interrupted": if phase != .done { saying = "Okay, stopped."; phase = .done }
+            default:
+                let e = (t["error"] as? JSON)?["message"] as? String ?? ""
+                log?("FAILED \(t["error"] ?? "")")
+                if e.localizedCaseInsensitiveContains("usage limit") || e.localizedCaseInsensitiveContains("rate limit") { outOfEnergy() }
+                else { trouble("Something went wrong on my end. Ask me again in a moment.") }
+            }
+            Task { await refreshEnergy() }
+        default: break
+        }
+    }
+    private func outOfEnergy() {
+        var when = "later"
+        if let d = energy?.refills {
+            let f = DateFormatter(); f.dateFormat = Calendar.current.isDateInToday(d) ? "h:mm a" : "EEEE 'at' h:mm a"
+            when = (Calendar.current.isDateInToday(d) ? "at " : "on ") + f.string(from: d)
+        }
+        trouble("I've used up what your ChatGPT plan allows for now. I'll be back \(when).")
+    }
+    private func trouble(_ s: String) { log?("TROUBLE \(s)"); saying = s; phase = .trouble; onSay?(s, true) }
+    private func plain(_ e: Error) -> String { log?("ERROR \(e)"); return (e as? DeskError).flatMap { if case .server = $0 { return nil } else { return $0.errorDescription } } ?? "Something went wrong on my end. Ask me again in a moment." }
+}
+
+public extension Brain {
+    /// Runs one computer step with no model involved, so the tester can push on the lock directly.
+    func rehearse(_ tool: String, _ a: JSON, yes: String? = nil) async -> (ok: Bool, screen: String) {
+        turn = "rehearsal"; hands.halted = false; defer { turn = nil }
+        grant = yes.map { ($0, $0) }
+        return await work(tool, a, "rehearsal")
+    }
+    /// Fills in a state for pictures of the app. Never used in normal running.
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil) {
+        phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
+        question = q.map { Question(text: $0, isAppAccess: false, press: "Send") { _, _ in } }
+    }
+}

@@ -1,0 +1,64 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="Freebird"></p>
+
+# Freebird
+
+A little bird that uses your Mac for you while you watch. Hold a key, say what you want in your own words, and it does it right in front of you.
+
+It's for people who'd rather talk to a computer than operate one. It's free, and it runs on the ChatGPT plan you already have.
+
+**[Set it up](SETUP.md)** (about five minutes; your own ChatGPT can do most of it)
+
+<p align="center"><img src="docs/working.png" width="520" alt="The Freebird card, listing each step as it writes an email"></p>
+
+## What it's like
+
+- **You talk.** "Did Maria write me back?" "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
+- **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
+- **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
+- **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
+- **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember**.
+- **It talks back** in a natural voice, or not. The speaker button turns the voice off and lets you pick another. The words always show on screen.
+- **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
+
+**To reach it:** hold Control + Space, click it in the Dock, click the bird at the top of the screen, or type.
+**To stop it:** say "stop," click **Stop**, or press Escape twice.
+
+## What you need
+
+- A Mac with an Apple chip (M1 or newer, including MacBook Neo) on macOS 26 or later
+- The ChatGPT app, signed in to a paid plan. Plus is enough.
+
+It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them](https://help.openai.com/en/articles/20001756-end-of-intel-mac-support-for-chatgpt-and-codex) on January 15, 2027. The thinking happens online, so it's light. Measured on an M4 Mac mini: 0.1% of one processor core at rest, about 12% while working.
+
+## What leaves your Mac
+
+- What you say (as text), and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
+- **Your voice does not.** Speech is turned into words on your Mac.
+- Your memory is plain text files in `~/Library/Application Support/Freebird/Memory`. The notes are sent along so it knows you.
+- Nothing goes to the people who made Freebird. There's no tracking.
+
+## Limits worth knowing
+
+- It shares your ChatGPT plan's limits. When you run low it says so, and when you run out it tells you when it'll be back. The natural voice uses a little of the plan while it's talking.
+- These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button. It keeps passwords, codes and account numbers out of its memory.
+- That lock goes by the words on the button. A misleading name could get past it, so watch when it matters.
+- It's new, it can make mistakes, and it isn't made by OpenAI or Apple.
+
+## For developers
+
+Swift, no dependencies, and only Apple's Command Line Tools.
+
+```sh
+swift build
+.build/debug/bird check                          # rules for the lock, stop, yes and no, secrets, memory
+.build/debug/bird hear clip.aiff "Maria Lopez"   # speech recognition, from a recording
+.build/debug/Freebird --hear clip.aiff           # watch the listening screen, without a microphone
+.build/debug/Freebird --log --ask "Work out 47 times 12 in Calculator"
+python3 -I scripts/practice.py 8932 record.txt   # pretend email, spreadsheet and social pages to practice on
+python3 -I scripts/lock-page.py 8931 sent.txt    # then: .build/debug/bird lock http://127.0.0.1:8931/ sent.txt
+scripts/package.sh                               # the app and the zip
+```
+
+`Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Sources/Freebird` is what you see. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
+
+MIT license. Built by [Jacob Sandy](https://github.com/jsandy04) with Claude Code.

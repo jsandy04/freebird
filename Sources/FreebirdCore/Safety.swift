@@ -1,0 +1,146 @@
+import Foundation
+
+/// Rules that live in code, so they hold no matter what the model decides.
+public enum Safety {
+    /// Apps the helper can never open, even if asked. She does these herself.
+    static let offLimits = [
+        "com.apple.passwords", "com.apple.keychainaccess", "com.apple.systempreferences", "com.apple.terminal",
+        "com.googlecode.iterm2", "com.1password", "com.agilebits", "com.lastpass", "com.bitwarden", "com.dashlane",
+        "uk.jsandy.freebird",       // itself, so it can never press its own Yes button
+        "com.apple.wallet", "com.apple.migrateassistant", "com.apple.diskutility",
+    ]
+    public static func isOffLimits(_ bundleID: String) -> Bool {
+        let id = bundleID.lowercased()
+        return offLimits.contains { id.hasPrefix($0) }
+    }
+
+    private static let secretPatterns: [NSRegularExpression] = [
+        #"\b\d{3}[- ]\d{2}[- ]\d{4}\b"#,                                       // SSN
+        #"\b(?:\d[ -]?){13,19}\b"#,                                           // card number
+        #"(?i)\b(pass ?word|pass ?code|pin|cvv|cvc|ssn|social security|routing|account (?:number|no\.?|#))\b[^.\n]{0,24}?[:=#]?\s*(?:is|was|to)?\s*\S*\d\S*"#,
+        #"(?i)\b(pass ?word|pass ?code|pass ?phrase)(?:['’]s)?\s*(?:is|was|:|=)\s*\S+"#,
+        #"(?i)\b(pass ?word|pass ?code|pass ?phrase)['’]s\s+\S+"#,
+        #"(?i)\b(lock ?box|gate|door|alarm|garage|entry|building|security|wi-?fi|safe|access|login|verification)\s*(?:code|pin|key|combo|combination|number)\b[^.\n]{0,16}?\S*\d\S*"#,
+        #"(?i)\b(?:account|acct|routing|policy|member|card|license|licence|passport)\b[^.\n]{0,12}?\d{6,}"#,
+        #"\b(?:sk|pk|ghp|xox[bp])[-_][A-Za-z0-9_-]{12,}\b"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
+    public static func looksSecret(_ s: String) -> Bool {
+        let r = NSRange(s.startIndex..., in: s)
+        return secretPatterns.contains { $0.firstMatch(in: s, range: r) != nil }
+    }
+    public static func scrub(_ s: String) -> String {
+        secretPatterns.reduce(s) {
+            $1.stringByReplacingMatches(in: $0, range: NSRange($0.startIndex..., in: $0), withTemplate: "[private]")
+        }
+    }
+
+    private static func words(_ s: String) -> [String] {
+        s.lowercased().replacingOccurrences(of: "’", with: "'")
+            .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted).filter { !$0.isEmpty }
+    }
+
+    /// "Stop" must work instantly and without the model.
+    public static func isStop(_ s: String) -> Bool {
+        let w = words(s)
+        guard let first = w.first, w.count <= 5 else { return false }
+        let j = w.joined(separator: " ")
+        if ["stop", "cancel", "quit", "halt"].contains(first) {
+            // "stop by the house" or "cancel my 3 o'clock" is a request, not a stop.
+            let filler: Set = ["it", "that", "this", "now", "please", "stop", "right", "everything", "cancel", "doing", "what", "you're", "wait", "no"]
+            return w.dropFirst().allSatisfy(filler.contains)
+        }
+        return ["never mind", "nevermind", "forget it", "please stop", "please stop it", "wait stop", "no stop", "okay stop", "ok stop", "hold on stop"].contains(j)
+    }
+    /// While it is working, anything that sounds like "stop" stops it first and is understood second.
+    public static func interrupts(_ s: String) -> Bool {
+        if isStop(s) { return true }
+        let j = " " + words(s).joined(separator: " ") + " "
+        for calm in [" don't stop ", " do not stop ", " stop by ", " stop at ", " stop in ", " bus stop ", " non stop ", " stop sign ", " no problem ", " no worries ", " no rush "] where j.contains(calm) { return false }
+        if j.contains(" stop ") || j.contains(" wrong one ") || j.contains(" never mind ") { return true }
+        return [" wait ", " hold on ", " hang on ", " no no ", " no wait ", " no not ", " no don't ", " don't "].contains { j.hasPrefix($0) } || j == " no "
+    }
+
+    public enum Answer: Equatable { case yes, no, other }
+    /// Only a clear yes counts. Anything mixed or conditional is "other", and the action waits.
+    public static func answer(_ s: String) -> Answer {
+        let w = words(s)
+        guard !w.isEmpty, w.count <= 7 else { return .other }
+        let j = w.joined(separator: " ")
+        // "I'm okay" and "that's okay" often mean "no thanks".
+        if ["i'm okay", "i'm ok", "i'm good", "i'm fine", "that's okay", "that's ok", "it's okay", "it's ok", "i am okay", "we're good"].contains(where: j.hasPrefix) { return .other }
+        if ["go ahead", "go right ahead", "do it", "send it", "looks good", "that's fine", "that's perfect", "sounds good", "please do", "go for it", "perfect", "looks great", "of course", "by all means", "you can", "you may"].contains(j) { return .yes }
+        let filler: Set = ["please", "thanks", "thank", "you", "it", "that's", "that", "is", "fine", "good", "do", "go", "ahead", "send", "now", "just", "hon", "honey", "looks", "great", "perfect", "right", "correct", "them", "to", "me", "sounds",
+                           "of", "course", "can", "may", "ma'am", "sir", "problem", "sweetie", "totally", "all", "my", "apps", "use", "the", "post", "close", "and"]
+        let yes: Set = ["yes", "yeah", "yep", "yup", "sure", "okay", "ok", "absolutely", "definitely", "certainly"]
+        let no: Set = ["no", "nope", "nah", "don't", "not", "wait", "stop", "cancel"]
+        if w.contains(where: yes.contains) {
+            let rest = j.replacingOccurrences(of: "no problem", with: "").replacingOccurrences(of: "why not", with: "").split(separator: " ").map(String.init)
+            return rest.allSatisfy { yes.contains($0) || filler.contains($0) } ? .yes : .other
+        }
+        if w.contains(where: no.contains) { return w.allSatisfy { no.contains($0) || filler.contains($0) || $0 == "yet" } ? .no : .other }
+        return .other
+    }
+
+    // MARK: The lock. A step that reaches other people, costs money or can't be undone needs her yes.
+
+    private static func has(_ p: String, _ s: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+    private static let strong = #"\b(send|resend|submit|publish|pay|purchase|place (?:your |my )?order|complete (?:your |my )?(?:order|purchase|signing|booking)|order now|buy (?:now|it now)|check ?out|donate|book (?:now|it|this|showing|tour|appointment)|reserve|transfer|withdraw|delete|erase|remove|discard|empty (?:the )?trash|move to (?:the )?(?:trash|bin)|accept|decline|agree|confirm|approve|unsubscribe|rsvp|request (?:a )?(?:showing|tour|call)|make (?:an )?offer|go live|don.t save|(?:e-?)?sign(?! ?(?:in|on|up|out|off)\b))\b"#
+    private static let onButtons = #"\b(post|repost|tweet|share|buy|book|order|trash|connect|schedule|subscribe|invite|finish|list it)\b"#
+    /// Everyday buttons that contain one of those words but commit nobody to anything.
+    private static let everyday = #"^(accept|allow|agree to|reject|decline) (all|(all )?(optional |necessary )?cookies)$|^accept all cookies|cookie|(purchase|sales?|listing) (agreement|contract|price|history)|(order|purchase|send|payment) (history|status|details|date|by)|^(start|create|write|new|draft|compose|edit|see|read|next|previous|last|blog)\b(?!.*\b(and|&)\b)|^(undo|keep|sent|show|hide|view|search|find|filter|sort|mark|open|select|preview)\b(?!.*\b(and|&|then)\b)"#
+
+    /// True when pressing something with this label would commit the person to something.
+    public static func commits(label: String, role: String, web: Bool = false, draft: Bool = false) -> Bool {
+        let l = label.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines), n = l.split(separator: " ").count
+        guard !l.isEmpty, !["row", "tab", "field", "text box", "checkbox"].contains(role) else { return false }
+        if has(#"^don.t save"#, l) { return true }
+        if has(#"^(cancel|don.t \w+|do not \w+|not now|no thanks)$"#, l) || has(everyday, l) { return false }
+        if has(#"^cancel\b"#, l) { return !has(#"^cancel (search|upload|download|edit|editing|reply|selection|import|and go back)$"#, l) }
+        if web, draft, has(#"^(reply|comment|answer|save and (close|exit|send)|done)$"#, l) { return true }
+        let opening = l.split(separator: " ").prefix(3).joined(separator: " ")
+        if role == "link" { return n <= 7 ? has(strong, l) || has("^(post|share|repost|schedule|connect|finish)( now| it)?$", l) : has("^(?:yes,? )?" + strong, opening) }
+        // Long labels are usually a whole email or post turned into one big button, so only how they begin counts.
+        return n <= 8 ? has(strong, l) || has(onButtons, l) : has("^" + strong, opening) || has("^" + onButtons, opening)
+    }
+
+    /// Where the cursor is.
+    public struct Cursor {
+        public let role: String, sub: String, label: String, web: Bool
+        public init(role: String, sub: String = "", label: String = "", web: Bool = false) { self.role = role; self.sub = sub; self.label = label; self.web = web }
+    }
+    private static func among(_ list: [String], _ app: String) -> Bool { list.contains(where: app.lowercased().hasPrefix) }
+    private static let suites = ["com.apple.iwork", "com.microsoft.word", "com.microsoft.excel", "com.microsoft.powerpoint"]
+    private static let browsers = ["com.apple.safari", "com.google.chrome", "com.microsoft.edgemac", "org.mozilla.firefox", "com.brave", "company.thebrowser", "com.openai.atlas"]
+    /// Keys that send or delete. Return is fine while writing a document or searching, but it sends in a chat or a form.
+    public static func commits(key: String, app: String, host: String = "", cursor: Cursor?) -> Bool {
+        let k = key.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "command", with: "cmd").replacingOccurrences(of: "enter", with: "return")
+        let last = k.split(separator: "+").last.map(String.init) ?? "", mods = Set(k.split(separator: "+").dropLast().map(String.init))
+        // Space and Return press whatever button the cursor is on.
+        if ["space", "return"].contains(last), let c = cursor, ["AXButton", "AXLink", "AXMenuItem"].contains(c.role) {
+            return c.label.trimmingCharacters(in: .whitespaces).isEmpty || commits(label: c.label, role: "button", web: c.web, draft: true)
+        }
+        let writing = cursor.map { ["AXTextArea", "AXWebArea"].contains($0.role) } ?? false
+        let inDocument = among(suites, app) && !(cursor.map { ["AXButton", "AXSheet"].contains($0.role) } ?? false)
+            || among(["com.apple.notes", "com.apple.textedit", "com.apple.mail"], app) && writing
+            || ["docs.google.com", "sheets.google.com"].contains(host)
+        if last == "return" {
+            if !mods.isDisjoint(with: ["cmd", "ctrl", "control"]) { return true }
+            if inDocument { return false }
+            guard let c = cursor else { return true }
+            if c.sub == "AXSearchField" || c.label.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("search") { return false }
+            return !(among(browsers, app) && !c.web && has(#"address|search"#, c.label))        // the browser's own address bar
+        }
+        if last == "d", mods.contains("cmd"), mods.contains("shift"), app.lowercased().hasPrefix("com.apple.mail") { return true }        // send. In Finder it opens the Desktop.
+        if ["delete", "backspace"].contains(last) {
+            if mods.contains("cmd") { return !(inDocument || writing) }
+            return !inDocument && !["AXTextField", "AXTextArea", "AXComboBox"].contains(cursor?.role ?? "")
+        }
+        return false
+    }
+    /// Line breaks and other control characters in typed text can press Enter for real, so they are made harmless first.
+    public static func typed(_ s: String) -> String {
+        let t = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "[\\r\\u0003\\u000B\\u000C\\u0085\\u2028\\u2029]", with: "\n", options: .regularExpression)
+        return String(String.UnicodeScalarView(t.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\t" }))
+    }
+}

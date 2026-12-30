@@ -1,0 +1,230 @@
+import SwiftUI
+import FreebirdCore
+
+enum Look {
+    static func c(_ light: UInt32, _ dark: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let v = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
+        })
+    }
+    static let paper = c(0xFFFCF7, 0x1E2324), ink = c(0x1F2A2C, 0xF3EFE8), soft = c(0x5C686A, 0xA9B3B3), line = c(0xE4DED3, 0x363E3F)
+    static let calm = c(0x1F7A72, 0x4FB8AC), listen = c(0xC2573A, 0xEE8460), ask = c(0xB27A12, 0xE9B44C)
+    static let onAccent = c(0xFFFFFF, 0x14191A)
+}
+
+/// Apple's glass, with enough of our own paper behind the words that they stay easy to read over anything.
+struct GlassBack: View {
+    let radius: CGFloat, solid: Bool
+    @Environment(\.accessibilityReduceTransparency) private var plain
+    var body: some View {
+        if solid || plain {
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Look.paper).overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Look.line)).shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        } else {
+            // Glass takes on whatever is behind it, so the paper on top keeps the words readable over any page.
+            ZStack { Glass26(radius: radius); RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Look.paper.opacity(0.84)); RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.22)) }
+                .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
+        }
+    }
+}
+private struct Glass26: NSViewRepresentable {
+    let radius: CGFloat
+    func makeNSView(context: Context) -> NSGlassEffectView { let g = NSGlassEffectView(); g.style = .regular; g.cornerRadius = radius; return g }
+    func updateNSView(_ g: NSGlassEffectView, context: Context) { g.cornerRadius = radius }
+}
+
+/// A soft wave that follows her voice.
+struct Waveform: View {
+    let levels: [Double], color: Color
+    var body: some View {
+        Canvas { c, s in
+            let n = levels.count, step = s.width / CGFloat(n), w = step * 0.55
+            for (i, l) in levels.enumerated() {
+                let edge = min(1, Double(min(i, n - 1 - i)) / 6 + 0.25), h = max(4, s.height * CGFloat(l) * edge)
+                let r = CGRect(x: CGFloat(i) * step + (step - w) / 2, y: (s.height - h) / 2, width: w, height: h)
+                c.fill(Path(roundedRect: r, cornerRadius: w / 2), with: .color(color.opacity(0.35 + 0.65 * min(1, l * 1.6))))
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+struct PillView: View {
+    @ObservedObject var desk: Desk
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var brain: Brain { desk.brain }
+
+    private var small: Bool { brain.phase == .resting && !desk.listening && !desk.typing && desk.note == nil && desk.pickUp == nil }
+
+    var body: some View {
+        Group { if small { resting } else { card } }
+            .overlay(alignment: .topTrailing) { if desk.birdHome { BirdView().frame(width: small ? 34 : 46, height: small ? 27 : 36).offset(x: small ? -52 : -34, y: small ? -23 : -31).transition(.opacity) } }
+            .background { GlassBack(radius: small ? 27 : 28, solid: desk.solid) }
+            .animation(still ? nil : .smooth(duration: 0.28), value: small)
+            .padding(.top, 38).padding([.horizontal, .bottom], 28)
+            .fixedSize()
+    }
+
+    private var resting: some View {
+        HStack(spacing: 12) {
+            orb(34)
+            Text("Hold \(desk.keyChoice.label) and talk").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink)
+            speakerButton
+            Button { desk.typing = true } label: { Image(systemName: "keyboard").font(.system(size: 15)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("Type instead").accessibilityLabel("Type instead")
+            Button { desk.openMenu?() } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.soft).frame(width: 30, height: 34).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("More").accessibilityLabel("More")
+        }.padding(.leading, 9).padding(.trailing, 8).padding(.vertical, 8)
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                orb(48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline).font(.system(size: 19, weight: .semibold)).foregroundStyle(Look.ink)
+                    if let s = under { Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).lineLimit(2) }
+                }
+                Spacer(minLength: 0)
+                speakerButton
+                if brain.busy || [.thinking, .working, .asking].contains(brain.phase) { stopButton } else if !desk.listening { closeButton }
+            }
+            content
+            if desk.typing { typeBox }
+            if let e = brain.energy, min(e.left, e.weekLeft) <= 20, brain.phase != .trouble { low(e) }
+        }
+        .padding(20).frame(width: 460, alignment: .leading)
+    }
+
+    // MARK: What it says
+
+    private var headline: String {
+        if desk.listening { return "I'm listening" }
+        switch brain.phase {
+        case .thinking: return "One moment"
+        case .working: return brain.inBackground ? "Working in the background" : appName.map { "Working in \($0)" } ?? "Working on it"
+        case .asking: return "Quick question"
+        case .done: return "Done"
+        case .trouble: return "Hang on"
+        case .resting: return desk.pickUp != nil ? "Welcome back" : desk.typing ? "Type to me" : "Hi there"
+        }
+    }
+    private var under: String? {
+        if desk.listening { return desk.words.isEmpty ? "Go ahead, just say it." : nil }
+        return brain.asked.isEmpty || brain.phase == .resting ? nil : "“\(brain.asked)”"
+    }
+    @ViewBuilder private var content: some View {
+        if desk.listening {
+            Waveform(levels: desk.wave, color: Look.listen).frame(height: 44)
+            heard
+        } else if let n = desk.note { say(n) } else if let q = brain.question {
+            say(q.text)
+            if !q.press.isEmpty, q.press != "quit" { Text("If you say yes, I'll press “\(q.press)”.").font(.system(size: 14)).foregroundStyle(Look.soft) }
+            HStack(spacing: 12) {
+                big("Yes, go ahead", Look.ask, filled: true) { brain.answer("yes") }
+                big("No", Look.ask, filled: false) { brain.answer("no") }
+            }
+        } else if let p = desk.pickUp {
+            say(p)
+            HStack(spacing: 12) {
+                big("Pick it up", Look.calm, filled: true) { desk.takePickUp(true) }
+                big("Not now", Look.calm, filled: false) { desk.takePickUp(false) }
+            }
+        } else if brain.phase == .working || brain.phase == .thinking {
+            if brain.inBackground, !brain.saying.isEmpty { say(brain.saying) }
+            if !brain.steps.isEmpty { trail }
+        } else if brain.phase == .done || brain.phase == .trouble { say(brain.saying) }
+    }
+    /// Her words as she says them. The newest few are still being worked out, so they are lighter.
+    private var heard: some View {
+        let w = desk.words.split(separator: " "), sure = w.dropLast(2).joined(separator: " "), fresh = w.suffix(2).joined(separator: " ")
+        return Text("\(Text(sure).foregroundStyle(Look.ink)) \(Text(fresh).foregroundStyle(Look.soft))")
+            .font(.system(size: 21, weight: .medium)).lineSpacing(4).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            .animation(still ? nil : .easeOut(duration: 0.18), value: desk.words)
+    }
+    private func say(_ s: String) -> some View {
+        Text(Speaker.spoken(s)).font(.system(size: 18)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    /// The last few things it did, newest at the bottom, so she can follow along.
+    private var trail: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(brain.steps.suffix(4)) { s in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: s.finished ? "checkmark" : "arrow.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Look.calm).frame(width: 14)
+                    Text(s.text).font(.system(size: 16, weight: s.finished ? .regular : .semibold)).foregroundStyle(s.finished ? Look.soft : Look.ink).lineLimit(2)
+                }
+            }
+        }
+    }
+    private func low(_ e: Brain.Energy) -> some View {
+        let when = e.refills.map { " More at \($0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened))." } ?? ""
+        return Text("Your ChatGPT plan is running low.\(when)").font(.system(size: 13)).foregroundStyle(Look.soft)
+    }
+
+    // MARK: Controls
+
+    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble ? Look.ask : Look.calm }
+    private func orb(_ d: CGFloat) -> some View {
+        Button { desk.tapOrb() } label: {
+            ZStack {
+                Circle().fill(color)
+                if desk.listening { bars(d) } else if let i = appIcon, brain.phase == .working { Image(nsImage: i).resizable().frame(width: d * 0.78, height: d * 0.78) }
+                else { Image(systemName: symbol).font(.system(size: d * 0.4, weight: .semibold)).foregroundStyle(Look.onAccent) }
+            }.frame(width: d, height: d).contentShape(Circle())
+        }.buttonStyle(.plain).accessibilityLabel(desk.listening ? "Done talking" : "Talk")
+    }
+    private var symbol: String {
+        switch brain.phase {
+        case .asking: return "questionmark"
+        case .done: return "checkmark"
+        case .trouble: return "exclamationmark"
+        case .thinking: return "ellipsis"
+        default: return "mic.fill"
+        }
+    }
+    private func bars(_ d: CGFloat) -> some View {
+        HStack(spacing: d * 0.07) {
+            ForEach(0..<4, id: \.self) { i in
+                Capsule().fill(Look.onAccent).frame(width: d * 0.08, height: d * (0.14 + (still ? 0.2 : desk.level) * [0.34, 0.5, 0.42, 0.28][i]))
+            }
+        }.animation(still ? nil : .easeOut(duration: 0.12), value: desk.level)
+    }
+    private func big(_ t: String, _ c: Color, filled: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(t).font(.system(size: 17, weight: .semibold)).foregroundStyle(filled ? Look.onAccent : Look.ink)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(filled ? c : .clear, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(filled ? .clear : Look.line, lineWidth: 1.5))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    private var stopButton: some View {
+        Button { desk.stop() } label: {
+            Label("Stop", systemImage: "stop.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.listen)
+                .padding(.horizontal, 15).frame(height: 40).overlay(Capsule().strokeBorder(Look.listen, lineWidth: 1.5)).contentShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+    /// Voice on or off, always in reach. The words stay on the screen either way.
+    private var speakerButton: some View {
+        Button { desk.openVoices?() } label: {
+            Image(systemName: desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 15)).foregroundStyle(desk.talksBack ? Look.calm : Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
+        }.buttonStyle(.plain).help("My voice").accessibilityLabel(desk.talksBack ? "Voice is on" : "Voice is off")
+    }
+    private var closeButton: some View {
+        Button { desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() } label: {
+            Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Close")
+    }
+    private var typeBox: some View {
+        TextField("What can I do for you?", text: $draft, axis: .vertical)
+            .textFieldStyle(.plain).font(.system(size: 17)).lineLimit(1...4).focused($focused)
+            .padding(13).background(Look.line.opacity(0.45), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .onSubmit { let t = draft; draft = ""; desk.type(t) }
+            .onAppear { focused = true }
+    }
+
+    private var appURL: URL? { brain.app.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } }
+    private var appName: String? { appURL.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } }
+    private var appIcon: NSImage? { appURL.map { NSWorkspace.shared.icon(forFile: $0.path) } }
+}

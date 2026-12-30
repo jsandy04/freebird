@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.1.0 (December 30, 2026)
+
+First version.
+
+- **Hold to talk**, with speech recognition on the Mac. Listening costs nothing and audio never leaves the computer. A second engine catches names from the person's notes that the first one misspells; it's skipped on Macs with 8 GB of memory to keep them quick.
+- **Its own computer control**, through macOS accessibility. OpenAI's Computer Use was tried first and worked, but it opened Safari without asking us and couldn't show where it was about to click. On the same web lookup ours took 12 seconds against 19, and sent 98,000 tokens against 254,000.
+- **The bird.** It flies to each thing before touching it, says what it's doing in a bubble, goes through what it reads line by line, and flies home when it's done. People who aren't used to computers trust what they can see. It answers "On it!" at once because a silent wait feels broken, and the last answer stays up until the next chat.
+- **A lock in code** on buttons and keys that send, post, pay, sign, delete or close. A yes covers one named button, for one step. Labels are read again just before pressing, because pages turn "Next" into "Submit". Buttons with no name are locked too. An independent review found 12 ways past the first version of this and the microphone handling; each is now a permanent check.
+- **Knows what's in front of you**, so "answer this one" works.
+- **Works beside you** when asked. The pointer still shows if the window is visible. In front is always the default.
+- **Finds files** through Spotlight, and **checks the Mac** when it's slow.
+- **Memory** in plain text: about you, preferences, people, how-tos, where you left off, and a daily journal. It refuses passwords, codes and account numbers.
+- **A natural voice** on the person's own plan, with one menu for on, off and which voice. It hangs up after 20 seconds of quiet, because it's charged by the minute. The Mac's own voice takes over if it can't connect.
+- Uses GPT-6.3 Astra, the smartest model on the plan.
+- Installer with a checksum, a readiness check, and setup steps that ChatGPT itself can follow.

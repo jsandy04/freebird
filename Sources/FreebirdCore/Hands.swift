@@ -1,0 +1,434 @@
+import AppKit
+import ApplicationServices
+import ScreenCaptureKit
+
+/// Reads and works the apps on this Mac through macOS accessibility: the same doors screen readers use.
+/// Everything it does goes through `Brain`, which checks each step against the rules first.
+public final class Hands: @unchecked Sendable {
+    public struct Step: Sendable {
+        public enum Kind: String, CaseIterable, Sendable { case click, double_click, click_at, fill, type, key, menu, scroll_down, scroll_up }
+        public let kind: Kind, on: Int?, text: String
+        public init(kind: Kind, on: Int?, text: String) { self.kind = kind; self.on = on; self.text = text }
+    }
+    public struct Item {
+        let el: AXUIElement
+        public let role: String, label: String, frame: CGRect, secure: Bool, web: Bool
+    }
+    public struct Failure: LocalizedError { public let errorDescription: String?; init(_ s: String) { errorDescription = s } }
+
+    public private(set) var appID = "", appName = ""
+    private var pid: pid_t = 0
+    private var items: [Int: Item] = [:]
+    /// When we last pressed Escape ourselves, so her own Escape key can mean "stop".
+    public private(set) var lastEscape = Date.distantPast
+
+    /// Leaves apps behind whatever she is doing.
+    public var quiet = false
+    private var shot: (frame: CGRect, scale: CGFloat)?
+
+    public init() {}
+
+    public static var allowed: Bool { AXIsProcessTrusted() }
+    /// Shows the macOS prompt that leads to the right page in System Settings.
+    public static func askForPermission() { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
+
+    // MARK: Apps
+
+    public static func find(_ name: String) -> (id: String, name: String, url: URL)? {
+        let ws = NSWorkspace.shared, want = name.lowercased().replacingOccurrences(of: ".app", with: "").trimmingCharacters(in: .whitespaces)
+        func info(_ u: URL) -> (String, String, URL)? { Bundle(url: u)?.bundleIdentifier.map { ($0, FileManager.default.displayName(atPath: u.path).replacingOccurrences(of: ".app", with: ""), u) } }
+        if want.contains("."), let u = ws.urlForApplication(withBundleIdentifier: name) { return info(u) }
+        if let r = ws.runningApplications.first(where: { $0.activationPolicy == .regular && $0.localizedName?.lowercased() == want }), let u = r.bundleURL { return info(u) }
+        let home = NSHomeDirectory()
+        var near: URL?
+        for d in ["/Applications", "/System/Applications", "/System/Applications/Utilities", home + "/Applications", "/System/Cryptexes/App/System/Applications"] {
+            for f in (try? FileManager.default.contentsOfDirectory(atPath: d)) ?? [] where f.hasSuffix(".app") {
+                let n = f.dropLast(4).lowercased(), u = URL(fileURLWithPath: d).appending(path: f)
+                if n == want { return info(u) }
+                if near == nil, n.contains(want) || want.contains(n), n.count > 3 { near = u }
+            }
+        }
+        return near.flatMap(info)
+    }
+    public static var browser: (id: String, name: String, url: URL)? {
+        NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!).flatMap { Bundle(url: $0)?.bundleIdentifier }.flatMap(find)
+    }
+
+    public func open(_ a: (id: String, name: String, url: URL), page: URL? = nil) async throws {
+        let hers = inFront(); defer { giveBack(hers) }
+        let c = NSWorkspace.OpenConfiguration(); c.activates = !quiet
+        let r: NSRunningApplication
+        if let page { r = try await NSWorkspace.shared.open([page], withApplicationAt: a.url, configuration: c) }
+        else { r = try await NSWorkspace.shared.openApplication(at: a.url, configuration: c) }
+        pid = r.processIdentifier; appID = a.id; appName = a.name; items = [:]; shot = nil
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 3)
+        // Chrome and Electron apps only describe their pages when asked.
+        if a.id != "com.apple.Safari" { AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
+        if a.id.hasPrefix("com.google.Chrome") || a.id.hasPrefix("com.microsoft.edgemac") || a.id.hasPrefix("com.brave") { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
+        for _ in 0..<20 { if window() != nil { break }; try? await Task.sleep(for: .milliseconds(150)) }
+        await settle()
+    }
+
+    /// Starts from an app that is already open, without opening or moving anything.
+    public func take(_ a: NSRunningApplication, again: Bool = false) {
+        guard let id = a.bundleIdentifier, again || a.processIdentifier != pid else { return }
+        pid = a.processIdentifier; appID = id; appName = a.localizedName ?? id; items = [:]; shot = nil
+        AXUIElementSetMessagingTimeout(AXUIElementCreateApplication(pid), 3)
+    }
+    public static func title(of a: NSRunningApplication) -> String {
+        var w: CFTypeRef?, t: CFTypeRef?
+        let e = AXUIElementCreateApplication(a.processIdentifier); AXUIElementSetMessagingTimeout(e, 0.5)
+        guard AXUIElementCopyAttributeValue(e, kAXFocusedWindowAttribute as CFString, &w) == .success, let w else { return "" }
+        AXUIElementCopyAttributeValue(w as! AXUIElement, kAXTitleAttribute as CFString, &t)
+        return t as? String ?? ""
+    }
+
+    // MARK: Reading
+
+    private func get(_ e: AXUIElement, _ n: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v : nil }
+    private func str(_ e: AXUIElement, _ n: String) -> String { (get(e, n) as? String) ?? "" }
+    private func window() -> AXUIElement? {
+        guard pid != 0 else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        if let w = get(app, kAXFocusedWindowAttribute) { return (w as! AXUIElement) }
+        return (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first
+    }
+    private func box(_ p: CFTypeRef?, _ s: CFTypeRef?) -> CGRect {
+        var o = CGPoint.zero, z = CGSize.zero
+        if let p, CFGetTypeID(p) == AXValueGetTypeID() { AXValueGetValue(p as! AXValue, .cgPoint, &o) }
+        if let s, CFGetTypeID(s) == AXValueGetTypeID() { AXValueGetValue(s as! AXValue, .cgSize, &z) }
+        return CGRect(origin: o, size: z)
+    }
+
+    private struct Node { var role = "", sub = "", title = "", desc = "", value = "", hint = "", frame = CGRect.zero, kids: [AXUIElement] = [], on = true, focused = false, picked = false }
+    private static let wanted = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPlaceholderValueAttribute,
+                                 kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXEnabledAttribute, kAXFocusedAttribute, kAXSelectedAttribute] as CFArray
+    private func node(_ e: AXUIElement) -> Node {
+        var out: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(e, Self.wanted, [], &out) == .success, let v = out as? [AnyObject], v.count == 12 else { return Node() }
+        func s(_ i: Int) -> String { ((v[i] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let val = v[4] as? String ?? (v[4] as? NSNumber).map { $0.stringValue } ?? ""
+        return Node(role: s(0), sub: s(1), title: s(2), desc: s(3), value: val, hint: s(5), frame: box(v[6], v[7]), kids: v[8] as? [AXUIElement] ?? [],
+                    on: v[9] as? Bool ?? true, focused: v[10] as? Bool ?? false, picked: v[11] as? Bool ?? false)
+    }
+    private func words(under e: [AXUIElement], _ depth: Int = 0, limit: Int = 160) -> String {
+        var s = ""
+        for k in e {
+            if s.count > limit || depth > 8 { break }
+            let n = node(k)
+            let own = n.role == kAXStaticTextRole ? n.value : n.role == kAXImageRole || n.role == kAXButtonRole ? n.desc : ""
+            let t = own.isEmpty ? words(under: n.kids, depth + 1, limit: limit) : own
+            if !t.isEmpty { s += (s.isEmpty ? "" : " ") + t }
+        }
+        return String(s.prefix(limit))
+    }
+
+    private static let kinds: [String: String] = [
+        kAXButtonRole: "button", "AXLink": "link", kAXTextFieldRole: "field", kAXTextAreaRole: "text box", kAXCheckBoxRole: "checkbox", kAXRadioButtonRole: "choice",
+        kAXPopUpButtonRole: "menu button", kAXMenuButtonRole: "menu button", kAXComboBoxRole: "field", kAXMenuItemRole: "menu item", kAXDisclosureTriangleRole: "expander", kAXSliderRole: "slider",
+        "AXSwitch": "switch", "AXTab": "tab",
+    ]
+
+    /// A short numbered description of the window. With `find`, searches the whole page, not just the part on screen.
+    public func look(find: String = "", limit: Int = 6500) -> String {
+        guard let w = window() else { return "\(appName.isEmpty ? "No app is open yet. Call open_app or open_page." : "\(appName) has no window open.")" }
+        items = [:]; host = ""
+        let top = node(w), area = top.frame
+        let want = find.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
+        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = []
+
+        func hit(_ s: String) -> Bool { let l = s.lowercased(); return !want.isEmpty && want.allSatisfy(l.contains) }
+        func flush() { let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { lines.append(("\"" + String(t.prefix(600)) + "\"", hit(t))) }; text = "" }
+        func add(_ e: AXUIElement, _ n: Node, _ kind: String, _ label: String, web: Bool, extra: String = "") {
+            flush(); count += 1
+            let secure = n.sub == kAXSecureTextFieldSubrole
+            items[count] = Item(el: e, role: kind, label: label, frame: n.frame, secure: secure, web: web)
+            var s = "\(count) \(kind) \"\(label.prefix(160))\""
+            if ["field", "text box", "slider"].contains(kind), !n.value.isEmpty { s += secure ? " = (hidden)" : " = \"\(n.value.prefix(300))\"" }
+            if ["checkbox", "choice", "switch"].contains(kind) { s += n.value == "1" ? " (on)" : " (off)" }
+            if n.focused { s += " (cursor here)" }; if n.picked { s += " (selected)" }; if !n.on { s += " (greyed out)" }
+            lines.append((s + extra, hit(label + " " + (secure ? "" : n.value))))
+        }
+        func walk(_ e: AXUIElement, _ depth: Int, web: Bool, inTabs: Bool) {
+            seen += 1; if seen > 9000 || depth > 70 { return }
+            let n = node(e)
+            let onScreen = n.frame.isEmpty || n.frame.intersects(area)
+            let show = !want.isEmpty || onScreen
+            var web = web
+            switch n.role {
+            case "AXWebArea": flush(); web = true; if host.isEmpty, let u = get(e, kAXURLAttribute) as? URL { host = u.host ?? "" }; if show { lines.append(("page: \(n.title.isEmpty ? n.desc : n.title)", false)) }
+            case kAXStaticTextRole: if show, !n.value.isEmpty { text += (text.isEmpty ? "" : " ") + n.value }; return
+            case "AXHeading": if show { flush(); let t = n.title.isEmpty ? words(under: n.kids) : n.title; lines.append(("## \(t)", hit(t))) }
+                if n.kids.contains(where: { node($0).role == "AXLink" }) == false { return }
+            case kAXRowRole where !web:
+                let t = words(under: n.kids, limit: 200)
+                if show, !t.isEmpty { add(e, n, "row", t, web: web) }; return
+            case kAXScrollBarRole, "AXValueIndicator", kAXGrowAreaRole, kAXSplitterRole: return
+            default:
+                if var k = Self.kinds[n.role] {
+                    if n.sub == "AXSwitch" { k = "switch" }
+                    if n.sub == "AXTabButton" || (inTabs && n.role == kAXRadioButtonRole) { k = "tab" }
+                    var label = [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
+                    if label.isEmpty, k != "field", k != "text box" { label = words(under: n.kids) }
+                    if label.isEmpty, k != "field", k != "text box" { label = str(e, kAXHelpAttribute) }
+                    if k == "tab" { tabs.append(label); if want.isEmpty && !(n.value == "1" || n.picked) && tabs.count > 12 { return } }
+                    if show, !(label.isEmpty && ["button", "link"].contains(k) && n.frame.isEmpty) { add(e, n, k, label, web: web) }
+                    if n.role == kAXTextAreaRole || n.role == "AXLink" || n.role == kAXButtonRole || n.role == kAXMenuItemRole || k == "tab" { return }
+                }
+            }
+            let t = inTabs || n.role == kAXTabGroupRole && !web
+            for c in n.kids { walk(c, depth + 1, web: web, inTabs: t) }
+            if web, ["AXGroup", "AXRow", "AXCell", "AXParagraph"].contains(n.role) { flush() }
+        }
+        walk(w, 0, web: false, inTabs: false)
+        for m in (get(AXUIElementCreateApplication(pid), kAXChildrenAttribute) as? [AXUIElement] ?? []) where str(m, kAXRoleAttribute) == kAXMenuRole { walk(m, 1, web: false, inTabs: false) }
+        flush()
+
+        var out = "\(appName) window: \(top.title)\n"
+        if tabs.count > 12 { out += "(\(tabs.count) tabs open. Use look with find to locate one by name.)\n" }
+        if want.isEmpty {
+            for l in lines { if out.count > limit { out += "(More on this page. Scroll, or use look with find.)"; break }; out += l.text + "\n" }
+        } else {
+            let hits = lines.indices.filter { lines[$0].hit }
+            if hits.isEmpty { return out + "Nothing matches \"\(find)\". Try fewer words, or look without find." }
+            var last = -1
+            for h in hits.prefix(14) { for i in max(h - 1, last + 1)...max(min(h + 2, lines.count - 1), last + 1) where i < lines.count { out += lines[i].text + "\n"; last = i }; if out.count > limit { break } }
+            if hits.count > 14 { out += "(\(hits.count) matches in all. Add a word to narrow it.)" }
+        }
+        return out
+    }
+    public func item(_ i: Int?) -> Item? { i.flatMap { items[$0] } }
+    /// The place of the item that is selected, such as a file in Finder.
+    public func selected() -> CGRect? { items.sorted { $0.key < $1.key }.first { ["row", "field", "file"].contains($0.value.role) && node($0.value.el).picked }?.value.frame }
+    public func forgetScreen() { items = [:]; shot = nil }
+    /// Set when they say stop, so long typing ends at once.
+    public var halted = false
+    /// The web site in the window, from the latest look.
+    public private(set) var host = ""
+    /// A box on this page has words in it, so "Reply" or "Comment" would post them.
+    public var hasDraft: Bool { items.values.contains { ["text box", "field"].contains($0.role) && $0.web && !$0.secure && !node($0.el).value.isEmpty } }
+    /// What an item says right now. Pages often reuse one button, so "Next" can turn into "Submit".
+    public func labelNow(_ it: Item) -> String {
+        let n = node(it.el), own = [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
+        return own.isEmpty ? (words(under: n.kids).isEmpty ? str(it.el, kAXHelpAttribute) : words(under: n.kids)) : own
+    }
+
+    /// Waits until the window stops changing, so the next look is of the finished screen.
+    public func settle(atMost: Double = 3) async {
+        let end = Date().addingTimeInterval(atMost); var last = -1
+        while Date() < end {
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let w = window() else { continue }
+            var n = 0; func tally(_ e: AXUIElement, _ d: Int) { n += 1; if n < 2500, d < 40 { for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { tally(c, d + 1) } } }
+            tally(w, 0)
+            n = n &* 31 &+ str(w, kAXTitleAttribute).hashValue
+            if n == last { return }; last = n
+        }
+    }
+
+    // MARK: Doing
+
+    /// Where a step will happen, in screen coordinates from the top left. Scrolls it into view first.
+    public func target(_ s: Step) async throws -> CGRect? {
+        if s.kind == .click_at { return spot(s.text).map { CGRect(x: $0.x - 14, y: $0.y - 14, width: 28, height: 28) } }
+        guard let on = s.on else { return s.kind == .key || s.kind == .menu ? nil : window().map { node($0).frame } }
+        guard let it = items[on] else { throw Failure("There is no item \(on) in the latest look. Look again and use the new numbers.") }
+        var f = box(get(it.el, kAXPositionAttribute), get(it.el, kAXSizeAttribute))
+        if let w = window(), !node(w).frame.insetBy(dx: 0, dy: 40).contains(CGPoint(x: f.midX, y: f.midY)) {
+            AXUIElementPerformAction(it.el, "AXScrollToVisible" as CFString); try? await Task.sleep(for: .milliseconds(350))
+            f = box(get(it.el, kAXPositionAttribute), get(it.el, kAXSizeAttribute))
+        }
+        return f
+    }
+
+    /// The app she is using, when ours is working behind it.
+    private func inFront() -> pid_t? { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    private func giveBack(_ p: pid_t?) { if quiet, let p, p != pid, inFront() == pid { AXUIElementSetAttributeValue(AXUIElementCreateApplication(p), kAXFrontmostAttribute as CFString, kCFBooleanTrue) } }
+
+    public func perform(_ s: Step) async throws {
+        let hers = inFront()
+        defer { giveBack(hers) }
+        if !quiet { NSRunningApplication(processIdentifier: pid)?.activate() }
+        switch s.kind {
+        case .click_at:
+            guard let p = spot(s.text) else { throw Failure("Take a picture first, then give x,y inside it.") }
+            try needsFront(); try await onTop(p); tap(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2), 1)
+        case .click, .double_click:
+            guard let it = item(s.on) else { throw Failure("Say which item to click.") }
+            if ["field", "text box"].contains(it.role) { AXUIElementSetAttributeValue(it.el, kAXFocusedAttribute as CFString, kCFBooleanTrue); if isFocused(it.el) { return } }
+            var names: CFArray?; AXUIElementCopyActionNames(it.el, &names)
+            if s.kind == .click, (names as? [String] ?? []).contains(kAXPressAction) {
+                let r = AXUIElementPerformAction(it.el, kAXPressAction as CFString)
+                if r == .success || r == .cannotComplete { return }     // cannotComplete: it opened something and is waiting
+            }
+            if it.role == "row", s.kind == .click { AXUIElementSetAttributeValue(it.el, kAXSelectedAttribute as CFString, kCFBooleanTrue) == .success ? () : tap(try await target(s), 1); return }
+            try needsFront(); let f = try await target(s) ?? .zero; try await onTop(CGPoint(x: f.midX, y: f.midY)); tap(f, s.kind == .click ? 1 : 2)
+        case .fill, .type:
+            if let it = item(s.on) {
+                guard !it.secure else { throw Failure("That is a password box. Ask them to type it themselves.") }
+                // Out of sight, put the words in directly: moving the cursor there pulls some apps to the front.
+                if quiet {
+                    let old = node(it.el).value, new = s.kind == .fill ? s.text : old + s.text
+                    if AXUIElementSetAttributeValue(it.el, kAXValueAttribute as CFString, new as CFString) == .success {
+                        if await arrived(it.el, new, whole: true) { return }
+                        // It took something, but not this. Adding keystrokes on top would only garble it.
+                        if node(it.el).value != old { throw Failure("The words didn't go in right. The box now says: \"\(node(it.el).value.prefix(300))\". This may need the front: ask them first.") }
+                    }
+                }
+                if !(quiet && isFocused(it.el)) { AXUIElementSetAttributeValue(it.el, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
+                if quiet { try? await Task.sleep(for: .milliseconds(150)) }
+                if !isFocused(it.el) { try needsFront(); let f = try await target(s) ?? .zero; try await onTop(CGPoint(x: f.midX, y: f.midY)); tap(f, 1); try? await Task.sleep(for: .milliseconds(120)) }
+            }
+            guard !focusIsSecret() else { throw Failure("The cursor is in a password box. Ask them to type it themselves.") }
+            if s.kind == .fill { key("cmd+a"); try? await Task.sleep(for: .milliseconds(60)) }
+            let box = item(s.on)?.el ?? focused()
+            await write(s.text)
+            // Check the words really arrived as written, since a slip here ends up in an email.
+            if let box, !s.text.isEmpty, ["AXTextField", "AXTextArea", "AXComboBox"].contains(node(box).role), !node(box).value.isEmpty, !(await arrived(box, s.text, whole: s.kind == .fill)) {
+                throw Failure("The words didn't go in as written. The box now says: \"\(node(box).value.prefix(400))\". Use fill to put it right, then read it back.")
+            }
+        case .key: guard key(s.text) else { throw Failure("I don't know the key \"\(s.text)\".") }
+        case .menu: try menu(s.text)
+        case .scroll_down, .scroll_up:
+            let f = try await target(s) ?? .zero
+            let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(f.height * 0.8) * (s.kind == .scroll_down ? -1 : 1), wheel2: 0, wheel3: 0)
+            e?.location = CGPoint(x: f.midX, y: f.midY); e?.postToPid(pid)
+        }
+    }
+    /// True when this spot of our app's window is really showing: on another screen, or beside what she is using.
+    public func canBeSeen(_ r: CGRect?) -> Bool {
+        guard let r, let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        let p = CGPoint(x: r.midX, y: r.midY), me = ProcessInfo.processInfo.processIdentifier
+        for w in all {      // front to back
+            guard let owner = w[kCGWindowOwnerPID as String] as? pid_t, owner != me, w[kCGWindowLayer as String] as? Int == 0, (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b), f.contains(p) else { continue }
+            return owner == pid
+        }
+        return false
+    }
+    /// Some things only work with a real mouse click, which would land on whatever she is using.
+    private func needsFront() throws { if quiet { throw Failure("This part can't be done in the background. Ask them if you can bring it to the front, then call work_in_background with on set to false.") } }
+    /// A real click lands on whatever is on top, so make sure that is our window.
+    private func onTop(_ p: CGPoint) async throws {
+        let r = CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)
+        for _ in 0..<10 { if canBeSeen(r) { return }; NSRunningApplication(processIdentifier: pid)?.activate(); try? await Task.sleep(for: .milliseconds(100)) }
+        throw Failure("Another window is covering that spot, so I didn't click.")
+    }
+    private func spot(_ s: String) -> CGPoint? {
+        let n = s.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard let shot, n.count == 2 else { return nil }
+        let p = CGPoint(x: shot.frame.minX + n[0] / shot.scale, y: shot.frame.minY + n[1] / shot.scale)
+        return shot.frame.contains(p) ? p : nil
+    }
+    /// What is at a spot in the latest picture: its label and kind.
+    public func under(_ s: String) -> (String, String)? {
+        guard let p = spot(s) else { return nil }
+        var e: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(p.x), Float(p.y), &e) == .success, var at = e else { return nil }
+        for _ in 0..<5 {        // the words are often inside the button
+            let n = node(at)
+            if let k = Self.kinds[n.role] { return ([n.title, n.desc, str(at, kAXHelpAttribute), words(under: n.kids)].first { !$0.isEmpty } ?? "", k) }
+            guard let up = get(at, kAXParentAttribute) else { break }; at = up as! AXUIElement
+        }
+        // Not a standard button, so go by the words that are there.
+        let n = node(e!); let said = [n.title, n.desc, n.value, words(under: n.kids, limit: 60)].first { !$0.isEmpty } ?? ""
+        return (said.isEmpty ? "a spot in the picture" : said, "spot")
+    }
+    private func arrived(_ e: AXUIElement, _ want: String, whole: Bool) async -> Bool {
+        func plain(_ t: String) -> String { t.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"").filter { !$0.isWhitespace && $0 != "\u{FFFC}" }.lowercased() }
+        let w = plain(want)
+        for _ in 0..<8 {
+            let v = plain(node(e).value)
+            if whole ? v == w : v.contains(w) { return true }
+            try? await Task.sleep(for: .milliseconds(110))
+        }
+        return false
+    }
+    private func focused() -> AXUIElement? { get(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute).map { $0 as! AXUIElement } }
+    private func isFocused(_ e: AXUIElement) -> Bool { focused().map { CFEqual($0, e) } ?? false }
+    private func focusIsSecret() -> Bool { focused().map { str($0, kAXSubroleAttribute) == kAXSecureTextFieldSubrole } ?? false }
+    /// What the cursor is in: its kind and label.
+    public func cursor() -> Safety.Cursor? {
+        guard let f = focused() else { return nil }
+        let n = node(f); var web = n.role == "AXWebArea", at = f
+        for _ in 0..<40 where !web { guard let up = get(at, kAXParentAttribute) else { break }; at = up as! AXUIElement; web = str(at, kAXRoleAttribute) == "AXWebArea" }
+        let label = [n.title, n.desc, n.hint].filter { !$0.isEmpty }.joined(separator: " ")
+        return .init(role: n.role, sub: n.sub, label: label.isEmpty && n.role == kAXButtonRole ? words(under: n.kids) : label, web: web)
+    }
+    private func tap(_ f: CGRect?, _ times: Int) {
+        guard let f, !f.isEmpty else { return }
+        let p = CGPoint(x: f.midX, y: f.midY), back = CGEvent(source: nil)?.location
+        for i in 1...times { for t in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)
+            e?.flags = []       // the talk key may still be down, which would turn this into a right-click
+            e?.setIntegerValueField(.mouseEventClickState, value: Int64(i)); e?.post(tap: .cghidEventTap)
+        } }
+        if let back { CGWarpMouseCursorPosition(back) }
+    }
+    private func write(_ raw: String) async {
+        let s = quiet ? Safety.typed(raw).replacingOccurrences(of: "\t", with: " ") : Safety.typed(raw)
+        if quiet, s.contains("\n") {       // she may be using the clipboard, so type it, with line breaks that never send
+            for (i, part) in s.components(separatedBy: "\n").enumerated() { if i > 0 { key("shift+return") }; if !part.isEmpty { await write(part) } }
+            return
+        }
+        if !quiet, s.count > 80 || s.contains("\n") || s.contains("\t") {       // paste, so a line break can never press Send
+            let pb = NSPasteboard.general, old = pb.pasteboardItems?.map { i in Dictionary(uniqueKeysWithValues: i.types.compactMap { t in i.data(forType: t).map { (t, $0) } }) } ?? []
+            pb.clearContents(); pb.setString(s, forType: .string)
+            key("cmd+v"); try? await Task.sleep(for: .milliseconds(450))
+            pb.clearContents()
+            pb.writeObjects(old.map { d in let i = NSPasteboardItem(); d.forEach { i.setData($1, forType: $0) }; return i })
+            return
+        }
+        for c in s {
+            if halted { return }
+            var u = Array(String(c).utf16)
+            for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down); e?.flags = []; e?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: &u); e?.postToPid(pid) }
+            try? await Task.sleep(for: .milliseconds(9))
+        }
+    }
+    private static let codes: [String: CGKeyCode] = [
+        "return": 36, "enter": 36, "tab": 48, "space": 49, "escape": 53, "esc": 53, "delete": 51, "backspace": 51, "left": 123, "right": 124, "down": 125, "up": 126,
+        "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
+        "a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3, "g": 5, "h": 4, "i": 34, "j": 38, "k": 40, "l": 37, "m": 46, "n": 45, "o": 31, "p": 35, "q": 12, "r": 15,
+        "s": 1, "t": 17, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16, "z": 6, "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,
+        ",": 43, ".": 47, "/": 44, "-": 27, "=": 24, "[": 33, "]": 30,
+    ]
+    @discardableResult private func key(_ combo: String) -> Bool {
+        let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
+        guard let last = parts.last, let code = Self.codes[last] else { return false }
+        var f: CGEventFlags = []
+        for m in parts.dropLast() {
+            switch m { case "cmd", "command": f.insert(.maskCommand); case "shift": f.insert(.maskShift); case "option", "alt": f.insert(.maskAlternate); case "ctrl", "control": f.insert(.maskControl); default: return false }
+        }
+        if code == 53 { lastEscape = Date() }
+        for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down); e?.flags = f; e?.postToPid(pid) }
+        return true
+    }
+    private func menu(_ path: String) throws {
+        guard let bar = get(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) else { throw Failure("\(appName) has no menus.") }
+        var at = bar as! AXUIElement
+        for part in path.split(separator: ">").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            var kids = get(at, kAXChildrenAttribute) as? [AXUIElement] ?? []
+            if kids.count == 1, str(kids[0], kAXRoleAttribute) == kAXMenuRole { kids = get(kids[0], kAXChildrenAttribute) as? [AXUIElement] ?? [] }
+            func clean(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "…", with: "").replacingOccurrences(of: "...", with: "") }
+            guard let next = kids.first(where: { clean(str($0, kAXTitleAttribute)) == clean(part) }) else {
+                throw Failure("No \"\(part)\" there. The choices are: " + kids.map { str($0, kAXTitleAttribute) }.filter { !$0.isEmpty }.prefix(40).joined(separator: ", "))
+            }
+            at = next
+        }
+        AXUIElementPerformAction(at, kAXPressAction as CFString)
+    }
+
+    /// A picture of the app's window, for the rare screen that can't be read as text.
+    public func picture() async throws -> Data {
+        guard CGPreflightScreenCaptureAccess() else { throw Failure("Pictures of the screen aren't allowed on this Mac yet. Work from the text.") }
+        let all = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let w = all.windows.filter({ $0.owningApplication?.processID == pid && $0.windowLayer == 0 }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Failure("There is no window to see.") }
+        let c = SCStreamConfiguration(), k = min(1, 1200 / max(w.frame.width, 1)); c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); c.showsCursor = false
+        let img = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: w), configuration: c)
+        shot = (w.frame, k)
+        guard let d = NSBitmapImageRep(cgImage: img).representation(using: .jpeg, properties: [.compressionFactor: 0.7]) else { throw Failure("The picture didn't come out.") }
+        return d
+    }
+}

@@ -1,0 +1,52 @@
+import AppKit
+import SwiftUI
+import FreebirdCore
+
+/// Draws every state to image files, so the design can be checked without using the screen.
+@MainActor
+enum Pictures {
+    static func make(_ dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let tmp = FileManager.default.temporaryDirectory.appending(path: "desk-pictures-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let mem = Memory(folder: tmp)
+        mem.remember("Goes by Ana", as: .about); mem.remember("Likes emails short and friendly, signed Ana", as: .preferences)
+        mem.remember("Maria Lopez is a buyer moving from Chicago", as: .people)
+        mem.remember("Open house flyers start from last month's copy in Pages", as: .howto)
+        func desk(_ f: (Desk) -> Void) -> Desk { let d = Desk(brain: Brain(memory: mem)); d.speaker.isOn = false; d.solid = true; f(d); return d }
+        let ask = "Find Maria's email and tell her Thursday at two works"
+        func st(_ t: String, _ done: Bool) -> Brain.Step { .init(id: t, text: t, finished: done, app: nil) }
+        let states: [(String, Desk)] = [
+            ("1-resting", desk { _ in }),
+            ("2-listening", desk { $0.listening = true; $0.level = 0.7; $0.words = "Find Maria's email and tell her Thursday" }),
+            ("3-working", desk { $0.brain.pose(.working, asked: ask, steps: [st("Opening Mail", true), st("Looking for Maria's email", true), st("Writing your reply", false)], app: "com.apple.mail") }),
+            ("4-asking", desk { $0.brain.pose(.asking, asked: ask, app: "com.apple.mail", question: "Send this to Maria Lopez?") }),
+            ("5-done", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 74, weekLeft: 80, refills: nil)) }),
+            ("6-welcome-back", desk { $0.pickUp = "The open house flyer is drafted in Pages. Next: add the kitchen photo." }),
+            ("7-no-mic", desk { $0.typing = true; $0.note = ListenError.noMicrophone.errorDescription }),
+            ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
+        ]
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+                for (n, c, title) in [("11-pointer", Look.calm, "Writing back to Maria"), ("12-pointer-asking", Look.ask, "Send to Maria?")] {
+                    let img = Stage.drawing(NSColor(c).usingColorSpace(.sRGB)!, title: title, button: CGRect(x: 60, y: 120, width: 96, height: 36), size: CGSize(width: 460, height: 190), back: NSColor(white: look == .aqua ? 0.95 : 0.15, alpha: 1))
+                    if let img { try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n)-\(look == .aqua ? "light" : "dark").png")) }
+                }
+            }
+            let t = look == .aqua ? "light" : "dark"
+            for (n, d) in states { shot(PillView(desk: d), look, "\(dir)/\(n)-\(t).png") }
+            shot(SetupView(desk: desk { _ in }, done: {}, preview: true), look, "\(dir)/9-setup-\(t).png")
+            shot(MemoryView(memory: mem).frame(width: 520, height: 520), look, "\(dir)/10-memory-\(t).png")
+        }
+    }
+    private static func shot<V: View>(_ v: V, _ look: NSAppearance.Name, _ path: String) {
+        let back = look == .aqua ? NSColor(white: 0.86, alpha: 1) : NSColor(white: 0.08, alpha: 1)
+        let h = NSHostingView(rootView: v.background(Color(nsColor: back)))
+        let w = NSWindow(contentRect: .init(origin: .zero, size: h.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+        w.appearance = NSAppearance(named: look); w.contentView = h; h.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        guard let r = h.bitmapImageRepForCachingDisplay(in: h.bounds) else { return }
+        h.cacheDisplay(in: h.bounds, to: r)
+        try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+}
