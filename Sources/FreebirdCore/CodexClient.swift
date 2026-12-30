@@ -29,7 +29,10 @@ public final class CodexClient: @unchecked Sendable {
 
     public init() {}
 
+    /// Set only by the tester, to use the stand-in engine.
+    nonisolated(unsafe) public static var standIn: String?
     public static func locate() -> String? {
+        if let standIn { return standIn }
         let home = NSHomeDirectory()
         return [
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",

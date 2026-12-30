@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !self.desk.brain.inBackground else { return }
             self.stage.speak(Speaker.spoken(t), from: self.doorstep)
         }
+        desk.brain.onQuiet = { [weak self] t in guard let self, !self.desk.brain.inBackground else { return }; self.stage.speak(t, from: self.doorstep) }
         desk.brain.remark = { [weak self] place, words in
             guard let self else { return }
             await self.point(place, "")

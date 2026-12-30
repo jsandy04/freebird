@@ -208,6 +208,14 @@ public final class Hands: @unchecked Sendable {
     public private(set) var host = ""
     /// A box on this page has words in it, so "Reply" or "Comment" would post them.
     public var hasDraft: Bool { items.values.contains { ["text box", "field"].contains($0.role) && $0.web && !$0.secure && !node($0.el).value.isEmpty } }
+    /// Something has been written in this window, so a button with no name might be the one that sends it.
+    public var hasWords: Bool { hasDraft || items.values.contains { $0.role == "text box" && !$0.web && !$0.secure && !node($0.el).value.isEmpty } }
+    /// For a button with no words, whatever the page's own code calls it, such as "send-btn".
+    public func codeName(_ i: Int?) -> String {
+        guard let e = item(i)?.el else { return "" }
+        let names = [str(e, "AXDOMIdentifier"), str(e, "AXIdentifier")] + ((get(e, "AXDOMClassList") as? [String]) ?? [])
+        return names.joined(separator: " ").replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).replacingOccurrences(of: "[^A-Za-z]+", with: " ", options: .regularExpression)
+    }
     /// What an item says right now. Pages often reuse one button, so "Next" can turn into "Submit".
     public func labelNow(_ it: Item) -> String {
         let n = node(it.el), own = [n.title, n.desc, n.hint].first { !$0.isEmpty } ?? ""
@@ -320,6 +328,24 @@ public final class Hands: @unchecked Sendable {
         guard let shot, n.count == 2 else { return nil }
         let p = CGPoint(x: shot.frame.minX + n[0] / shot.scale, y: shot.frame.minY + n[1] / shot.scale)
         return shot.frame.contains(p) ? p : nil
+    }
+    /// The small, instant things: scrolling, going back, bigger words.
+    public func quick(_ m: Quick.Move, in a: NSRunningApplication) {
+        take(a, again: true)
+        func roll(_ by: Int32) {
+            guard let w = window() else { return }; let f = node(w).frame
+            let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: by, wheel2: 0, wheel3: 0); e?.location = CGPoint(x: f.midX, y: f.midY); e?.postToPid(pid)
+        }
+        let page = Int32((window().map { node($0).frame.height } ?? 800) * 0.75)
+        switch m {
+        case .scrollDown: roll(-page)
+        case .scrollUp: roll(page)
+        case .top: key("cmd+up")
+        case .bottom: key("cmd+down")
+        case .back: key("cmd+[")
+        case .bigger: key("cmd+shift+=")
+        case .smaller: key("cmd+-")
+        }
     }
     /// What is at a spot in the latest picture: its label and kind.
     public func under(_ s: String) -> (String, String)? {

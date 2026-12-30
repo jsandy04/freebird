@@ -50,6 +50,46 @@ func selfCheck() -> Bool {
     }
     expect(!key("cmd+c", "com.apple.mail", nil), "copy")
     expect(Safety.typed("a\r\nb\rc\u{3}d\u{2028}e\u{1B}f") == "a\nb\nc\nd\nef", "hidden Enter keys are taken out of typed text")
+    // Tidying files and looking around never asks. Losing something always does.
+    let finder = "com.apple.finder"
+    expect(!key("return", finder, C(role: "AXTextField")) && !key("return", finder, C(role: "AXOutline")) && !key("cmd+shift+n", finder, nil) && !key("cmd+o", finder, nil) && !key("cmd+option+v", finder, nil), "naming, new folder, open and move in Finder")
+    expect(key("cmd+delete", finder, C(role: "AXOutline")) && key("option+cmd+delete", finder, nil), "deleting in Finder")
+    for l in ["Open", "New Folder", "New Folder with Selection (5 Items)", "Rename…", "Move Items", "Copy", "Duplicate", "Keep Both", "Merge", "Download", "Save", "OK", "Continue", "Next page", "Show more", "Read more", "Expand", "Attachments", "Print"] { expect(!Safety.commits(label: l, role: "button") && !Safety.commits(label: l, role: "menu item") && !Safety.overwrites(label: l, app: finder), "never asks: \(l)") }
+    expect(Safety.overwrites(label: "Replace", app: finder) && !Safety.overwrites(label: "Replace", app: "com.apple.TextEdit"), "asks before replacing a file")
+    expect(Safety.risky(codeName: "btn btn primary send btn") && !Safety.risky(codeName: "icon chevron expand toggle"), "a nameless button is judged by its code name")
+    expect(Safety.meansAll("yes to all") && Safety.meansAll("you can use everything") && Safety.answer("yes to all") == .yes && !Safety.meansAll("yes but not all of them") && !Safety.meansAll("yes"), "yes to all")
+
+    // Answered by the app, so asking never stops the work
+    for s in ["are you working on it", "Are you still working on it?", "hello?", "um is it working", "what are you doing", "how much longer is this gonna take", "are you done yet", "did it freeze", "why did you stop", "what's happening", "are you stuck", "is this still going"] { expect(Quick.asksIfWorking(s), "just checking: \(s)") }
+    for s in ["are you able to put the photos in a different folder instead", "make the folder names shorter", "what is in the folder called taxes", "add the pool heater too", "hello kitty goes in the kids folder", "how do I spell mesquite"] { expect(!Quick.asksIfWorking(s), "a real message: \(s)") }
+    expect(Quick.move("okay scroll down please") == .scrollDown && Quick.move("I can't read this") == .bigger && Quick.move("go back") == .back && Quick.move("scroll down and find the price") == nil && Quick.move("go back to Maria's email") == nil, "quick moves only when that is all they said")
+
+    // Sorting files: never loses anything, never leaves home, always goes back
+    do {
+        let fm = FileManager.default, base = fm.temporaryDirectory.appending(path: "bird-tidy-\(UUID().uuidString)"), h = base.appending(path: "home"), oldHome = Tidy.home, oldRecord = Tidy.record
+        defer { Tidy.home = oldHome; Tidy.record = oldRecord; try? fm.removeItem(at: base) }
+        Tidy.home = h.path; Tidy.record = base.appending(path: "moves.json")
+        func put(_ p: String, _ s: String) { let u = h.appending(path: p); try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try? s.write(to: u, atomically: true, encoding: .utf8) }
+        func text(_ p: String) -> String? { try? String(contentsOf: h.appending(path: p), encoding: .utf8) }
+        func all() -> [String] { (fm.enumerator(atPath: h.path)?.allObjects as? [String] ?? []).sorted() }
+        for (p, s) in [("Downloads/a.jpg", "A"), ("Downloads/b.JPG", "B"), ("Downloads/contract.pdf", "C"), ("Downloads/Photos/a.jpg", "older A"), ("Documents/x.txt", "X"), ("Library/Mail/secret", "S"), (".ssh/key", "K"), ("Applications/T.app/Contents/x", "app")] { put(p, s) }
+        try? "outside".write(to: base.appending(path: "outside.txt"), atomically: true, encoding: .utf8); try? fm.createSymbolicLink(at: h.appending(path: "Downloads/link"), withDestinationURL: base)
+        let before = all()
+        expect(Tidy.list("Downloads").contains("contract.pdf") && Tidy.list("~/Downloads").contains("Photos/  (folder, 1 inside)"), "looks through a folder")
+        let r = Tidy.move([.init(from: "Downloads/a.jpg", to: "Downloads/Photos/"), .init(from: "Downloads/b.JPG", to: "Downloads/Photos/Front of house"), .init(from: "Downloads/contract.pdf", to: "Documents/Deals/2026/Contract"), .init(from: "Downloads/gone.txt", to: "Documents/")])
+        expect(r.moved == 3 && r.report.contains("gone.txt (not found)"), "moves what it can and says what it couldn't: \(r.report)")
+        expect(text("Downloads/Photos/a.jpg") == "older A" && text("Downloads/Photos/a 2.jpg") == "A", "never replaces a file with the same name")
+        expect(text("Downloads/Photos/Front of house.JPG") == "B" && text("Documents/Deals/2026/Contract.pdf") == "C", "renames keep their ending, and new folders appear")
+        expect(Tidy.undo().contains("Everything is where it was") && all() == before && text("Downloads/a.jpg") == "A", "undo puts back every file and clears the new folders")
+        for bad in [("Library/Mail/secret", "Documents/"), (".ssh/key", "Documents/"), ("Documents/x.txt", "../../outside2.txt"), ("Documents/x.txt", "Downloads/link/x.txt"), ("Downloads/link/outside.txt", "Documents/"), ("Documents/x.txt", "/tmp/x.txt"), ("Documents/x.txt", "Library/x.txt"), ("Applications/T.app/Contents/x", "Documents/"), ("Documents", "Downloads/"), ("/etc/hosts", "Documents/")] {
+            expect(Tidy.move([.init(from: bad.0, to: bad.1)]).moved == 0 && all() == before, "off limits: \(bad.0) to \(bad.1)")
+        }
+        expect(Tidy.list("Library").contains("off limits") && Tidy.list("/etc").contains("off limits") && Tidy.list("Downloads/link").contains("off limits"), "can't look there either")
+        _ = Tidy.move([.init(from: "Documents/x.txt", to: "Documents/New/")]); put("Documents/New/mine.txt", "added later"); _ = Tidy.undo()
+        expect(text("Documents/x.txt") == "X" && text("Documents/New/mine.txt") == "added later", "undo leaves anything added since")
+    }
+    expect(Quick.wantsUndo("undo that") && Quick.wantsUndo("no put it all back how it was") && !Quick.wantsUndo("put it back in the kitchen folder"), "undo by voice")
+
     // Patience
     func wait(_ s: String, yesNo: Bool = false, first: Bool = false, until: Bool = false) -> Double { Patience.seconds(heard: s, yesNo: yesNo, gettingToKnow: first, untilDone: until) }
     expect(wait("I sell houses in Sun City") >= 4 && wait("I sell houses in Sun City", first: true) >= 6, "a finished thought still gets time")

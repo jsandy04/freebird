@@ -26,6 +26,9 @@ enum Pictures {
             ("7-no-mic", desk { $0.typing = true; $0.note = ListenError.noMicrophone.errorDescription }),
             ("14-plan", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 38, weekLeft: 64, refills: Date().addingTimeInterval(7200), weekRefills: Date().addingTimeInterval(400000)), lastJob: 2); $0.showPlan = true }),
             ("15-resting-battery", desk { $0.brain.pose(.resting, energy: .init(left: 72, weekLeft: 64, refills: nil)) }),
+            ("16-tidying", desk { $0.brain.pose(.working, asked: "Organize my downloads folder", steps: [st("Looking through your downloads", true), st("Putting the listing photos together", true), st("Sorting contracts by address", false)], app: "com.apple.finder", since: Date().addingTimeInterval(-130)) }),
+            ("17-tidied", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "All sorted. Your listing photos, contracts and receipts each have their own folder now, and I left four things I wasn't sure about.", app: "com.apple.finder", putBackable: 1) }),
+            ("18-listening-new", desk { $0.pretendListening("So what I need is, um, all the pictures from") }),
             ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
         ]
         for look in [NSAppearance.Name.aqua, .darkAqua] {

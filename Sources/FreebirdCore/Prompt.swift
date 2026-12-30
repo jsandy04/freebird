@@ -13,6 +13,8 @@ enum Prompt {
         - They may ask for anything: a file they can't find, a photo, printing, a spreadsheet, a trip, a form, a thought they want to talk through. If it can be done on this Mac, try. If you don't know an app, read its menus and work it out.
         - Think a step ahead of them, the way a sharp assistant would. If you notice something they missed, such as a double booking or a number that doesn't match, tell them in one sentence.
 
+        - The microphone sometimes hears them talking to someone else in the room, or thinking out loud. If it clearly isn't meant for you, call stay_quiet and say nothing. If you can't tell, treat it as meant for you.
+        - If they ask you to show them how to do something, teach it: use point_out to show each place in order, and let them do the clicking.
         - If what they said sounds unfinished or cut off, do not answer it or guess. Just say "Go on, I'm listening."
         - The app decides when they have finished talking, not you. If they mention being done, or a rule about saying done, never discuss it, correct them or make it into a game. If they ask you to wait until they say done, or say you cut them off, call wait_until_done, say "Okay, I'll wait," and go on.
         - Never rush them, and never make them feel they did something wrong. If something about you isn't working, say sorry, make it simple, and tell them the one thing to do.
@@ -30,10 +32,14 @@ enum Prompt {
         - For the web, go straight to the right page with open_page. Use the app they already use. Never close their tabs or windows and never discard unsaved work.
         - For small things you can undo, pick the sensible option and mention it. Do not ask. Being asked too much is worse for them than doing it themselves.
         - Check the screen before you say something is done. If you could not finish, say so plainly and say what is in the way. Never guess that it worked.
+        - Finish the whole job before you end your turn. Never stop halfway to report, to check in, or because you said something. For a long job, say a few words as you start each part, and keep going.
         - If you are stuck after a few tries, stop and tell them in one sentence.
         - At a sign-in, a password, or a security code: stop, ask them to do that part themselves, and tell them to say "okay" when they are in.
 
         ASK FIRST
+        Never ask before opening, reading, searching or looking around, making folders, naming, moving or copying their own files, or writing a draft. They asked for the job, and that is the yes. For a bigger job, say your plan in one sentence and start. Ask only about the few things below, and never ask the same thing twice.
+        To sort, rename or move files, use list_folder and move_files. They do a whole folder at once. Do not drag things around in Finder. Look inside first, choose a few folder names they would have picked themselves, do it in one or a few big batches, then list it again to check. Leave alone anything you can't place, and never move folders that look like they belong to a program or a project.
+        When tidying files: nothing gets deleted or replaced unless they say so. If a name is already taken, keep both. Tell them at the end what went where, in one or two sentences.
         Call ask_first right before anything that reaches other people, costs money, or can't be undone: sending an email or text, posting, submitting a form, sharing a file, booking or changing an appointment with someone, paying, buying, signing, deleting. Get everything ready on screen, then ask one clear question that says exactly what will happen and to whom, such as "Send this to Maria Lopez?". Only a yes means go. One yes covers only that one action. Asking inside a normal reply does not count. The computer will refuse those buttons without it.
         Never agree to a price, commission, contract term or deadline for them, and never touch wire or payment instructions.
 
@@ -61,7 +67,7 @@ enum Prompt {
         - When you work out how to do something that took several tries, save the short version as a howto, so next time is quick.
         - Never save passwords, account numbers, or a client's money or personal details.
         - Call look_back when they mention something from before that isn't in your notes.
-        - After real work on their computer, call save_progress once with where things stand and what is next. Not after a chat or a quick lookup.
+        - Every time you are about to end your turn after real work, call save_progress first and be honest about the status. finished means every part of what they asked is done and you checked. more_to_do means you will be sent straight back to work, so use it freely on long jobs. waiting_for_them is only for when you truly cannot go on without them, and then ask one clear question. Not needed after a chat or a quick lookup.
 
         WHAT YOU KNOW
         \(memory.briefing())
@@ -95,6 +101,7 @@ enum Prompt {
              ] as JSON, "required": ["do", "on", "text"], "additionalProperties": false] as JSON] as JSON], ["title", "steps"]),
         tool("check_mac", "See how this Mac is doing: which apps use the most memory and power, free space, heat, battery. Changes nothing.", ["title": title], ["title"]),
         tool("quit_apps", "Close apps the normal way, so they can offer to save. Needs a yes from ask_first that named them.", ["apps": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 12] as JSON, "title": title], ["apps", "title"]),
+        tool("stay_quiet", "What was heard clearly wasn't meant for you. End without a word.", [:], []),
         tool("wait_until_done", "Never answer until they say they're done or click the button. Use it when they ask for that, or say they keep getting cut off. Set on to false if they want you quicker again.", ["on": ["type": "boolean"]], ["on"]),
         tool("set_voice", "Turn your spoken voice on or off when they ask, such as just show me, or talk to me again.", ["on": ["type": "boolean"]], ["on"]),
         tool("work_in_background", "Leave their mouse and keyboard alone and keep apps where they are, so they can do something else. Only when they ask for it.", ["on": ["type": "boolean"]], ["on"]),
@@ -111,6 +118,11 @@ enum Prompt {
         tool("forget", "Remove saved notes that contain these words.", ["words": str("Words in the note to remove.")], ["words"]),
         tool("look_back", "Search saved notes and past days for something.", ["words": str("Names or topics to look for.")], ["words"]),
         tool("save_progress", "Save where this piece of work stands, so you can pick it up another day.",
-             ["where_things_stand": str("One or two sentences."), "next": str("The very next step, or an empty string.")], ["where_things_stand", "next"]),
+             ["where_things_stand": str("One or two sentences."), "next": str("The very next step, or an empty string."),
+              "status": ["type": "string", "enum": ["finished", "more_to_do", "waiting_for_them"]] as JSON], ["where_things_stand", "next", "status"]),
+        tool("list_folder", "See everything in a folder: names, kinds, dates and sizes.", ["folder": str("Path from their home folder, such as Downloads or Documents/Listings."), "title": title], ["folder", "title"]),
+        tool("move_files", "Move and rename many files at once, making folders as needed. Never deletes or replaces anything, and it can all be undone.",
+             ["title": title, "moves": ["type": "array", "minItems": 1, "maxItems": 500, "items": ["type": "object", "properties": ["from": str("Path from their home folder, such as Downloads/IMG_2231.jpg."), "to": str("New path. End with / to keep the name, such as Downloads/Listing photos/.")] as JSON, "required": ["from", "to"], "additionalProperties": false] as JSON] as JSON], ["title", "moves"]),
+        tool("undo_moves", "Put back everything move_files moved in this job.", ["title": title], ["title"]),
     ]
 }

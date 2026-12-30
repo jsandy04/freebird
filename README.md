@@ -12,10 +12,12 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 ## What it's like
 
-- **You talk, or type.** "Did Maria write me back?" "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
+- **You talk, or type.** "Did Maria write me back?" "Organize my downloads." "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
+- **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
+- **You can undo.** After it sorts your files, one button puts them all back. It can't delete or replace anything when it does that.
 - **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember**.
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
@@ -52,6 +54,7 @@ Swift, no dependencies, and only Apple's Command Line Tools.
 ```sh
 swift build
 .build/debug/bird check                          # rules for the lock, stop, yes and no, secrets, memory
+.build/debug/bird flow "$PWD/scripts/fake-engine.py"   # whole conversations with a stand-in engine, for free
 .build/debug/bird hear clip.aiff "Maria Lopez"   # speech recognition, from a recording
 .build/debug/Freebird --hear clip.aiff           # watch the listening screen, without a microphone
 .build/debug/Freebird --log --ask "Work out 47 times 12 in Calculator"

@@ -82,6 +82,41 @@ Task { @MainActor in
     case "files":       // bird files KIND "words" PLACE
         print(Files.find(name: args.count > 1 ? args[1] : "", kind: args.first ?? "any", place: args.count > 2 ? args[2] : "anywhere").map(\.url.lastPathComponent).joined(separator: "\n")); exit(0)
     case "mac": print(Checkup.report()); exit(0)
+    case "flow":        // bird flow scripts/fake-engine.py   conversations with a stand-in engine. Free, and needs no screen.
+        let dir = FileManager.default.temporaryDirectory.appending(path: "bird-flow-\(UUID().uuidString)"), record = dir.appending(path: "seen.txt")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); setenv("FAKE_LOG", record.path, 1)
+        CodexClient.standIn = args[0]
+        let brain = Brain(memory: Memory(folder: dir.appending(path: "Memory"))); var said: [String] = [], bad = 0
+        brain.onSay = { t, _ in said.append(t) }
+        func seen(_ w: String) -> Int { ((try? String(contentsOf: record, encoding: .utf8)) ?? "").components(separatedBy: "\n").filter { $0.hasPrefix(w) }.count }
+        func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        func pause(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        @MainActor func finish(_ s: Double = 12) async { let e = Date().addingTimeInterval(s); while brain.busy, Date() < e { await pause(0.1) }; await pause(0.2) }
+        @MainActor func journal() -> String { brain.memory.search("folder pile sorted tidy photos kitchen").joined(separator: "\n") }
+
+        brain.hear("Tidy my folder"); await pause(1.9); let before = brain.steps.count
+        brain.hear("are you working on it?"); await pause(0.4)
+        expect(said.last?.contains("still on it") == true && said.last?.contains("Sorting pile") == true, "says it's working, and on what: \(said.last ?? "")")
+        expect(seen("STEER") == 0 && brain.busy, "being asked doesn't disturb the job")
+        await finish(); expect(brain.steps.count == 6 && before < 6 && brain.saying == "Finished.", "the job ran to the end")
+
+        brain.hear("Tidy my folder again"); await pause(1.6); brain.hear("put the photos first"); await finish()
+        expect(seen("STEER") == 1, "a real comment gets through")
+        expect(seen("START (From the app") == 1 && brain.saying == "All of it is sorted now.", "it picks the job back up after stopping early")
+        expect(brain.asked == "Tidy my folder again" && brain.steps.count > 2, "and still shows the same job")
+
+        brain.startFresh(); brain.hear("LONG JOB please"); let e = Date().addingTimeInterval(12); while brain.saying != "All four parts are done.", Date() < e { await pause(0.1) }; await pause(0.3)
+        expect(brain.saying == "All four parts are done." && brain.steps.count == 4 && !brain.busy, "keeps itself going through a long job without being told")
+        expect(brain.asked == "LONG JOB please", "and it is still one job on the screen")
+
+        let n = said.count, notes = journal()
+        brain.startFresh(); brain.hear("NOT FOR YOU, honey the kitchen light is on"); await finish()
+        expect(said.count == n && brain.phase == .resting && journal() == notes, "talk that isn't for it leaves no answer and no trace")
+
+        brain.hear("Tidy my folder"); await pause(1.5); brain.hear("stop, that's the wrong one"); await pause(0.6)
+        expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
+        brain.shutDown(); try? FileManager.default.removeItem(at: dir)
+        print(bad == 0 ? "The conversation held together." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "quiet":       // bird quiet http://127.0.0.1:PORT/mail   shows which steps pull an app to the front
         let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-quiet-\(UUID().uuidString)")))
         defer { try? FileManager.default.removeItem(at: brain.memory.folder) }

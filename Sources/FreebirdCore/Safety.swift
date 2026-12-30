@@ -61,6 +61,13 @@ public enum Safety {
         return [" wait ", " hold on ", " hang on ", " no no ", " no wait ", " no not ", " no don't ", " don't "].contains { j.hasPrefix($0) } || j == " no "
     }
 
+    /// "Yes to all", "all of them", "you can use everything".
+    public static func meansAll(_ s: String) -> Bool {
+        let j = " " + words(s).joined(separator: " ") + " "
+        guard ![" no ", " not ", " don't ", " except ", " but "].contains(where: j.contains) else { return false }
+        return [" all ", " any ", " everything ", " always ", " whatever "].contains(where: j.contains)
+    }
+    public static func risky(codeName s: String) -> Bool { has(#"\b(send|submit|post|publish|pay|buy|checkout|order|purchase|delete|remove|trash|sign|confirm|share|book)\b"#, s) }
     public enum Answer: Equatable { case yes, no, other }
     /// Only a clear yes counts. Anything mixed or conditional is "other", and the action waits.
     public static func answer(_ s: String) -> Answer {
@@ -104,6 +111,9 @@ public enum Safety {
         return n <= 8 ? has(strong, l) || has(onButtons, l) : has("^" + strong, opening) || has("^" + onButtons, opening)
     }
 
+    /// Finder asks this when a file with the same name is already there. Saying Replace loses the old one.
+    public static func overwrites(label: String, app: String) -> Bool { app.lowercased().hasPrefix("com.apple.finder") && has(#"^replace"#, label.trimmingCharacters(in: .whitespaces)) }
+
     /// Where the cursor is.
     public struct Cursor {
         public let role: String, sub: String, label: String, web: Bool
@@ -124,6 +134,8 @@ public enum Safety {
         let inDocument = among(suites, app) && !(cursor.map { ["AXButton", "AXSheet"].contains($0.role) } ?? false)
             || among(["com.apple.notes", "com.apple.textedit", "com.apple.mail"], app) && writing
             || ["docs.google.com", "sheets.google.com"].contains(host)
+        // In Finder, Return only names things and opens them. Deleting there is a different key.
+        if last == "return", mods.isEmpty, app.lowercased().hasPrefix("com.apple.finder") { return false }
         if last == "return" {
             if !mods.isDisjoint(with: ["cmd", "ctrl", "control"]) { return true }
             if inDocument { return false }

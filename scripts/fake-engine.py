@@ -1,0 +1,51 @@
+#!/usr/bin/python3 -I
+# Stands in for the ChatGPT engine so the conversation can be tested for free. It copies the real one's bad habit:
+# when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
+import json, os, sys, threading, time
+lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]
+def out(o):
+    with lock: sys.stdout.write(json.dumps(o) + '\n'); sys.stdout.flush()
+def rec(s): open(os.environ['FAKE_LOG'], 'a').write(s + '\n')
+def say(t, th, text, phase='final_answer'):
+    for w in text.split(' '): out({'method': 'item/agentMessage/delta', 'params': {'threadId': th, 'turnId': t, 'itemId': t + text[:4], 'delta': w + ' '}})
+    out({'method': 'item/completed', 'params': {'threadId': th, 'turnId': t, 'item': {'type': 'agentMessage', 'id': t + text[:4], 'text': text, 'phase': phase}}})
+def tool(t, th, name, args):
+    n[0] += 1; i = 9000 + n[0]; e = threading.Event(); waiting[i] = e
+    out({'id': i, 'method': 'item/tool/call', 'params': {'threadId': th, 'turnId': t, 'callId': str(i), 'tool': name, 'arguments': args}}); e.wait(8)
+def end(t, th, status='completed'):
+    if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': status, 'items': []}}})
+def job(t, th, text):
+    out({'method': 'turn/started', 'params': {'threadId': th, 'turn': {'id': t, 'status': 'inProgress', 'items': []}}}); time.sleep(.2)
+    if 'NOT FOR YOU' in text: tool(t, th, 'stay_quiet', {}); say(t, th, 'Okay.'); return end(t, th)
+    look = {'name': 'zzqx', 'kind': 'any', 'place': 'desktop'}
+    if 'LONG JOB' in text or 'you said there is more' in text:
+        part = n[0]; tool(t, th, 'find_files', {'name': 'zzqx', 'kind': 'any', 'place': 'desktop', 'title': 'Doing a part'})
+        rounds[0] += 1; more = rounds[0] < 4
+        tool(t, th, 'save_progress', {'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
+        say(t, th, f'Part {rounds[0]} is done.' if more else 'All four parts are done.'); return end(t, th)
+    if 'From the app' in text: tool(t, th, 'find_files', {**look, 'title': 'Moving the last ones'}); say(t, th, 'All of it is sorted now.'); return end(t, th)
+    say(t, th, "I'll tidy that folder.", 'commentary')
+    for k in range(1, 7):
+        if t not in live: return
+        tool(t, th, 'find_files', {**look, 'title': f'Sorting pile {k}'}); time.sleep(.55)
+    if t in live: say(t, th, 'Finished.'); end(t, th)
+for line in sys.stdin:
+    m = json.loads(line); i, k, p = m.get('id'), m.get('method'), m.get('params') or {}
+    if k is None:
+        if i in waiting: waiting.pop(i).set()
+        continue
+    if i is None: continue
+    r = {}
+    if k == 'config/read': r = {'config': {}}
+    elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
+    elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': 10}, 'secondary': {'usedPercent': 10}}}
+    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}
+    elif k == 'turn/start':
+        n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('START ' + x.replace('\n', ' ')); r = {'turn': {'id': t}}
+        threading.Thread(target=job, args=(t, p['threadId'], x), daemon=True).start()
+    elif k == 'turn/steer':
+        t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))
+        def quit_early(t=t, th=p['threadId']): time.sleep(.3); live.get(t) and (say(t, th, 'Sure, got it.'), end(t, th))
+        threading.Thread(target=quit_early, daemon=True).start()
+    elif k == 'turn/interrupt': rec('INTERRUPT'); live.pop(p['turnId'], None)
+    out({'id': i, 'result': r})

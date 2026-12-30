@@ -137,6 +137,8 @@ final class Desk: ObservableObject {
     func pretendToPress(_ times: [Double]) {
         for (i, s) in times.enumerated() { Task { try? await Task.sleep(for: .seconds(s)); if i % 2 == 0 { self.keyDown() } else { self.keyUp() } } }
     }
+    /// For pictures of the app only.
+    func pretendListening(_ w: String) { listening = true; hearing = true; words = w; fuse = 0.35; wave = (0..<36).map { 0.25 + 0.6 * abs(sin(Double($0) * 0.55)) } }
     func imDone() { if listening { finish("clicked done") } }
     func tapOrb() { if listening { finish("clicked the button") } else { handsFree = true; listen() } }
 

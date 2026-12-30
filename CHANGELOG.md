@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.4 (December 30, 2026, preview)
+
+Her first real job was organizing a folder. She had to keep telling it to keep going, it asked about every little thing, and asking "are you working on it?" made it stop.
+
+- Keeps itself going. After each stretch it reports finished, more to do, or waiting for you, and the app sends it back to work by itself until the job is done.
+- Talking to it in the middle of a job no longer ends the job. "Are you working on it?" is answered by the app at once, with what it's doing right now.
+- Never looks stuck: a moving line shows how long it has been working and how many steps it has done, and it says so when a part takes a while.
+- Sorts files with a real tool instead of dragging them one by one. It can move, rename and make folders. It can't delete or replace anything, or touch anything outside your own files, and "Put it all back" undoes the whole job.
+- Asks far less. Opening, reading, naming, moving and copying never ask. The Return key in Finder used to count as "send". Sending, posting, buying, signing, deleting and replacing files still ask.
+- "Yes, to all my apps", if it's asking about them one at a time.
+- Ignores talk that isn't meant for it, such as someone else in the room, and doesn't remember it.
+- "Scroll down", "go back" and "make it bigger" happen at once, without the AI or any of the plan.
+- Answers appear on the card as they're written. The idea, and instant commands, came from Freefall.
+- `bird flow` tests whole conversations with a stand-in engine, for free.
+
 ## 0.1.3 (December 30, 2026)
 
 The first person it was made for tried it, and it kept cutting her off. She got overwhelmed before she could say what she does for work. This version waits.

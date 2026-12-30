@@ -141,6 +141,7 @@ struct PillView: View {
                 big("Yes, go ahead", Look.ask, filled: true) { brain.answer("yes") }
                 big("No", Look.ask, filled: false) { brain.answer("no") }
             }
+            if q.offersAll { big("Yes, to all my apps", Look.ask, filled: false) { brain.answer("yes to all") } }
         } else if let p = desk.pickUp {
             say(p)
             HStack(spacing: 12) {
@@ -149,8 +150,13 @@ struct PillView: View {
             }
         } else if brain.phase == .working || brain.phase == .thinking {
             if brain.inBackground, !brain.saying.isEmpty { say(brain.saying) }
+            if brain.steps.isEmpty, !brain.saying.isEmpty, !brain.inBackground { say(brain.saying) }
             if !brain.steps.isEmpty { trail }
-        } else if brain.phase == .done || brain.phase == .trouble { say(brain.saying) }
+            progress
+        } else if brain.phase == .done || brain.phase == .trouble {
+            say(brain.saying)
+            if brain.putBackable > 0 { big("Put it all back", Look.calm, filled: false) { brain.putBack() } }
+        }
     }
     /// Her words as she says them. The newest few are still being worked out, so they are lighter.
     private var heard: some View {
@@ -171,6 +177,17 @@ struct PillView: View {
     }
     private func say(_ s: String) -> some View {
         Text(Speaker.spoken(s)).font(.system(size: 18)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    /// Always moving while it works, so nobody has to wonder whether it stopped.
+    private var progress: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { c in
+            HStack(spacing: 9) {
+                ProgressView().controlSize(.small)
+                let s = brain.startedAt.map { Int(c.date.timeIntervalSince($0)) } ?? 0, n = brain.steps.count
+                Text(brain.note ?? ("Working" + (s >= 60 ? " for \(s / 60) min" : "") + (n > 1 ? ", \(n) steps so far" : "")))
+                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
     /// The last few things it did, newest at the bottom, so she can follow along.
     private var trail: some View {
