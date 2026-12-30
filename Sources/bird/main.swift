@@ -109,6 +109,12 @@ Task { @MainActor in
         expect(brain.saying == "All four parts are done." && brain.steps.count == 4 && !brain.busy, "keeps itself going through a long job without being told")
         expect(brain.asked == "LONG JOB please", "and it is still one job on the screen")
 
+        brain.startFresh(); brain.hear("EMPTY PROMISE"); let e2 = Date().addingTimeInterval(8); while brain.saying != "It is all organized.", Date() < e2 { await pause(0.1) }; await pause(0.2)
+        expect(brain.saying == "It is all organized." && brain.steps.count == 1 && !brain.busy, "says it will and then doesn't: sent back to really do it")
+        brain.startFresh(); brain.hear("NEEDS ME"); while brain.question == nil, brain.busy { await pause(0.1) }
+        expect(brain.question?.theirPart == true && brain.question?.text == "Type your password, then press Return.", "hands over one clear step"); brain.hear("where do I type it"); await pause(0.3)
+        expect(((try? String(contentsOf: record, encoding: .utf8)) ?? "").contains("They haven't done it yet"), "asking for help isn't taken as done"); await finish()
+
         let n = said.count, notes = journal()
         brain.startFresh(); brain.hear("NOT FOR YOU, honey the kitchen light is on"); await finish()
         expect(said.count == n && brain.phase == .resting && journal() == notes, "talk that isn't for it leaves no answer and no trace")

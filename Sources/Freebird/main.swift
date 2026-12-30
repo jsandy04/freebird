@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func pressIcon() { if NSApp.currentEvent?.type == .rightMouseUp { desk.openMenu?() } else { desk.toggle() } }
     func applicationDidFinishLaunching(_ n: Notification) {
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--engine"), i + 1 < CommandLine.arguments.count { CodexClient.standIn = CommandLine.arguments[i + 1] }     // only while developing
         desk = Desk(); panel = PillPanel(desk)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Bird.menuIcon
@@ -34,6 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desk.caption = { [weak self] t in
             guard let self, !self.desk.brain.inBackground else { return }
             self.stage.speak(Speaker.spoken(t), from: self.doorstep)
+        }
+        desk.brain.showSpot = { [weak self] place, label in
+            guard let self else { return }
+            let top = NSScreen.screens.first?.frame.maxY ?? 0, r = CGRect(x: place.minX, y: top - place.maxY, width: place.width, height: place.height)
+            self.panel.makeRoom(for: r); Task { await self.stage.stay(on: r, saying: label, from: self.doorstep) }
         }
         desk.brain.onQuiet = { [weak self] t in guard let self, !self.desk.brain.inBackground else { return }; self.stage.speak(t, from: self.doorstep) }
         desk.brain.remark = { [weak self] place, words in
@@ -111,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !desk.wantsKeyboard, panel.isKeyWindow { panel.dropKeyboard(); if NSApp.isActive, !windowOpen { desk.brain.giveBack() } }
         switch desk.brain.phase {
         case .working, .thinking:
+            stage.letGo()
             let fresh = !stage.isOn
             stage.show(NSColor(Look.calm), edge: !desk.brain.inBackground)
             if fresh, !desk.brain.inBackground {

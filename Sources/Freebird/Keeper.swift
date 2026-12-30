@@ -15,6 +15,11 @@ final class Keeper {
     init(desk: Desk, busy: @escaping () -> Bool) { self.desk = desk; self.busy = busy }
 
     func start() {
+        Task.detached(priority: .background) {
+            let fm = FileManager.default, app = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird"), desk = fm.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+            try? await Task.sleep(for: .seconds(60))
+            while true { let n = Housekeeping.tidy(app: app, desktop: desk); if n > 0 { Report.note("cleaned up \(n) old files") }; try? await Task.sleep(for: .seconds(86400)) }
+        }
         guard Bundle.main.bundleIdentifier == "uk.jsandy.freebird", !Self.version.isEmpty else { return }       // not while developing
         let args = CommandLine.arguments
         if args.contains("--hidden") { desk.shown = false }

@@ -52,4 +52,4 @@ It speaks with a natural ChatGPT voice, which uses a little of their plan while 
 
 Don't change other settings, don't open the person's email or files, and don't edit anything in `~/Library/Application Support/Freebird`. That folder is their private memory.
 
-**To update:** nothing to do, it updates itself. To do it right away, choose **Check for a new version** in the menu. **To remove it:** quit Freebird, drag it from Applications to the Trash, and delete the `~/Library/Application Support/Freebird` folder.
+**To update:** nothing to do, it updates itself. To do it right away, choose **Check for a new version** in the menu. **To remove it:** quit Freebird, drag it from Applications to the Trash, and delete the `~/Library/Application Support/Freebird` folder. That is everything it keeps: it cleans up its own old files, and leaves nothing anywhere else.

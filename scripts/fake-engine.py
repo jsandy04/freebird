@@ -1,17 +1,17 @@
 #!/usr/bin/python3 -I
 # Stands in for the ChatGPT engine so the conversation can be tested for free. It copies the real one's bad habit:
 # when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
-import json, os, sys, threading, time
-lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]
+import json, os, re, sys, threading, time
+lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []
 def out(o):
     with lock: sys.stdout.write(json.dumps(o) + '\n'); sys.stdout.flush()
 def rec(s): open(os.environ['FAKE_LOG'], 'a').write(s + '\n')
 def say(t, th, text, phase='final_answer'):
     for w in text.split(' '): out({'method': 'item/agentMessage/delta', 'params': {'threadId': th, 'turnId': t, 'itemId': t + text[:4], 'delta': w + ' '}})
     out({'method': 'item/completed', 'params': {'threadId': th, 'turnId': t, 'item': {'type': 'agentMessage', 'id': t + text[:4], 'text': text, 'phase': phase}}})
-def tool(t, th, name, args):
+def tool(t, th, name, args, wait=8):
     n[0] += 1; i = 9000 + n[0]; e = threading.Event(); waiting[i] = e
-    out({'id': i, 'method': 'item/tool/call', 'params': {'threadId': th, 'turnId': t, 'callId': str(i), 'tool': name, 'arguments': args}}); e.wait(8)
+    out({'id': i, 'method': 'item/tool/call', 'params': {'threadId': th, 'turnId': t, 'callId': str(i), 'tool': name, 'arguments': args}}); e.wait(wait)
 def end(t, th, status='completed'):
     if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': status, 'items': []}}})
 def job(t, th, text):
@@ -23,6 +23,12 @@ def job(t, th, text):
         rounds[0] += 1; more = rounds[0] < 4
         tool(t, th, 'save_progress', {'where_things_stand': f'Part {rounds[0]} of 4', 'next': 'the next part' if more else '', 'status': 'more_to_do' if more else 'finished'})
         say(t, th, f'Part {rounds[0]} is done.' if more else 'All four parts are done.'); return end(t, th)
+    if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
+    if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)
+    if 'SHOW ME WHERE' in text:
+        tool(t, th, 'open_page', {'address': 'http://127.0.0.1:8931/', 'title': 'Opening the page'}); m = re.search(r'(\d+) field \\*"To', results[-1]); tool(t, th, 'your_turn', {'instruction': 'Click in the To box and type who it is for.', 'on': int(m.group(1)) if m else None, 'label': 'Right here'}, 40); say(t, th, 'Thank you!'); return end(t, th)
+    if 'NEEDS ME' in text:
+        tool(t, th, 'your_turn', {'instruction': 'Type your password, then press Return.', 'on': None, 'label': 'Right here'}, 30); say(t, th, 'You are in.'); return end(t, th)
     if 'From the app' in text: tool(t, th, 'find_files', {**look, 'title': 'Moving the last ones'}); say(t, th, 'All of it is sorted now.'); return end(t, th)
     say(t, th, "I'll tidy that folder.", 'commentary')
     for k in range(1, 7):
@@ -32,7 +38,7 @@ def job(t, th, text):
 for line in sys.stdin:
     m = json.loads(line); i, k, p = m.get('id'), m.get('method'), m.get('params') or {}
     if k is None:
-        if i in waiting: waiting.pop(i).set()
+        if i in waiting: results.append(json.dumps(m.get('result'))); rec('RESULT ' + results[-1]); waiting.pop(i).set()
         continue
     if i is None: continue
     r = {}

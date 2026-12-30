@@ -61,6 +61,12 @@ public enum Safety {
         return [" wait ", " hold on ", " hang on ", " no no ", " no wait ", " no not ", " no don't ", " don't "].contains { j.hasPrefix($0) } || j == " no "
     }
 
+    /// After "Your turn": did they say they did it?
+    public static func didIt(_ s: String) -> Bool {
+        let j = " " + words(s).joined(separator: " ") + " "
+        guard ![" not ", " can't ", " cannot ", " don't ", " didn't ", " won't ", " help ", " how ", " where ", " what ", " which ", " no ", " doesn't ", " isn't ", " stuck "].contains(where: j.contains) else { return false }
+        return answer(s) == .yes || [" done ", " did it ", " did that ", " finished ", " okay ", " ok ", " i'm in ", " all set ", " there ", " got it ", " clicked it ", " typed it ", " it worked ", " ready "].contains(where: j.contains)
+    }
     /// "Yes to all", "all of them", "you can use everything".
     public static func meansAll(_ s: String) -> Bool {
         let j = " " + words(s).joined(separator: " ") + " "
@@ -92,7 +98,7 @@ public enum Safety {
     // MARK: The lock. A step that reaches other people, costs money or can't be undone needs her yes.
 
     private static func has(_ p: String, _ s: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
-    private static let strong = #"\b(send|resend|submit|publish|pay|purchase|place (?:your |my )?order|complete (?:your |my )?(?:order|purchase|signing|booking)|order now|buy (?:now|it now)|check ?out|donate|book (?:now|it|this|showing|tour|appointment)|reserve|transfer|withdraw|delete|erase|remove|discard|empty (?:the )?trash|move to (?:the )?(?:trash|bin)|accept|decline|agree|confirm|approve|unsubscribe|rsvp|request (?:a )?(?:showing|tour|call)|make (?:an )?offer|go live|don.t save|(?:e-?)?sign(?! ?(?:in|on|up|out|off)\b))\b"#
+    private static let strong = #"\b(send|resend|submit|publish|pay|purchase|place (?:your |my )?order|complete (?:your |my )?(?:order|purchase|signing|booking)|order now|buy (?:now|it now)|check ?out|donate|book (?:now|it|this|showing|tour|appointment)|reserve|transfer|withdraw|delete|erase|remove|discard|empty (?:the )?trash|move to (?:the )?(?:trash|bin)|accept|decline|agree|confirm|approve|unsubscribe|rsvp|restart|shut ?down|log ?out|sign ?out|force quit|uninstall|reset|request (?:a )?(?:showing|tour|call)|make (?:an )?offer|go live|don.t save|(?:e-?)?sign(?! ?(?:in|on|up|out|off)\b))\b"#
     private static let onButtons = #"\b(post|repost|tweet|share|buy|book|order|trash|connect|schedule|subscribe|invite|finish|list it)\b"#
     /// Everyday buttons that contain one of those words but commit nobody to anything.
     private static let everyday = #"^(accept|allow|agree to|reject|decline) (all|(all )?(optional |necessary )?cookies)$|^accept all cookies|cookie|(purchase|sales?|listing) (agreement|contract|price|history)|(order|purchase|send|payment) (history|status|details|date|by)|^(start|create|write|new|draft|compose|edit|see|read|next|previous|last|blog)\b(?!.*\b(and|&)\b)|^(undo|keep|sent|show|hide|view|search|find|filter|sort|mark|open|select|preview)\b(?!.*\b(and|&|then)\b)"#

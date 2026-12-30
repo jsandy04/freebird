@@ -58,7 +58,7 @@ final class Stage {
     func go(to rect: CGRect?, saying title: String, from home: CGPoint, quick: Bool) async {
         guard !sheets.isEmpty else { return }
         // Let a chat bubble be read before a label takes its place, but never hold the work up for long.
-        let left = min(1.1, quietUntil.timeIntervalSinceNow); if left > 0, !quick { try? await Task.sleep(for: .seconds(left)) }
+        let left = min(0.3, quietUntil.timeIntervalSinceNow); if left > 0, !quick { try? await Task.sleep(for: .seconds(left)) }
         guard !sheets.isEmpty else { return }
         let start = at ?? home
         let small = rect.map { $0.width < 700 && $0.height < 300 } ?? false
@@ -109,6 +109,17 @@ final class Stage {
         s.ring.render(in: g); g.saveGState(); g.translateBy(x: s.pointer.position.x, y: s.pointer.position.y); s.pointer.render(in: g); g.restoreGState()
         st.sheets = []; return g.makeImage()
     }
+    /// Sits on the spot where they need to do something, with the circle glowing until it is done.
+    func stay(on rect: CGRect, saying: String, from home: CGPoint) async {
+        await go(to: rect, saying: saying, from: home, quick: false)
+        guard let s = sheets.first(where: { $0.screen.frame.intersects(rect) }) else { return }
+        let box = CGRect(x: rect.minX - s.screen.frame.minX, y: rect.minY - s.screen.frame.minY, width: rect.width, height: rect.height).insetBy(dx: -7, dy: -7)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        s.ring.removeAllAnimations(); s.ring.path = CGPath(roundedRect: box, cornerWidth: 11, cornerHeight: min(11, box.height / 2), transform: nil); s.ring.opacity = 1; s.ring.lineWidth = 6
+        if !still { let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 0.35; a.duration = 0.8; a.autoreverses = true; a.repeatCount = .infinity; s.ring.add(a, forKey: "wait") }
+        CATransaction.commit()
+    }
+    func letGo() { for s in sheets where s.ring.animation(forKey: "wait") != nil || s.ring.lineWidth > 4 { s.ring.removeAnimation(forKey: "wait"); s.ring.opacity = 0; s.ring.lineWidth = 4 } }
     /// What it is saying, in a chat bubble by the bird. Shows with the voice on or off.
     func speak(_ text: String, from home: CGPoint) {
         guard !sheets.isEmpty, !text.isEmpty else { return }

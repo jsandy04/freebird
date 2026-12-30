@@ -91,8 +91,10 @@ public final class Hands: @unchecked Sendable {
     private func window() -> AXUIElement? {
         guard pid != 0 else { return nil }
         let app = AXUIElementCreateApplication(pid)
-        if let w = get(app, kAXFocusedWindowAttribute) { return (w as! AXUIElement) }
-        return (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first
+        // Now and then macOS answers with the whole app instead of its window, which would bury the page under every menu.
+        if let w = get(app, kAXFocusedWindowAttribute), str(w as! AXUIElement, kAXRoleAttribute) == kAXWindowRole { return (w as! AXUIElement) }
+        if let w = get(app, kAXMainWindowAttribute), str(w as! AXUIElement, kAXRoleAttribute) == kAXWindowRole { return (w as! AXUIElement) }
+        return (get(app, kAXWindowsAttribute) as? [AXUIElement])?.first { str($0, kAXRoleAttribute) == kAXWindowRole }
     }
     private func box(_ p: CFTypeRef?, _ s: CFTypeRef?) -> CGRect {
         var o = CGPoint.zero, z = CGSize.zero

@@ -8,7 +8,7 @@ public final class Brain: ObservableObject {
     public struct Step: Identifiable, Equatable { public let id: String; public var text: String; public var finished: Bool; public var app: String?
         public init(id: String, text: String, finished: Bool, app: String?) { self.id = id; self.text = text; self.finished = finished; self.app = app }
     }
-    public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let offersAll: Bool; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
+    public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let offersAll: Bool; public var theirPart = false; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
     /// What is left of their ChatGPT plan, in percent: for the next few hours, and for the week.
     public struct Energy: Equatable {
         public var left: Int, weekLeft: Int, refills: Date?, weekRefills: Date?
@@ -171,7 +171,7 @@ public final class Brain: ObservableObject {
         if busy, Safety.interrupts(text) { stop(quietly: true); begin(text + "\n(They just stopped you. Don't carry on with the old steps. Answer this first.)", shown: text); return }
         let full = names.isEmpty ? text : text + "\n(Heard by speech recognition. They may have said: \(names.joined(separator: ", ")).)"
         if let turn, let thread, let client {
-            nudged = true
+            nudged = true; nudgedAt = steps.count
             let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
             Task {
                 do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full]]]) }
@@ -198,7 +198,7 @@ public final class Brain: ObservableObject {
         Task { let r = await Task.detached { Tidy.undo(batches: n) }.value; memory.log(asked: "Put it all back (\(was))", result: r); saying = r; phase = .done; onSay?(r, true) }
     }
     private var moreToDo = false
-    private var nudged = false, carriedOn = 0, lastStep = Date()
+    private var nudged = false, nudgedAt = 0, carriedOn = 0, lastStep = Date()
     private var pulse: Task<Void, Never>?
     /// Long quiet stretches feel broken, so it says something small now and then.
     private func startPulse() {
@@ -210,7 +210,7 @@ public final class Brain: ObservableObject {
                 guard self.busy else { self.startedAt = nil; return }
                 let still = Date().timeIntervalSince(self.lastStep)
                 if let q = self.question {
-                    if Date().timeIntervalSince(q.shown) > Double(25 * (said + 1)), said < 3 { said += 1; self.onSay?("Whenever you're ready. " + q.text, true) }
+                    if Date().timeIntervalSince(q.shown) > Double(25 * (said + 1)), said < 3 { said += 1; self.onSay?((q.theirPart ? "No rush. When you're ready: " : "Whenever you're ready. ") + q.text, true) }
                 } else if still > 9, self.note == nil { self.note = "Still thinking. This part takes a moment."; self.onQuiet?("Still thinking…") }
                 else if still > 28, self.note == "Still thinking. This part takes a moment." { self.note = "Still here, still working. You don't need to do anything."; self.onQuiet?("Still working on it") }
             }
@@ -290,11 +290,14 @@ public final class Brain: ObservableObject {
         let a: Safety.Answer = early ? .other : q.isAppAccess && Safety.meansAll(text) ? .yes : Safety.answer(text)
         if q.isAppAccess && a == .other { onSay?("Sorry, was that a yes or a no? " + q.text, true); return }
         question = nil; phase = .working
+        if q.theirPart { q.answer(Safety.didIt(text) ? .yes : .other, text); return }
         q.answer(a, text)
     }
-    private func put(_ text: String, appAccess: Bool = false, press: String = "", offersAll: Bool = false, _ then: @escaping (Safety.Answer, String) -> Void) {
+    /// Shows exactly where they need to do something, and keeps showing it.
+    public var showSpot: ((CGRect, String) -> Void)?
+    private func put(_ text: String, appAccess: Bool = false, press: String = "", offersAll: Bool = false, theirPart: Bool = false, _ then: @escaping (Safety.Answer, String) -> Void) {
         if let old = question { question = nil; old.answer(.no, "") }
-        question = Question(text: text, isAppAccess: appAccess, press: press, offersAll: offersAll, answer: then)
+        question = Question(text: text, isAppAccess: appAccess, press: press, offersAll: offersAll, theirPart: theirPart, answer: then)
         phase = .asking
         onSay?(text, true)
     }
@@ -322,7 +325,7 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/")
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]]])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn"].contains(name) {
                 let mine = turn
                 Task { let r = await self.work(name, args, mine); send(r.0, r.1) }
             } else { tool(name, args, send) }
@@ -357,7 +360,7 @@ public final class Brain: ObservableObject {
     // MARK: Using the computer
 
     private func begun(_ title: String) -> String {
-        let id = UUID().uuidString; phase = .working; lastStep = Date(); note = nil; nudged = false
+        let id = UUID().uuidString; phase = .working; lastStep = Date(); note = nil
         steps.append(Step(id: id, text: title.isEmpty ? "Working on it" : title, finished: false, app: app)); return id
     }
     private func ended(_ id: String) { if let i = steps.firstIndex(where: { $0.id == id }) { steps[i].finished = true } }
@@ -415,6 +418,19 @@ public final class Brain: ObservableObject {
             hands.take(a); app = id
         }
         if name == "look", !inBackground { await point?(nil, (a["find"] as? String ?? "").isEmpty ? "Reading this" : "Looking for \(a["find"] as? String ?? "")") }
+        if name == "your_turn" {
+            log?("DOES your_turn")
+            let what = a["instruction"] as? String ?? "", place = (a["on"] as? Int).flatMap { hands.item($0) } == nil ? nil : try? await hands.target(.init(kind: .click, on: a["on"] as? Int, text: ""))
+            if stopped() { return (false, "They stopped this.") }
+            NSRunningApplication.runningApplications(withBundleIdentifier: hands.appID).first?.activate()      // so it is right in front of them
+            let said: String = await withCheckedContinuation { c in
+                put(what, theirPart: true) { r, said in
+                    c.resume(returning: r == .yes ? "They say they did it. Look at the screen to make sure, thank them, and carry on." : r == .no ? "They stopped this." : "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence, then call your_turn again if it is still needed.")
+                }
+                if let place { showSpot?(place, a["label"] as? String ?? "Right here") }
+            }
+            return (true, said)
+        }
         if name == "point_out" {
             log?("DOES point_out"); app = hands.appID
             let step = begun("Going through them"); defer { ended(step) }
@@ -601,11 +617,14 @@ public final class Brain: ObservableObject {
             guard let t = p["turn"] as? JSON, turn != nil, t["id"] as? String == turn else { return }
             // Something they said in the middle made it stop early. Pick the job back up.
             // Or it finished a stretch and said there is more. Nobody should have to say "keep going".
-            if nudged || moreToDo, !steps.isEmpty, carriedOn < 15, !quietly, t["status"] as? String == "completed" {
+            let empty = steps.isEmpty && Quick.onlyPromised(final) && carriedOn < 2
+            // It only counts as picked up again after a few more steps, or if it reported the job finished.
+            if nudged, savedProgress || steps.count - nudgedAt >= 4 { nudged = false }
+            if (nudged || moreToDo) && !steps.isEmpty || empty, carriedOn < 15, !quietly, t["status"] as? String == "completed" {
                 let spoke = nudged, since = startedAt, behind = inBackground, moved = putBackable
                 nudged = false; moreToDo = false; carriedOn += 1; turn = nil; log?("CARRIED ON \(carriedOn)"); let job = asked, before = steps
                 if !final.isEmpty { onSay?(final, false) }
-                begin("(From the app: " + (spoke ? "they spoke while you were working and you stopped. If the job is not completely finished, carry on with it now from where you were. If it is finished, say so in one sentence.)" : "you said there is more to do. Carry on with the same job right now, without asking or greeting them, until all of it is finished.)"), shown: job)
+                begin("(From the app: " + (empty ? "you said you would do that, but you ended your turn without doing anything, and they are sitting there waiting. Do it now. Don't announce it again.)" : spoke ? "they spoke while you were working and you stopped. If the job is not completely finished, carry on with it now from where you were. If it is finished, say so in one sentence.)" : "you said there is more to do. Carry on with the same job right now, without asking or greeting them, until all of it is finished.)"), shown: job)
                 steps = before; startedAt = since; putBackable = moved; if behind { inBackground = true; hands.quiet = true }
                 return
             }
@@ -655,9 +674,9 @@ public extension Brain {
         return await work(tool, a, "rehearsal")
     }
     /// Fills in a state for pictures of the app. Never used in normal running.
-    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil) {
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
         self.lastJob = lastJob; putBackable = n; startedAt = since
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
-        question = q.map { Question(text: $0, isAppAccess: false, press: "Send", offersAll: false) { _, _ in } }
+        question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart) { _, _ in } }
     }
 }

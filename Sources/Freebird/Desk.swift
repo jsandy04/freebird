@@ -47,6 +47,7 @@ final class Desk: ObservableObject {
     @Published var waitForDone: Bool { didSet { store.set(waitForDone, forKey: "waitForDone") } }
     /// For testing without using the plan: says what it would have sent, and doesn't send it.
     var rehearsal: ((String) -> Void)?
+    private var spokeFor: Date?
     private var lastWord = Date(), lastSound = Date(), letGo: Task<Void, Never>?, playing: URL?
     private var holding: Task<Void, Never>?, typedLast = Date.distantPast
     private var pressed = Date.distantPast, handsFree = false, began = Date.distantPast
@@ -168,7 +169,8 @@ final class Desk: ObservableObject {
             let all = await listener.finish(), t = Patience.finished(all, untilDone: waitForDone) ?? all
             Report.note("heard \(all.split(separator: " ").count) words in \(String(format: "%.1f", Date().timeIntervalSince(since)))s, ended because: \(why)")
             if !knew { return }         // still answering the Mac's own question about the microphone
-            if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
+            if t.isEmpty, !all.isEmpty, brain.question?.theirPart == true { brain.hear("done") }        // "I'm done" is the answer here
+            else if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
             else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
             else if let rehearsal { rehearsal(t) }
             else { brain.hear(t, names: listener.nameHints, began: since) }
@@ -202,16 +204,26 @@ final class Desk: ObservableObject {
     func type(_ t: String) { lastUsed = Date(); news = nil; showPlan = false; note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
 
     private func say(_ t: String, _ final: Bool) {
-        if !final { caption?(t); if !listening { speaker.murmur(t) }; return }
+        if !final {
+            caption?(t)
+            // Out loud once per job, at the start. After that it shows and doesn't tell, so it isn't always talking over the work.
+            if !listening, spokeFor != brain.startedAt || brain.startedAt == nil { spokeFor = brain.startedAt; speaker.murmur(t) }
+            return
+        }
         shown = true                        // an answer or a question is worth showing
         if listening { return }             // never talk over them, or into the open microphone
         // When it asks her something, it listens for the answer. The microphone is on this Mac only and closes by itself.
         let expects = brain.question != nil || t.hasSuffix("?")
         lastUsed = Date()
+        // A soft sound, so they can look away: one for finished, another for "I need you".
+        let needs = brain.question != nil || t.hasSuffix("?")
+        if needs || !brain.steps.isEmpty, let s = NSSound(named: needs ? "Ping" : "Glass") { s.volume = 0.35; s.play() }
         // In a back-and-forth by typing, the cursor is ready for the next answer.
-        if expects, !typing, Date().timeIntervalSince(typedLast) < 25 { startTyping() }
+        let theirs = brain.question?.theirPart == true       // their hands are busy somewhere else, so keep out of the way
+        if expects, !theirs, !typing, Date().timeIntervalSince(typedLast) < 25 { startTyping() }
+        if theirs, typing { typing = false }
         speaker.say(t) { [weak self] in
-            guard let self, expects, !self.mostlyTypes, !self.listening, !self.typing, self.talksBack, Listener.hasMicrophone, Listener.microphoneAllowed else { return }
+            guard let self, expects, !theirs, !self.mostlyTypes, !self.listening, !self.typing, self.talksBack, Listener.hasMicrophone, Listener.microphoneAllowed else { return }
             self.handsFree = true; self.listen()
         }
         settle()

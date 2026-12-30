@@ -117,12 +117,14 @@ struct PillView: View {
         switch brain.phase {
         case .thinking: return "One moment"
         case .working: return brain.inBackground ? "Working in the background" : appName.map { "Working in \($0)" } ?? "Working on it"
-        case .asking: return "Quick question"
-        case .done: return "Done"
+        case .asking: return brain.question?.theirPart == true ? "Your turn" : "Your turn: yes or no?"
+        case .done: return asksBack ? "Your turn" : "Done"
         case .trouble: return "Hang on"
         case .resting: return desk.news != nil && desk.note == nil ? "I just got better!" : desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
         }
     }
+    /// It finished by asking something, so it is waiting on them.
+    private var asksBack: Bool { brain.phase == .done && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
     private var under: String? {
         if desk.listening { return !desk.hearing ? "Getting my ears ready." : desk.waitForDone ? "I'll wait until you say “I'm done.”" : "Take your time. Pausing is fine." }
         return brain.asked.isEmpty || brain.phase == .resting ? nil : "“\(brain.asked)”"
@@ -138,8 +140,13 @@ struct PillView: View {
             say(q.text)
             if !q.press.isEmpty, q.press != "quit" { Text("If you say yes, I'll press “\(q.press)”.").font(.system(size: 14)).foregroundStyle(Look.soft) }
             HStack(spacing: 12) {
-                big("Yes, go ahead", Look.ask, filled: true) { brain.answer("yes") }
-                big("No", Look.ask, filled: false) { brain.answer("no") }
+                if q.theirPart {
+                    big("I did it", Look.ask, filled: true) { brain.answer("done") }
+                    big("I need help", Look.ask, filled: false) { brain.answer("I need help with this") }
+                } else {
+                    big("Yes, go ahead", Look.ask, filled: true) { brain.answer("yes") }
+                    big("No", Look.ask, filled: false) { brain.answer("no") }
+                }
             }
             if q.offersAll { big("Yes, to all my apps", Look.ask, filled: false) { brain.answer("yes to all") } }
         } else if let p = desk.pickUp {
@@ -155,6 +162,7 @@ struct PillView: View {
             progress
         } else if brain.phase == .done || brain.phase == .trouble {
             say(brain.saying)
+            turn
             if brain.putBackable > 0 { big("Put it all back", Look.calm, filled: false) { brain.putBack() } }
         }
     }
@@ -178,14 +186,26 @@ struct PillView: View {
     private func say(_ s: String) -> some View {
         Text(Speaker.spoken(s)).font(.system(size: 18)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
+    /// Whose turn it is now that it has answered, in one line.
+    private var turn: some View {
+        let asks = asksBack
+        return HStack(spacing: 7) {
+            Image(systemName: asks ? "hand.point.right.fill" : "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(asks ? Look.ask : Look.calm)
+            Text(asks ? (desk.mostlyTypes ? "Type your answer below." : "Hold \(desk.keyChoice.label) and tell me, or type it below.") : brain.phase == .trouble ? "Try again whenever you like." : "Nothing you need to do.")
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(asks ? Look.ink : Look.soft).fixedSize(horizontal: false, vertical: true)
+        }
+    }
     /// Always moving while it works, so nobody has to wonder whether it stopped.
     private var progress: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
             HStack(spacing: 9) {
                 ProgressView().controlSize(.small)
                 let s = brain.startedAt.map { Int(c.date.timeIntervalSince($0)) } ?? 0, n = brain.steps.count
-                Text(brain.note ?? ("Working" + (s >= 60 ? " for \(s / 60) min" : "") + (n > 1 ? ", \(n) steps so far" : "")))
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("You don't need to do anything.").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.ink)
+                    Text(brain.note ?? ("Working" + (s >= 60 ? " for \(s / 60) min" : "") + (n > 1 ? ", \(n) steps so far" : "")))
+                        .font(.system(size: 13)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -257,7 +277,7 @@ struct PillView: View {
 
     // MARK: Controls
 
-    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble ? Look.ask : Look.calm }
+    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble || asksBack ? Look.ask : Look.calm }
     private func orb(_ d: CGFloat) -> some View {
         Button { desk.tapOrb() } label: {
             ZStack {
@@ -270,7 +290,7 @@ struct PillView: View {
     private var symbol: String {
         switch brain.phase {
         case .asking: return "questionmark"
-        case .done: return "checkmark"
+        case .done: return asksBack ? "questionmark" : "checkmark"
         case .trouble: return "exclamationmark"
         case .thinking: return "ellipsis"
         default: return "mic.fill"
@@ -335,7 +355,7 @@ struct PillView: View {
         switch brain.phase {
         case .asking: return "or type your answer"
         case .working, .thinking: return "Add something, or type stop"
-        case .done, .trouble: return "What's next?"
+        case .done, .trouble: return asksBack ? "Type your answer" : "What's next?"
         case .resting: return "What can I do for you?"
         }
     }

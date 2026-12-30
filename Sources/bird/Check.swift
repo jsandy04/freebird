@@ -23,7 +23,7 @@ func selfCheck() -> Bool {
 
     // What must be locked
     for l in ["Send", "Send message", "Delete", "Pay $450.00", "Place your order", "Sign", "E-sign", "Submit", "Post", "Confirm showing", "Accept", "Finish and sign", "Finish", "Share", "Share now", "Repost", "Connect", "Schedule",
-              "Schedule Event", "Request showing", "Make Offer", "Complete order", "Remove", "Don't Save", "Cancel showing", "Cancel appointment", "Cancel subscription", "Open and sign", "Send your offer to the listing agent now", "Move to Trash", "Buy now", "Save and send"] {
+              "Schedule Event", "Request showing", "Make Offer", "Complete order", "Remove", "Don't Save", "Cancel showing", "Cancel appointment", "Cancel subscription", "Open and sign", "Send your offer to the listing agent now", "Move to Trash", "Buy now", "Save and send", "Restart…", "Shut Down…", "Log Out", "Sign out", "Force Quit"] {
         expect(Safety.commits(label: l, role: "button"), "locked button: \(l)")
     }
     for l in ["Click here to confirm", "I accept", "Yes, accept this offer", "Pay $450.00 to Desert Title Company", "Delete listing", "Submit", "Send it"] { expect(Safety.commits(label: l, role: "link"), "locked link: \(l)") }
@@ -105,6 +105,25 @@ func selfCheck() -> Bool {
         expect((try? Updater.unpack(zip: zip, version: "0.2.0", signature: sign(other, "0.2.0", zip), key: pub, into: d)) == nil && !FileManager.default.fileExists(atPath: d.path), "and nothing from it is even written down")
         expect((try? Updater.unpack(zip: zip, version: "0.2.0", signature: sign(mine, "0.2.0", zip), key: pub, into: d)) == nil, "a signed file that isn't an app is refused")
     }
+
+    for s in ["I'll organize that for you.", "Sure, let me take a look at your downloads.", "On it!", "I'm going to sort these by house.", "Okay, I'm working on it now."] { expect(Quick.onlyPromised(s), "only a promise: \(s)") }
+    for s in ["I'll remember that.", "I sorted 32 files.", "I'll wait here. Whenever you're ready, tell me.", "Which folder do you mean?", "You have three emails.", "Let me know if you need anything else, whenever you like."] { expect(!Quick.onlyPromised(s), "a real answer: \(s)") }
+    // Cleaning up after itself, and only after itself
+    do {
+        let fm = FileManager.default, b = fm.temporaryDirectory.appending(path: "bird-clean-\(UUID().uuidString)"), app = b.appending(path: "Freebird"), desk = b.appending(path: "Desktop"); defer { try? fm.removeItem(at: b) }
+        func put(_ u: URL, _ s: String, _ days: Double) { try? fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true); try? s.write(to: u, atomically: true, encoding: .utf8); try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-days * 86400)], ofItemAtPath: u.path) }
+        func there(_ u: URL) -> Bool { fm.fileExists(atPath: u.path) }
+        put(app.appending(path: "update/swap.sh"), "x", 1); put(app.appending(path: "update/old/Freebird.app/x"), "x", 3); try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86400)], ofItemAtPath: app.appending(path: "update/old").path)
+        put(app.appending(path: "update/alive"), "0.1.6", 30); put(app.appending(path: "Memory/journal/2026-01-01.md"), "old", 300); put(app.appending(path: "Memory/journal/2026-12-01.md"), "recent", 20); put(app.appending(path: "Memory/journal/my own notes.md"), "hers", 400)
+        put(app.appending(path: "Memory/people.md"), "- Maria", 900); put(app.appending(path: "moves.json"), "[]", 400)
+        put(desk.appending(path: "Freebird report.txt"), "Freebird report, version 0.1.6", 9); put(desk.appending(path: "Listing.pdf"), "hers", 900)
+        expect(Housekeeping.tidy(app: app, desktop: desk) == 4 && !there(app.appending(path: "update/swap.sh")) && !there(app.appending(path: "update/old")) && !there(app.appending(path: "Memory/journal/2026-01-01.md")) && !there(desk.appending(path: "Freebird report.txt")), "clears its own old files")
+        expect(there(app.appending(path: "Memory/journal/2026-12-01.md")) && there(app.appending(path: "Memory/journal/my own notes.md")) && there(app.appending(path: "Memory/people.md")) && there(app.appending(path: "moves.json")) && there(app.appending(path: "update/alive")) && there(desk.appending(path: "Listing.pdf")), "never touches memory, recent days, or anything that's theirs")
+        put(desk.appending(path: "Freebird report.txt"), "Their own file with the same name", 90); expect(Housekeeping.tidy(app: app, desktop: desk) == 0 && there(desk.appending(path: "Freebird report.txt")), "leaves a file it didn't write, even with the same name")
+    }
+    // Your turn
+    for s in ["done", "okay I'm in", "I did it", "yep", "okay", "got it", "it worked"] { expect(Safety.didIt(s), "did it: \(s)") }
+    for s in ["I need help with this", "where do I click", "it didn't work", "which password", "I can't find it", "how", "I'm not done yet", "what do you mean"] { expect(!Safety.didIt(s), "not yet: \(s)") }
 
     // Patience
     func wait(_ s: String, yesNo: Bool = false, first: Bool = false, until: Bool = false) -> Double { Patience.seconds(heard: s, yesNo: yesNo, gettingToKnow: first, untilDone: until) }

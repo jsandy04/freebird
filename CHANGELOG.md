@@ -1,5 +1,15 @@
 # Changelog
 
+## Next
+
+- Always says whose turn it is: "You don't need to do anything", or "Your turn" with one small thing to do, the bird on the exact spot, and "I did it" or "I need help". She never knew what it needed from her.
+- Talks once at the start and once at the end, instead of announcing every part and stopping to be heard.
+- Says it will do something and then doesn't? The app notices and sends it back to do it.
+- Picks a job back up even if it did one more step before stopping early.
+- A soft sound when it's finished, and a different one when it needs you.
+- Cleans up after itself: old updates, journal days older than six months, and reports left on the Desktop. It closes what it opened and doesn't leave copies around. It never touches files it didn't make.
+- Asks before restarting, shutting down, logging out or force quitting.
+
 ## 0.1.6 (December 30, 2026)
 
 - Setup says that it keeps itself up to date. This was also the first update to arrive by itself.
