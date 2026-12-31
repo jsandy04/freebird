@@ -73,6 +73,7 @@ extension Desk {
         let yours = cameBack ? "Welcome back. Your turn" : "Your turn"
         if let q = brain.question {
             if sounding { return Turn(.bird, "I'm talking", "Then it's your turn. No hurry.", .symbol("waveform")) }
+            if q.teaching { return Turn(.you, yours, "No hurry. I'll see it when you do.", .symbol("arrow.down")) }
             if q.theirPart { return Turn(.you, yours, "One small thing, then click “I did it.”", .symbol("arrow.down")) }
             return Turn(.you, yours, mostlyTypes ? "Click Yes or No, or type it." : "Click Yes or No, or click Talk.", .symbol("arrow.down"))
         }

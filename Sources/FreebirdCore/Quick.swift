@@ -5,6 +5,12 @@ public enum Quick {
     private static func plain(_ s: String) -> String {
         s.lowercased().replacingOccurrences(of: "’", with: "'").components(separatedBy: CharacterSet.letters.union(.init(charactersIn: "'")).inverted).filter { !$0.isEmpty && !["um", "uh", "hey", "okay", "ok", "so", "please", "freebird", "just"].contains($0) }.joined(separator: " ")
     }
+    /// "What's this?", "click that one", "what do these mean?" They mean something they can see. "This week" and "that's fine" don't.
+    public static func points(_ s: String) -> Bool {
+        let t = " " + plain(s) + " "
+        let rest = t.replacingOccurrences(of: #"\b(this|that|these|those) (week|weekend|month|year|quarter|morning|afternoon|evening|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday|spring|summer|fall|winter|way|much|many|kind|sort)s?\b|\bthat's (it|all|fine|okay|ok|good|great|right|perfect|enough|wrong|not (it|right))\b|\blike that\b|\bright here in\b"#, with: " ", options: .regularExpression)
+        return rest.range(of: #"\b(this|these|those|here)\b|\bthat (one|button|thing|word|number|box|link|icon|picture|line|row|column|chart|graph|part|color|spot|message|email|page|sign|symbol|arrow|circle|dot|switch|menu|tab)\b|\bwhat('s| is| does| was) that\b|\bover there\b|\b(click|press|open|read|move|delete|fix|change|explain|copy|answer) that\b|\bi'm pointing\b|\bmy (mouse|cursor|arrow) is\b"#, options: .regularExpression) != nil
+    }
     /// "What version are you?", "are there any updates?", "update yourself". Not "any updates from Maria?" or "update the spreadsheet".
     public static func asksVersion(_ s: String) -> Bool {
         let t = s.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: #"[^a-z' ]"#, with: " ", options: .regularExpression).replacingOccurrences(of: #"\b(hey|hi|okay|ok|so|um|uh|please|can you|could you|just|freebird|now|today|right)\b"#, with: " ", options: .regularExpression).split(separator: " ").joined(separator: " ")

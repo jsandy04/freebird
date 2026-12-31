@@ -118,7 +118,7 @@ public enum Safety {
 
     private static func has(_ p: String, _ s: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
     private static let strong = #"\b(send|resend|submit|publish|pay|purchase|place (?:your |my )?order|complete (?:your |my )?(?:order|purchase|signing|booking)|order now|buy (?:now|it now)|check ?out|donate|book (?:now|it|this|showing|tour|appointment)|reserve|transfer|withdraw|delete|erase|remove|discard|empty (?:the )?trash|move to (?:the )?(?:trash|bin)|accept|decline|agree|confirm|approve|unsubscribe|rsvp|restart|shut ?down|log ?out|sign ?out|force quit|uninstall|reset|request (?:a )?(?:showing|tour|call)|make (?:an )?offer|go live|don.t save|(?:e-?)?sign(?! ?(?:in|on|up|out|off)\b))\b"#
-    private static let onButtons = #"\b(post|repost|tweet|share|buy|book|order|trash|connect|schedule|subscribe|invite|finish|list it)\b"#
+    private static let onButtons = #"\b(post|repost|tweet|share|buy|book|order|trash|connect|schedule|subscribe|invite|finish|list it|boost|promote)\b"#
     /// Everyday buttons that contain one of those words but commit nobody to anything.
     private static let everyday = #"^(accept|allow|agree to|reject|decline) (all|(all )?(optional |necessary )?cookies)$|^accept all cookies|cookie|(purchase|sales?|listing) (agreement|contract|price|history)|(order|purchase|send|payment) (history|status|details|date|by)|^(start|create|write|new|draft|compose|edit|see|read|next|previous|last|blog)\b(?!.*\b(and|&)\b)|^(undo|keep|sent|show|hide|view|search|find|filter|sort|mark|open|select|preview)\b(?!.*\b(and|&|then)\b)"#
 
@@ -134,6 +134,14 @@ public enum Safety {
         if role == "link" { return n <= 7 ? has(strong, l) || has("^(post|share|repost|schedule|connect|finish)( now| it)?$", l) : has("^(?:yes,? )?" + strong, opening) }
         // Long labels are usually a whole email or post turned into one big button, so only how they begin counts.
         return n <= 8 ? has(strong, l) || has(onButtons, l) : has("^" + strong, opening) || has("^" + onButtons, opening)
+    }
+
+    /// Places where a little switch with no words on it starts spending money, or changes what everyone else sees.
+    private static let switchesMatter = ["business.facebook.com", "adsmanager.facebook.com", "ads.google.com", "analytics.google.com", "ads.tiktok.com", "ads.microsoft.com", "ads.linkedin.com", "ads.pinterest.com", "ads.reddit.com", "ads.x.com", "ads.nextdoor.com"]
+    /// The lock goes by words, and these switches often have none. Checkboxes that only pick a row are fine.
+    public static func flips(role: String, label: String, host: String) -> Bool {
+        let h = host.lowercased(); guard switchesMatter.contains(where: { h == $0 || h.hasSuffix("." + $0) }) else { return false }
+        return role == "switch" || role == "checkbox" && label.trimmingCharacters(in: .whitespaces).isEmpty || has(#"\bon ?(/|or) ?off\b|\bturn(ed)? (it )?(on|off)\b|\b(activate|deactivate|pause|resume|enable|disable|unpause)\b"#, label)
     }
 
     /// Finder asks this when a file with the same name is already there. Saying Replace loses the old one.

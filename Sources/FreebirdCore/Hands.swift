@@ -148,7 +148,7 @@ public final class Hands: @unchecked Sendable {
         items = [:]; host = ""; address = nil
         let top = node(w), area = top.frame
         let want = find.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
-        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = []
+        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = [], busy = false
 
         func hit(_ s: String) -> Bool { let l = s.lowercased(); return !want.isEmpty && want.allSatisfy(l.contains) }
         func flush() { let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { lines.append(("\"" + String(t.prefix(600)) + "\"", hit(t))) }; text = "" }
@@ -176,6 +176,7 @@ public final class Hands: @unchecked Sendable {
             case kAXRowRole where !web:
                 let t = words(under: n.kids, limit: 200)
                 if show, !t.isEmpty { add(e, n, "row", t, web: web) }; return
+            case kAXBusyIndicatorRole where web: if onScreen { busy = true }; return
             case kAXScrollBarRole, "AXValueIndicator", kAXGrowAreaRole, kAXSplitterRole: return
             default:
                 if var k = Self.kinds[n.role] {
@@ -199,6 +200,7 @@ public final class Hands: @unchecked Sendable {
 
         var out = "\(appName) window: \(top.title)\n"
         if tabs.count > 12 { out += "(\(tabs.count) tabs open. Use look with find to locate one by name.)\n" }
+        if busy { out += "(Part of this page is still loading. Look again in a moment.)\n" }
         if want.isEmpty {
             for l in lines { if out.count > limit { out += "(More on this page. Scroll, or use look with find.)"; break }; out += l.text + "\n" }
         } else {
@@ -372,6 +374,68 @@ public final class Hands: @unchecked Sendable {
         return own.isEmpty ? (words(under: n.kids).isEmpty ? str(it.el, kAXHelpAttribute) : words(under: n.kids)) : own
     }
 
+    /// Which of these names are on the page. For the tester, so it can tell a report from a sign-in page without printing anything.
+    public func has(_ names: [String]) -> [String] { let all = Set(items.values.filter(\.web).map { $0.label.lowercased() }); return names.filter { n in all.contains { $0 == n.lowercased() || $0.hasPrefix(n.lowercased() + " ") } } }
+    /// How many parts the page has right now. For the tester, to time how long a page keeps growing.
+    public func parts() -> Int { guard let w = window() else { return 0 }; var n = 0; func walk(_ e: AXUIElement, _ d: Int, _ web: Bool) { let web = web || str(e, kAXRoleAttribute) == "AXWebArea"; if web { n += 1 }; guard n < 3000, d < 90 else { return }; for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(c, d + 1, web) } }; walk(w, 0, false); return n }
+    /// How much of a page it can really see. Only counts, never words, so it can be run on anyone's pages.
+    public struct Sight: Sendable { public var parts = 0, controls = 0, switches = 0, nameless = 0, sameName = 0, pictures = 0, frames = 0, letters = 0, ms = 0; public var cut = false }
+    public func sight() -> Sight {
+        var r = Sight(), names: [String: Int] = [:]; let t = Date(); r.letters = look(limit: 400_000).count; r.ms = Int(Date().timeIntervalSince(t) * 1000); r.cut = r.letters > 6500
+        for i in items.values where i.web { r.controls += 1; if i.role == "switch" { r.switches += 1 }; if i.label.trimmingCharacters(in: .whitespaces).isEmpty { r.nameless += 1 } else { names[i.role + i.label, default: 0] += 1 } }
+        r.sameName = names.values.filter { $0 > 1 }.reduce(0, +)
+        guard let w = window() else { return r }; let area = node(w).frame
+        func walk(_ e: AXUIElement, _ d: Int, _ web: Bool) {
+            guard r.parts < 20_000, d < 90 else { return }; let n = node(e); let web = web || n.role == "AXWebArea"; if web { r.parts += 1 }; if n.role == "AXWebArea" { r.frames += 1 }
+            // Something big with nothing inside it: a chart that is only a picture.
+            if web, n.kids.isEmpty, n.role != kAXStaticTextRole, n.frame.width > 180, n.frame.height > 80, n.frame.intersects(area) { r.pictures += 1 }
+            for c in n.kids { walk(c, d + 1, web) }
+        }
+        walk(w, 0, false); return r
+    }
+
+    /// Dashboards throw their buttons away and draw them again, sometimes every second, so what was there a moment ago is gone by the time it's used.
+    /// Finds the same one again by its kind and name, and keeps its number. If there are several, only one in the very same place will do.
+    @discardableResult public func revive(_ i: Int?) -> Bool {
+        guard let i, let it = items[i] else { return false }
+        let n = node(it.el); if !n.role.isEmpty, !n.frame.isEmpty { return true }
+        let h = Hands(); h.pid = pid; h.appID = appID; h.appName = appName; _ = h.look()
+        let same = h.items.values.filter { $0.role == it.role && $0.label == it.label && $0.web == it.web && $0.secure == it.secure && !$0.frame.isEmpty }
+        let near = same.filter { abs($0.frame.midX - it.frame.midX) < 14 && abs($0.frame.midY - it.frame.midY) < 14 }
+        guard let new = same.count == 1 && !it.label.isEmpty ? same.first : near.count == 1 ? near.first : nil else { return false }
+        items[i] = new; return true
+    }
+
+    // MARK: Teaching
+
+    /// One thing they were asked to use, watched while they do it.
+    public struct Mark: @unchecked Sendable { let el: AXUIElement; public let role: String, label: String; let first: String }
+    public func mark(_ i: Int?) -> Mark? { item(i).map { Mark(el: $0.el, role: $0.role, label: $0.label, first: node($0.el).value) } }
+    /// Where it is now, whether it changed, and whether the cursor is in it. nil when it's gone.
+    public func check(_ m: Mark) -> (spot: CGRect, value: Int, changed: Bool, filled: Bool, inBox: Bool, inView: Bool)? {
+        let n = node(m.el); guard !n.role.isEmpty, !n.frame.isEmpty else { return nil }
+        // A page can throw a button away and still answer for it. One that says something else now isn't the same one.
+        if !["field", "text box", "slider"].contains(m.role), !m.label.isEmpty, labelNow(Item(el: m.el, role: m.role, label: m.label, frame: n.frame, secure: false, web: false)) != m.label { return nil }
+        let view = window().map { node($0).frame } ?? .infinite
+        return (n.frame, n.value.hashValue, n.value != m.first, !n.value.isEmpty, n.focused, view.contains(CGPoint(x: n.frame.midX, y: n.frame.midY)))
+    }
+    /// Pages like dashboards redraw their buttons all the time. Finds the same one again by its name, only if there is exactly one.
+    public func refind(_ m: Mark) -> (mark: Mark, on: Int)? {
+        _ = look(); guard !m.label.isEmpty else { return nil }
+        let f = items.filter { $0.value.role == m.role && $0.value.label == m.label && !$0.value.frame.isEmpty }
+        guard f.count == 1, let i = f.first else { return nil }
+        return (Mark(el: i.value.el, role: m.role, label: m.label, first: m.first), i.key)
+    }
+    /// Scrolls it back into view after they scrolled away.
+    public func bringBack(_ m: Mark) -> CGRect? {
+        AXUIElementPerformAction(m.el, "AXScrollToVisible" as CFString); Thread.sleep(forTimeInterval: 0.35)
+        return check(m).flatMap { $0.inView ? $0.spot : nil }
+    }
+    /// The name of what was clicked, from the last look.
+    public func named(at p: CGPoint) -> String {
+        items.values.filter { $0.frame.contains(p) && !$0.label.isEmpty && !$0.secure }.min { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }.map { String($0.label.prefix(60)) } ?? ""
+    }
+
     /// Waits until the window stops changing, so the next look is of the finished screen.
     public func settle(atMost: Double = 3) async {
         let end = Date().addingTimeInterval(atMost); var last = -1
@@ -383,6 +447,22 @@ public final class Hands: @unchecked Sendable {
             n = n &* 31 &+ str(w, kAXTitleAttribute).hashValue
             if n == last { return }; last = n
         }
+    }
+
+    /// Waits for a page to really be there. Big ones, such as dashboards, show an empty page for seconds before anything comes up.
+    public func arrive(expecting: Int = 4, atMost: Double = 10) async {
+        let end = Date().addingTimeInterval(atMost)
+        while Date() < end {
+            guard let w = window() else { return }
+            var page: AXUIElement?, seen = 0
+            func find(_ e: AXUIElement, _ d: Int) { seen += 1; guard page == nil, seen < 1500, d < 24 else { return }; if str(e, kAXRoleAttribute) == "AXWebArea" { page = e; return }; for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { find(c, d + 1) } }
+            find(w, 0); guard let page else { try? await Task.sleep(for: .milliseconds(250)); continue }
+            var parts = 0; func count(_ e: AXUIElement, _ d: Int) { parts += 1; guard parts < expecting, d < 60 else { return }; for c in (get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { count(c, d + 1) } }
+            count(page, 0)
+            if (get(page, "AXLoaded") as? Bool) != false, parts >= expecting { break }       // loaded, and not just an empty frame
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        await settle()
     }
 
     // MARK: Doing
@@ -500,6 +580,32 @@ public final class Hands: @unchecked Sendable {
         case .bigger: key("cmd+shift+=")
         case .smaller: key("cmd+-")
         }
+    }
+    /// What someone is pointing at with their mouse, or has selected.
+    public struct Pointed: Sendable, Equatable { public var label = "", kind = "", selected = "", frame = CGRect.zero, across = 0, down = 0; public init() {} }
+    /// Reads only the one thing under the mouse, never the page around it. `p` is measured from the top left. nil when the mouse isn't on that app's window.
+    public static func pointed(at p: CGPoint?, in a: NSRunningApplication) -> Pointed? {
+        let h = Hands(), app = AXUIElementCreateApplication(a.processIdentifier); h.pid = a.processIdentifier; AXUIElementSetMessagingTimeout(app, 0.4)
+        var r = Pointed()
+        if let f = h.focused(), h.node(f).sub != kAXSecureTextFieldSubrole { r.selected = String(h.str(f, kAXSelectedTextAttribute).trimmingCharacters(in: .whitespacesAndNewlines).prefix(600)) }
+        var e: AXUIElement?
+        guard let p, let w = h.window(), h.canBeSeen(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)), AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &e) == .success, let e else { return r.selected.isEmpty ? nil : r }
+        let win = h.node(w).frame; guard win.width > 0, win.height > 0 else { return r.selected.isEmpty ? nil : r }
+        r.across = Int((p.x - win.minX) / win.width * 100); r.down = Int((p.y - win.minY) / win.height * 100)
+        var at = e
+        for _ in 0..<5 {        // the words are often inside the button
+            let n = h.node(at)
+            if n.sub == kAXSecureTextFieldSubrole { r.kind = "password box"; r.frame = n.frame; return r }
+            if let k = kinds[n.role] {
+                r.kind = n.sub == "AXSwitch" ? "switch" : k; r.frame = n.frame
+                r.label = [name(n), h.words(under: n.kids), h.str(at, kAXHelpAttribute), n.value].first { !$0.isEmpty } ?? ""; return r
+            }
+            guard let up = h.get(at, kAXParentAttribute) else { break }; at = up as! AXUIElement
+        }
+        // Not a button, so go by the words that are there. A whole page isn't something anyone points at.
+        let n = h.node(e), said = [n.role == kAXStaticTextRole ? n.value : "", n.title, n.desc, h.words(under: n.kids, limit: 200)].first { !$0.isEmpty } ?? ""
+        if !n.frame.isEmpty, n.frame.width * n.frame.height < win.width * win.height * 0.35 { r.frame = n.frame; r.label = String(said.prefix(200)); r.kind = said.isEmpty ? "" : "words" }
+        return r
     }
     /// What is at a spot in the latest picture: its label and kind.
     public func under(_ s: String) -> (String, String)? {

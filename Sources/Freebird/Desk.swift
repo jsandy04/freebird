@@ -333,6 +333,7 @@ final class Desk: ObservableObject {
 
     private func listen() {
         guard !listening else { return }
+        if !byItself { brain.noticeMouse() }
         shown = true; lastUsed = Date(); news = nil; settled()
         speaker.stop(); note = nil; pickUp = nil; showPlan = false; gotIt = false
         guard playing != nil || Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }

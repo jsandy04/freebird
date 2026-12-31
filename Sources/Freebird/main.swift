@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? await Task.sleep(for: .seconds(0.5 + Double(words.count) / 30))
         }
         desk.brain.point = { [weak self] place, title in await self?.point(place, title) }
+        desk.brain.isOurs = { [weak self] p in self.map { $0.panel.isVisible && $0.panel.frame.contains(p) } ?? false }
         // Escape twice stops it, the same as Skydive. Once is often just closing something. Escapes it presses itself don't count.
         watchEscape()
         // macOS only lets this work once Accessibility is allowed, which may happen after we start.

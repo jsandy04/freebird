@@ -239,6 +239,8 @@ public final class Connections: ObservableObject {
         if a.contains("outlook email") { return URL(string: l.contains("draft") ? "https://outlook.office.com/mail/drafts" : l.contains("send") ? "https://outlook.office.com/mail/sentitems" : "https://outlook.office.com/mail/") }
         if a.contains("outlook calendar") { return URL(string: "https://outlook.office.com/calendar/view/day") }
         if a == "google drive", let i = id(["file_id", "document_id", "spreadsheet_id", "id"]) { return URL(string: "https://drive.google.com/open?id=\(i)") }
+        // Only a link to a board on monday itself, never any other address that happens to be in there.
+        if a.hasPrefix("monday"), let r = result.replacingOccurrences(of: "\\/", with: "/").range(of: #"https://[a-z0-9-]+\.monday\.com/boards/\d{4,20}(/pulses/\d{4,20})?(?![\w/.-])"#, options: .regularExpression) { return URL(string: String(result.replacingOccurrences(of: "\\/", with: "/")[r])) }
         if a == "canva", let i = id(["design_id"]) { return URL(string: "https://www.canva.com/design/\(i)/edit") }
         return nil
     }

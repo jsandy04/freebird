@@ -15,6 +15,11 @@ func flag(_ n: String) -> String? {
     let v = args[i + 1]; args.removeSubrange(i...(i + 1)); return v
 }
 let command = args.isEmpty ? "" : args.removeFirst()
+/// Presses what is really under a point, the way a click would, without moving the mouse.
+@MainActor func pressAt(_ p: CGPoint) {
+    var e: AXUIElement?; AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e)
+    for _ in 0..<4 { guard let x = e else { return }; if AXUIElementPerformAction(x, kAXPressAction as CFString) == .success { return }; var up: CFTypeRef?; AXUIElementCopyAttributeValue(x, kAXParentAttribute as CFString, &up); e = up.map { $0 as! AXUIElement } }
+}
 
 Task { @MainActor in
     switch command {
@@ -35,6 +40,16 @@ Task { @MainActor in
         print("ready in \(at()) plan \(brain.plan ?? "none") energy \(brain.energy.map { "\($0.left)% now, \($0.weekLeft)% week" } ?? "?")")
         if args.first == "--tools" { do { try await brain.tryTools(); print("the engine takes both sets of tools") } catch { print("REFUSED", error.localizedDescription); exit(1) }; brain.shutDown(); exit(0) }
         brain.errands.onDone = { t, s, _, ok in print(at(), "CAME BACK \(t): \(s.split(separator: " ").count) words, worked \(ok)") }
+        // --page URL opens a practice page first. --point NAME puts the mouse on the thing with that name. --learner does whatever a lesson asks, a moment later.
+        var spot: CGRect?, clicked: CGPoint?, lessons = 0
+        if let page = flag("--page") {
+            brain.usesAnyApp = true; _ = await brain.rehearse("open_page", ["address": page, "title": ""]); try? await Task.sleep(for: .seconds(2)); _ = await brain.rehearse("look", ["find": ""])
+            if let name = flag("--point") { let f = (1...200).lazy.compactMap { brain.hands.item($0) }.first { $0.label == name }?.frame; print("mouse on \(name): \(f != nil)"); brain.mouseAt = { f.map { CGPoint(x: $0.midX, y: $0.midY) } } } else { brain.mouseAt = { nil } }
+        }
+        if let i = args.firstIndex(of: "--learner") {
+            args.remove(at: i); brain.showSpot = { r, l in spot = r; print(at(), "SHOWS \(l)") }; brain.clickedAt = { defer { clicked = nil }; return clicked }
+            Task { while true { try? await Task.sleep(for: .milliseconds(200)); guard brain.question?.teaching == true, let q = brain.question?.text else { continue }; print(at(), "LESSON \(q)"); lessons += 1; let mine = brain.question?.shown; try? await Task.sleep(for: .seconds(1.2)); if let r = spot, brain.question?.shown == mine { let p = CGPoint(x: r.midX, y: r.midY); pressAt(p); clicked = p }; while brain.question?.shown == mine, mine != nil { try? await Task.sleep(for: .milliseconds(100)) } } }
+        }
         for line in args {
             // +FILE words: hands over a file with it
             if line.hasPrefix("+") { let p = line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init); let g = Handed.take([URL(fileURLWithPath: p[0])]); t0 = Date(); print("\n> \(line) \(g.sorry ?? "")"); brain.hear(p.count > 1 ? p[1] : "", gave: g.got); while brain.busy { try? await Task.sleep(for: .milliseconds(100)) }; print(at(), "=> \(brain.saying)"); continue }
@@ -52,7 +67,7 @@ Task { @MainActor in
             } else if line == "--meet" { brain.getToKnowHer() } else { brain.hear(line) }
             while brain.busy && Date().timeIntervalSince(t0) < limit { try? await Task.sleep(for: .milliseconds(50)) }
             print(at(), "=> \(brain.phase): \(brain.saying)")
-            print("tokens \(brain.lastTokens)")
+            if !brain.choices.isEmpty { print("BUTTONS \(brain.choices)") }; print("tokens \(brain.lastTokens)"); if lessons > 0 { print("lesson steps: \(lessons)") }
         }
         for _ in 0..<160 where !brain.errands.going.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }
         try? await Task.sleep(for: .seconds(1.5))
@@ -438,7 +453,7 @@ Task { @MainActor in
         let whole = r.screen.replacingOccurrences(of: "\n", with: " ")
         print(whole.contains("pool heater. Can't wait — “see” you both there!\"") ? "ok   nothing doubled or garbled" : "FAIL garbled: " + String(whole.suffix(260))); if !whole.contains("both there!\"") { bad += 1 }
         print("Stayed behind \(was): \(bad == 0)"); exit(bad == 0 ? 0 : 1)
-    case "ears": exit(await Room.check(args.first.map { URL(fileURLWithPath: $0) }) ? 0 : 1)      // bird ears   whose voice gets through, with made-up rooms
+    case "ears": exit(await Room.check(args.first.flatMap { ["her", "him"].contains($0) ? nil : URL(fileURLWithPath: $0) }, only: args.first.flatMap { ["her", "him"].contains($0) ? $0 : nil }) ? 0 : 1)      // bird ears   whose voice gets through, with made-up rooms
     case "hear":
         guard let f = args.first else { print("need a recording"); exit(2) }
         do {
@@ -488,6 +503,71 @@ Task { @MainActor in
         expect(shut.ok && brain.hands.tabs().count == n && brain.hands.address?.path == "/contacts" && asked.isEmpty, "closes its own without asking, and goes back to what was showing: \(shut.screen.prefix(150))")
         var left: [String] = []; for t in brain.hands.tabs() where t.title.contains("Practice Desk") { left.append(await brain.hands.visit(t)?.path ?? "?") }; expect(left.sorted() == ["/calendar", "/contacts"], "and leaves theirs alone, even with the same title: \(left)")
         try? FileManager.default.removeItem(at: brain.memory.folder); exit(bad == 0 ? 0 : 1)
+    case "teach":           // bird teach http://127.0.0.1:PORT/ LOG [--mouse]   a lesson on the hard practice page (scripts/dash-site.py), in the real browser, with a pretend learner. --mouse clicks with the real pointer.
+        let mouse = args.contains("--mouse"), log = args[1], brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-teach-\(UUID().uuidString)"))); brain.usesAnyApp = true
+        var bad = 0, shown: [CGRect] = [], bubbles: [String] = [], next: CGPoint?; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        brain.showSpot = { r, _ in shown.append(r) }; brain.onQuiet = { bubbles.append($0) }; if !mouse { brain.clickedAt = { defer { next = nil }; return next } }
+        func felt() -> [String] { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        func number(_ s: String, _ what: String) -> Int { s.split(separator: "\n").first { $0.contains(what) }.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1 }
+        // The learner: presses what is really under the point, the way a click would.
+        @MainActor func press(_ p: CGPoint) {
+            if mouse { for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap); usleep(60_000) }; return }
+            var e: AXUIElement?; AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e); for _ in 0..<4 { guard let x = e else { break }; if AXUIElementPerformAction(x, kAXPressAction as CFString) == .success { break }; var up: CFTypeRef?; AXUIElementCopyAttributeValue(x, kAXParentAttribute as CFString, &up); e = up.map { $0 as! AXUIElement } }; next = p
+        }
+        @MainActor func teach(_ on: Int, _ kind: String = "click", learner: @escaping @MainActor () async -> Void) async -> (ok: Bool, screen: String, took: Double) {
+            let t = Date(); Task { while brain.question == nil, Date().timeIntervalSince(t) < 6 { try? await Task.sleep(for: .milliseconds(50)) }; let mine = brain.question?.shown; Task { try? await Task.sleep(for: .seconds(16)); if let mine, brain.question?.shown == mine { print("     gave up waiting"); brain.answer("stop") } }; await learner() }
+            let r = await brain.rehearse("teach_step", ["instruction": "Click it.", "on": on, "do": kind, "label": "Click here"]); return (r.ok, r.screen, Date().timeIntervalSince(t))
+        }
+        func middle(_ r: CGRect?) -> CGPoint { CGPoint(x: r?.midX ?? 0, y: r?.midY ?? 0) }
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let home = CGEvent(source: nil)?.location
+        _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); let opened = Date(); var r = await brain.rehearse("look", ["find": ""])
+        while !r.screen.contains("Dates: "), Date().timeIntervalSince(opened) < 8 { await wait(0.3); r = await brain.rehearse("look", ["find": ""]) }; print(String(format: "     its buttons came up after %.1fs", Date().timeIntervalSince(opened)))
+        // The AI takes a couple of seconds to decide, and by then every button on this page is a new one.
+        let stale = number(r.screen, "Dates: Last 7 days"), locked = number(r.screen, "button \"Share\""); await wait(2.6)
+        let no = await brain.rehearse("act", ["title": "", "steps": [["do": "click", "on": locked, "text": ""]]]); expect(!no.ok && no.screen.contains("needs their yes") && felt().isEmpty, "a button that was drawn again is still locked if it was before")
+        r = await brain.rehearse("look", ["find": ""]); await wait(2.6); let yes = await brain.rehearse("act", ["title": "", "steps": [["do": "click", "on": number(r.screen, "\"Reports\""), "text": ""], ["do": "click", "on": number(r.screen, "Dates: Last 7 days"), "text": ""]]])
+        expect(stale > 0 && yes.ok && felt() == ["Reports", "Last 7 days"], "and one that isn't still works after it's drawn again: \(felt())"); try? "".write(toFile: log, atomically: true, encoding: .utf8)
+        _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); await wait(1.2); r = await brain.rehearse("look", ["find": ""]); await wait(2.4)
+        // The dates button is thrown away and drawn again every second, and the page moves down while we wait.
+        var one = await teach(number(r.screen, "Dates: Last 7 days")) { await wait(1.5); try? "".write(toFile: log + ".move", atomically: true, encoding: .utf8); await wait(2.5); press(middle(shown.last)) }
+        expect(one.ok && one.took > 3.9 && one.screen.contains("They did it themselves") && felt() == ["Last 7 days"], "waited \(String(format: "%.1f", one.took))s through redraws, then saw their click: \(felt())")
+        expect(shown.count > 1 && middle(shown.first).y + 20 < middle(shown.last).y, "the circle followed when the page moved, \(shown.count - 1) time(s)"); expect(one.screen.contains("Last 28 days"), "and the next step can see the menu that opened")
+        one = await teach(number(one.screen, "\"Last 28 days\"")) { await wait(0.6); press(middle(shown.last)) }; expect(one.ok && one.screen.contains("Dates: Last 28 days"), "a menu that closes when it's clicked counts")
+        // A wrong click that changes nothing they need.
+        shown = []; bubbles = []; let more = await Task.detached { [h = brain.hands] in _ = h.look(); return h.item((1...80).first { h.item($0)?.label == "More" })?.frame }.value
+        r = await brain.rehearse("look", ["find": ""]); let before = felt().count
+        one = await teach(number(r.screen, "\"Add filter\"")) { await wait(0.6); press(middle(more)); await wait(1.6); expect(brain.question?.teaching == true && bubbles.contains("It's this one, with the circle."), "a wrong click gets shown the spot again, and it keeps waiting"); press(middle(shown.last)) }
+        expect(one.ok && one.screen.contains("They did it themselves") && felt().count == before + 2, "then the right one counts")
+        // Typing, with a pause in the middle.
+        let box = number(one.screen, "Filter name"); var early = false
+        one = await teach(box, "type") { guard let el = brain.hands.item(box) else { return }; _ = el; await wait(0.4); try? await brain.hands.perform(.init(kind: .fill, on: box, text: "Tucson")); await wait(2); early = brain.question == nil; try? await brain.hands.perform(.init(kind: .fill, on: box, text: "Tucson homes")) }
+        expect(one.ok && !early && one.took > 5.5 && one.screen.contains("Tucson homes"), "slow typing isn't cut off: \(String(format: "%.1f", one.took))s")
+        // A wrong turn that takes the page somewhere else.
+        _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); await wait(1.4); r = await brain.rehearse("look", ["find": ""]); let wrong = brain.hands.item(number(r.screen, "\"Explore\""))?.frame
+        one = await teach(number(r.screen, "\"Add filter\"")) { await wait(0.6); press(middle(wrong)) }; expect(one.ok && one.screen.contains("changed before they got to it") && one.screen.contains("Blank exploration"), "a wrong turn comes back with where they are now: \(one.screen.prefix(110))")
+        // Asking for help, and stopping.
+        r = await brain.rehearse("look", ["find": ""]); one = await teach(number(r.screen, "Blank exploration")) { await wait(0.4); brain.answer("can you do it for me") }; expect(one.ok && one.screen.contains("do it for me"), "they can hand it back")
+        r = await brain.rehearse("look", ["find": ""]); one = await teach(number(r.screen, "Blank exploration")) { await wait(0.4); brain.hear("stop") }; expect(!one.ok && one.screen.contains("stopped"), "stop ends it")
+        // Pointing: the thing under the mouse, a chart that is only a picture, and a spot outside the window.
+        _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); r = await brain.rehearse("look", ["find": ""]); let share = brain.hands.item(number(r.screen, "button \"Share\""))?.frame ?? .zero, app = NSRunningApplication.runningApplications(withBundleIdentifier: brain.hands.appID).first!
+        let on = Hands.pointed(at: middle(share), in: app); expect(on?.label == "Share" && on?.kind == "button", "knows what a mouse is on: \(on?.kind ?? "nothing") \(on?.label ?? "")")
+        let chart = Hands.pointed(at: CGPoint(x: share.minX, y: share.maxY + 90), in: app); expect(chart != nil && chart?.kind != "button" && (chart?.down ?? 0) > 5, "and where on the chart: \(chart.map { "\($0.kind) \($0.across)% \($0.down)%" } ?? "nothing")")
+        expect(Hands.pointed(at: CGPoint(x: -4000, y: -4000), in: app) == nil, "a mouse somewhere else means nothing")
+        let s = brain.hands.sight(); print("     what it can see here: \(s)"); if mouse, let home { CGWarpMouseCursorPosition(home) }
+        for t in brain.hands.tabs() where t.title.hasSuffix("Practice Insights") { _ = await brain.hands.close(t) }      // leave their browser the way it was
+        try? FileManager.default.removeItem(at: brain.memory.folder); print(bad == 0 ? "The lesson held." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
+    case "sweep":           // bird sweep HOST…   closes the tabs in the front browser window that are on one of these sites. For tidying up after these tests.
+        let h = Hands(); guard let b = Hands.browser, let a = NSRunningApplication.runningApplications(withBundleIdentifier: b.id).first else { exit(0) }
+        h.take(a, again: true); let back = h.tabs().first(where: \.on)?.title; var shut = 0
+        for name in args.dropFirst() { for t in h.tabs() where t.title.localizedCaseInsensitiveContains(name) { if let u = await h.visit(t), u.host.map(args[0].split(separator: ",").map(String.init).contains) == true, let now = h.tabs().first(where: \.on), await h.close(now) { shut += 1 } } }
+        if let back, let t = h.tabs().first(where: { $0.title == back }) { _ = await h.visit(t) }; print("closed \(shut)"); exit(0)
+    case "sight":           // bird sight URL [SECONDS]   opens a page and counts what can be seen on it. Prints no words from the page.
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-sight-\(UUID().uuidString)"))); brain.usesAnyApp = true
+        _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); let first = brain.hands.sight(), t0 = Date(); var grew: [String] = [], was = -1
+        while Date().timeIntervalSince(t0) < (args.count > 1 ? Double(args[1]) ?? 6 : 6) { let n = brain.hands.parts(); if n != was { grew.append(String(format: "%.1fs %d", Date().timeIntervalSince(t0), n)); was = n }; try? await Task.sleep(for: .milliseconds(400)) }
+        let s = brain.hands.sight(); print("grew: " + grew.joined(separator: ", "))
+        print("host \(brain.hands.host)  sign-in \(brain.hands.asksForPassword)\nright away: \(first)\nlater:      \(s)\nnames here: \(brain.hands.has(["Reports", "Explore", "Advertising", "Admin", "Home", "Campaigns", "Ad sets", "Ads", "Columns", "Breakdown", "Create", "Sign in", "Log in", "Login", "Start measuring", "Get started", "Continue", "Create new account", "Forgot password?"]))"); if let t = brain.hands.tabs().first(where: \.on) { print("closed its tab: \(await brain.hands.close(t))") }; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)
     case "links":           // bird links URL   goes through a public website
         let t0 = Date(), r = await SiteCheck.run(URL(string: args[0])!); print(String(format: "%.1fs", Date().timeIntervalSince(t0))); print(r.text); exit(r.ok ? 0 : 1)
     case "paper":           // bird paper FILE.html FOLDER TITLE   writes a Word document the way the app does
@@ -519,4 +599,6 @@ Task { @MainActor in
     default: print("bird ask | hear | check"); exit(2)
     }
 }
+// macOS only passes clicks along to something that runs the way an app does.
+if CommandLine.arguments.contains("--mouse") { NSApplication.shared.setActivationPolicy(.accessory); NSApplication.shared.run() }
 RunLoop.main.run()

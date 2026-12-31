@@ -17,12 +17,12 @@ You don't have to write code. Some of the most useful things you can send:
    ```
    swift build
    .build/debug/bird check                                  # rules and locks, a few seconds
-   .build/debug/bird flow "$PWD/scripts/fake-engine.py"     # whole conversations with a stand-in, about a minute
-   .build/debug/bird ears                                   # who it listens to, with a TV on or nobody there
+   for p in talk make more later; do .build/debug/bird flow "$PWD/scripts/fake-engine.py" $p & done; wait      # whole conversations with a stand-in, about a minute
+   for w in her him; do .build/debug/bird ears $w & done; wait      # who it listens to, with a TV on or nobody there
    .build/debug/bird press                                  # flyers and other printed things
    .build/debug/Freebird --pictures ~/Desktop/freebird      # draws every screen
    ```
-   None of these use a ChatGPT plan or touch your screen.
+   None of these use a ChatGPT plan or touch your screen. `bird teach` does take over the browser and the mouse for a minute: it runs a lesson on a hard practice page. Start `scripts/dash-site.py` first.
 3. Open a pull request and say **who it helps and how you know.** "My aunt couldn't tell it was waiting for her. Now she can" is a perfect description.
 
 Every change is read by the maintainer before it goes in. Small ones go fastest. For a big idea, open an issue first so you don't build something that won't fit.
@@ -53,6 +53,7 @@ If you used an AI to write a change, that's fine. Say so, read it yourself first
 | `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
 | `Sources/FreebirdCore/Connections.swift` | Connected accounts, and what each may do |
 | `Sources/FreebirdCore/Sites.swift`, `SiteCheck.swift` | Learning a website by its menus, and checking one for broken links |
+| `Sources/FreebirdCore/Teach.swift` | When a step of a lesson counts as done |
 | `Sources/FreebirdCore/Filing.swift` | Where everything it made or moved went |
 | `Sources/FreebirdCore/CanvaCopy.swift` | Taking a finished design apart so Canva can edit it |
 | `Sources/FreebirdCore/Routines.swift`, `Errands.swift` | Reminders, briefs and side jobs |

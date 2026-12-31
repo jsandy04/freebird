@@ -55,14 +55,14 @@ enum Room {
     }
     private static var recordings: Int { ((try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []).filter { $0.hasPrefix("freebird-heard-") }.count }
 
-    /// bird ears [FOLDER to keep the recordings in]
-    static func check(_ keep: URL?) async -> Bool {
+    /// bird ears [FOLDER to keep the recordings in]      or "bird ears her" and "bird ears him" side by side, which takes half as long.
+    static func check(_ keep: URL?, only: String? = nil) async -> Bool {
         let d = keep ?? FileManager.default.temporaryDirectory.appending(path: "bird-ears-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); defer { if keep == nil { try? FileManager.default.removeItem(at: d) } }
         var bad = 0; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         let q = "Which day works better, Thursday or Friday?", before = recordings
         let show = "And coming up after the break, we visit a farm in Vermont. Yes, you heard that right. Friday is the big day, so stay with us. Yes. Send it in, and you could win. Tomorrow will be sunny and warm across the valley."
         func tv(_ under: Double) -> [Float] { at(-25 - under, across(voice("Daniel", show))) }
-        for (who, name) in [("Samantha", "her"), ("Fred", "him")] {
+        for (who, name) in [("Samantha", "her"), ("Fred", "him")] where only == nil || only == name {
             func me(_ s: String, _ level: Double = -25) -> [Float] { at(level, voice(who, s)) }
             func clip(_ n: String, _ s: Double, _ p: [(Double, [Float])]) -> URL { let u = d.appending(path: "\(name)-\(n).wav"); save(u, s, p); return u }
             let ask = me("Find the email from Maria and tell me what day she wants to come by.")
@@ -93,7 +93,7 @@ enum Room {
             expect(close.end != .answered && close.tape == nil, String(format: "%@: a TV only a little quieter than they are: nothing gets through (%@, %.0fs)", name, "\(close.end)", close.after))
             print("note", "\(name): a TV as loud as they are, switched on since they last talked, can pass for them: \(same.end), \"\(same.words.prefix(60))\". A yes still wouldn't count.")
         }
-        expect(recordings == before, "no recording is left on this Mac")
+        if only == nil { expect(recordings == before, "no recording is left on this Mac") }
         print(bad == 0 ? "It knows who is talking." : "\(bad) failed"); return bad == 0
     }
 }

@@ -16,7 +16,8 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **You always know whose turn it is.** The top of the card says it in a few words and one color. Teal: it's busy, so sit back. Coral: it's listening, so talk. Gold: your turn, with the one thing to do. When it's finished, the color goes away.
 - **The microphone is only on when you turn it on.** When it needs an answer, the card turns gold and waits as long as you need. If you were gone a while, one soft sound lets you know when you're back. You can have it listen for your answer by itself, in Settings. Even then, a yes to sending, paying, posting or deleting has to be a click, typed, or said after you turn the microphone on, so the TV can't do it.
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
-- **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
+- **It knows what you're looking at, and pointing at.** Say "answer this one" and it reads the window in front of you. Rest your mouse on a button and ask "what's this?"
+- **It does it for you, or shows you how.** Say "show me how to add a task" and the bird sits on the right spot, waits for you to click it, then shows you the next one. Get stuck in the middle of your own work, ask, and go back to it.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
 - **It makes things.** "Make a flyer for my open house Saturday." You watch it take shape, and it looks over its own work before it's done: nothing cut off, no missing photos, a QR code that really scans. For a business, it starts from their own logo and photos. Flyers, postcards, signs, letters, emails to customers and pictures for social media, saved in Documents, in a folder called Made by Freebird. Then say "make the date bigger."
@@ -29,6 +30,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It learns the websites you work in.** Your MLS, your contract system, your company's site: no connection needed. It looks around once, then goes straight to the right page. It works in your own browser, signed in as you, while you watch.
 - **It looks things up.** "What are the 2027 fees for these communities?" You get the numbers, where each one came from, and which ones it couldn't confirm.
 - **It writes documents you can edit.** Lists, tables and letters come out as real Word files.
+- **It helps you post.** It writes it, puts it in the site's own scheduler and sets the day and time, and nothing goes out without your yes.
 - **It checks your website.** Broken links, old dates, unfinished pages, in seconds or every Monday.
 - **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
 - **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.

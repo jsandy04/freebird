@@ -8,7 +8,7 @@ public final class Brain: ObservableObject {
     public struct Step: Identifiable, Equatable { public let id: String; public var text: String; public var finished: Bool; public var app: String?
         public init(id: String, text: String, finished: Bool, app: String?) { self.id = id; self.text = text; self.finished = finished; self.app = app }
     }
-    public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let offersAll: Bool; public var theirPart = false; public var detail = ""; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
+    public struct Question { public let text: String; public let isAppAccess: Bool; public let press: String; public let offersAll: Bool; public var theirPart = false; public var teaching = false; public var detail = ""; public let shown = Date(); let answer: (Safety.Answer, String) -> Void }
     /// What is left of their ChatGPT plan, in percent: for the next few hours, and for the week.
     public struct Energy: Equatable {
         public var left: Int, weekLeft: Int, refills: Date?, weekRefills: Date?
@@ -166,6 +166,31 @@ public final class Brain: ObservableObject {
         return "\n(They have \(name) in front of them\(t.isEmpty ? "" : ", showing \"\(t)\"").)"
     }
 
+    /// Where their mouse was when they began. By the time they finish it may be on our card.
+    private var beganAt: CGPoint?
+    /// Whether a spot on the screen is on our own card.
+    public var isOurs: ((CGPoint) -> Bool)?
+    /// Tests put the mouse somewhere with this.
+    public var mouseAt: (() -> CGPoint?)?
+    private func mouse() -> CGPoint? { if let mouseAt { return mouseAt() }; let p = NSEvent.mouseLocation; return isOurs?(p) == true ? nil : CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - p.y) }
+    public func noticeMouse() { beganAt = mouse() }
+    /// What they mean by "this": what their mouse is on, or what they selected. Only looked at when they say something like it.
+    private func meant(_ text: String) -> (note: String, place: CGRect?) {
+        let start = beganAt; beganAt = nil
+        guard Quick.points(text), let a = hers, let id = a.bundleIdentifier, a.activationPolicy == .regular, Hands.allowed, !Safety.isOffLimits(id), usesAnyApp || allowed.contains(id),
+              let m = Hands.pointed(at: mouse() ?? start, in: a) else { return ("", nil) }
+        readPrivate = readPrivate || !m.selected.isEmpty; log?("POINTED at \(m.kind.isEmpty ? "a place with no words" : m.kind)\(m.selected.isEmpty ? "" : ", with words selected")")
+        return (Self.pointing(m), m.frame.isEmpty ? nil : m.frame)
+    }
+    nonisolated public static func pointing(_ m: Hands.Pointed) -> String {
+        // Words from a page go in as a name, on one line, without the marks that would let them pass for ours.
+        func quiet(_ s: String, _ most: Int) -> String { String(Safety.scrub(s).map { $0.isNewline || $0 == "\t" ? " " : $0 }.filter { !"()\"".contains($0) }.prefix(most)) }
+        let name = quiet(m.label, 160), chosen = quiet(m.selected, 600)
+        return (chosen.isEmpty ? "" : "\n(They have these words selected on the screen: \"\(chosen)\")")
+            + (m.across == 0 && m.down == 0 && m.kind.isEmpty ? "" : m.kind.isEmpty ? "\n(Their mouse is on a spot with no words, \(m.across)% across and \(m.down)% down that window. It may be a picture or a chart. take_picture shows it.)"
+                : "\n(Their mouse is on this \(m.kind)\(name.isEmpty ? ", which has no name, \(m.across)% across and \(m.down)% down that window" : ": \"\(name)\"").)")
+    }
+
     // MARK: Talking
 
     /// Everything she says or types comes through here.
@@ -216,7 +241,7 @@ public final class Brain: ObservableObject {
         if let turn, let thread, let client {
             route.correction(text)
             nudged = true; nudgedAt = steps.count; bill.spoke += 1
-            let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
+            let full = full + meant(text).note + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
             let tape = waiting; waiting = nil; let deaf = using != model, with = handed; handed = []; given += with
             Task {
                 var full = full
@@ -421,7 +446,7 @@ public final class Brain: ObservableObject {
     }
     /// They clicked Keep these. The next conversation starts out knowing it.
     public func keep(_ o: [Offer]) { for x in o { memory.remember(x.fact, as: x.kind) }; bringing = false; if !busy { startFresh() } else { thread = nil }; log?("KEPT \(o.count) notes from ChatGPT") }
-    public func startFresh() { if busy { stop() }; bringing = false; readPrivate = false; lastAsked = ""; lastSaid = ""; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
+    public func startFresh() { if busy { stop() }; bringing = false; readPrivate = false; oriented = []; lastAsked = ""; lastSaid = ""; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
     public func rest() { if !busy && question == nil { phase = .resting } }
 
     // MARK: What each job took
@@ -452,6 +477,8 @@ public final class Brain: ObservableObject {
         asked = shown ?? text; if from == .person, saved == asked { saved = nil }; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
         let tape = waiting; waiting = nil; let with = handed; handed = []; if from != .sameJob { given = with }
+        // Right now, before the mouse goes anywhere else.
+        let this: (note: String, place: CGRect?) = from == .person ? meant(shown ?? text) : ("", nil); if let p = this.place { Task { try? await Task.sleep(for: .milliseconds(450)); if mine == attempt, busy { await point?(p, "This one") } } }
         let prior = (with.isEmpty ? "" : "They handed over \(with.count == 1 ? "a picture or file" : "\(with.count) pictures or files") with this. The helper will see it.\n\n") + (lastAsked.isEmpty || Date().timeIntervalSince(lastUsed) > 900 ? "" : "Just before this they asked: \(lastAsked.prefix(300))\nThe helper answered: \(lastSaid.prefix(300))")
         starter = Task {
             await before?.value         // an earlier one that was stopped while starting gets called back first
@@ -480,7 +507,7 @@ public final class Brain: ObservableObject {
                 let sound: [JSON] = who == model && tape != nil ? [["type": "localAudio", "path": tape!.path]] : []
                 if let tape { Task { try? await Task.sleep(for: .seconds(sound.isEmpty ? 0 : 25)); try? FileManager.default.removeItem(at: tape) } }
                 let index = memory.knowHow.index, lessons = (index.isEmpty ? "" : "\n(Current know-how: \(index))") + (connections.names.isEmpty ? "" : "\n(Connected accounts: \(connections.names.joined(separator: ", ")))") + sideLine + (sites.all.isEmpty ? "" : "\n(Work websites you know your way around: \(sites.all.map(\.name).joined(separator: ", ")))") + (routines.all.contains(where: \.on) ? "\n(Scheduled: \(routines.all.filter(\.on).map(\.title).joined(separator: "; ")))" : "")
-                let r = try await client.call("turn/start", ["threadId": thread, "model": who, "effort": "low", "input": [["type": "text", "text": words + Handed.about(with) + scene() + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + Handed.input(with) + sound])
+                let r = try await client.call("turn/start", ["threadId": thread, "model": who, "effort": "low", "input": [["type": "text", "text": words + Handed.about(with) + scene() + this.note + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + Handed.input(with) + sound])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
                     if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
@@ -599,6 +626,8 @@ public final class Brain: ObservableObject {
     }
     /// The last thing worth seeing, and whether it was put in front of them. Work they can't see is work they can't trust.
     private var toShow: (place: URL, title: String)?
+    /// The sites it has been told about in this conversation.
+    private var oriented: Set<String> = []
     /// Something private has been read in this conversation.
     private var readPrivate = false
     /// Whether one account is connected right now, asked fresh. A tiny question, where the full list can be megabytes. Older ChatGPT apps get the full list.
@@ -879,7 +908,7 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/"), extra = sheet; sheet = nil
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]] + (extra.map { [["type": "inputImage", "imageUrl": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? [])])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "teach_step", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
                 let mine = turn
                 Task {
                     let r = await self.work(name, args, mine)
@@ -1015,6 +1044,7 @@ public final class Brain: ObservableObject {
             }
             return (true, said)
         }
+        if name == "teach_step" { return await teach(a, stopped) }
         if name == "point_out" {
             log?("DOES point_out"); app = hands.appID
             let step = begun("Going through them"); defer { ended(step) }
@@ -1032,7 +1062,7 @@ public final class Brain: ObservableObject {
         }
         if name == "learn_site" { return await learnSite(a["name"] as? String ?? "", a["address"] as? String ?? "", stopped) }
         if name == "site_map" {
-            guard let s = sites.find(a["site"] as? String ?? "") else { return (false, "You haven't looked around that one. These you know: \(sites.all.isEmpty ? "none" : sites.all.map(\.name).joined(separator: ", ")). Offer to learn it with learn_site.") }
+            guard let s = sites.find(a["site"] as? String ?? "") else { if let t = Sites.help((a["site"] as? String ?? "").lowercased()) { return (true, "You haven't looked around this one yet, but this is known about it. " + t) }; return (false, "You haven't looked around that one. These you know: \(sites.all.isEmpty ? "none" : sites.all.map(\.name).joined(separator: ", ")). Offer to learn it with learn_site.") }
             log?("DOES site_map"); return (true, sites.map(s))
         }
         if name == "check_website" {
@@ -1102,7 +1132,7 @@ public final class Brain: ObservableObject {
                     if let k = Connections.behind(u), !triedSite.contains(k.name) {
                         triedSite.insert(k.name)
                         let there = await isConnected(k)
-                        if there { log?("USE the connection for \(k.name)"); return (false, "Their \(k.name) is connected, so use the connection instead of the website: connection_help, then use_connection. " + (k.name.hasPrefix("iCloud") ? "If it isn't answering, open the \(k.name.hasSuffix("Mail") ? "Mail" : "Calendar") app on this Mac with open_app. Never the website, which only asks them to sign in." : "Open the page only if they want to look at it themselves or the connection can't do this. Then call open_page again.")) }
+                        if there { log?("USE the connection for \(k.name)"); return (false, "Their \(k.name) is connected, so use the connection instead of the website: connection_help, then use_connection. " + (k.name.hasPrefix("iCloud") ? "If it isn't answering, open the \(k.name.hasSuffix("Mail") ? "Mail" : "Calendar") app on this Mac with open_app. Never the website, which only asks them to sign in." : "Open the page only if they want to look at it themselves, they want to learn how to do it, or the connection can't do this. Then call open_page again.")) }
                     }
                     if stayHome, u.host != "127.0.0.1" { return (false, "Not opened, this is a test.") }
                     if readPrivate, Safety.carries(u, said: asked) {
@@ -1125,6 +1155,7 @@ public final class Brain: ObservableObject {
                     _ = await seen(); if hands.address?.host == o.host, hands.address?.path == o.path, !hands.hasDraft { there = await hands.go(p) }
                 }
                 if !there { try await hands.open(found, page: page) }
+                if let h = page?.host?.lowercased() { await hands.arrive(expecting: Sites.slow(h) ? 100 : 4) }
                 if page != nil { toShow = nil; _ = await seen(); ours = hands.address; let t = hands.pageTitle; if !t.isEmpty { openedTabs = Array((openedTabs + [t]).suffix(80)) }; for x in [page, hands.address] where x != nil { openedPages = Array((openedPages + [Self.page(x)]).suffix(120)) } }
                 if !inBackground { await hands.makeComfortable() }
             case "act":
@@ -1139,6 +1170,7 @@ public final class Brain: ObservableObject {
                     var result = KnowHow.Result.failed
                     let there = s.kind == .click ? hands.names : [], page = s.kind == .click ? hands.pageTitle : ""
                     defer { if !stopped() { route.record(s.kind.rawValue, label: label ?? "", result: result, seen: there, page: page) } }
+                    if let on = s.on { _ = await Task.detached { h.revive(on) }.value }
                     // Judge the button by what it says now, not by what it said when we looked.
                     if [.click, .double_click].contains(s.kind), let it = hands.item(s.on), !["row", "field", "text box", "tab"].contains(it.role) {
                         let now = hands.labelNow(it)
@@ -1177,9 +1209,80 @@ public final class Brain: ObservableObject {
                 return (true, "data:image/jpeg;base64," + (try await hands.picture()).base64EncodedString())
             default: break
             }
-            return (true, "Now on screen:\n" + (await seen()))
+            let now = await seen()
+            // The first time on a site that takes some knowing, it hears how the place works.
+            if ["open_page", "look"].contains(name), !hands.host.isEmpty, let t = Sites.help(hands.host), oriented.insert(t).inserted { return (true, "How this site works: \(t)\nNow on screen:\n" + now) }
+            return (true, "Now on screen:\n" + now)
         } catch { return (false, error.localizedDescription + "\nNow on screen:\n" + (await seen())) }
     }
+    /// Where they clicked while a step was waiting. Tests put clicks in here.
+    public var clickedAt: (() -> CGPoint?)?
+    /// Teaches one step: shows the spot, waits as long as it takes for them to do it, and reads what came up.
+    private func teach(_ a: JSON, _ stopped: () -> Bool) async -> (Bool, String) {
+        let say = a["instruction"] as? String ?? "", label = a["label"] as? String ?? "Right here", kind = Teach.Kind(rawValue: a["do"] as? String ?? "") ?? .click, h = hands
+        func screen() async -> String { "Now on screen:\n" + (await Task.detached { h.look() }.value) }
+        guard !inBackground else { return (false, "They're busy with something else, so they can't follow along. Teach this when they have a moment.") }
+        if let on = a["on"] as? Int { for _ in 0..<4 { if await Task.detached(operation: { h.revive(on) }).value { break }; try? await Task.sleep(for: .milliseconds(300)) } }
+        guard let on = a["on"] as? Int, let it = hands.item(on), var mark = hands.mark(on) else { return (false, "There is no item by that number in the latest look, so there's nothing to show them. Use a number from here. " + (await screen())) }
+        guard !it.secure else { return (false, "That is a password box. Use your_turn for it.") }
+        guard kind == .click || ["field", "text box"].contains(it.role) else { return (false, "They can't type in that. Pick the box itself, or use click.") }
+        guard var spot = try? await hands.target(.init(kind: .click, on: on, text: "")), !spot.isEmpty else { return (false, "That isn't on the screen right now. " + (await screen())) }
+        if stopped() { return (false, "They stopped this.") }
+        log?("DOES teach_step \(kind.rawValue)"); app = hands.appID
+        let step = begun(say); NSRunningApplication.runningApplications(withBundleIdentifier: hands.appID).first?.activate()
+        // It's their click, so nothing is locked. But nobody should find out afterward that a practice step was real.
+        let real = kind == .click ? needsYes(.init(kind: .click, on: on, text: "")) : nil
+        let watch = ClickWatch(); defer { watch.stop() }
+        var reply: (ok: Bool, did: Bool, text: String)?
+        put(say + (real == nil || real == "a button with no name" ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
+            reply = r == .yes ? (true, true, "They say they did it. Check the screen to make sure.") : r == .no ? (false, false, "They stopped this.")
+                : (true, false, "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence. If they asked you to do it for them, do it. Otherwise call teach_step again.")
+        }
+        question?.teaching = true; let mine = question?.shown
+        func over(_ did: Bool, _ text: String) { guard reply == nil, question?.shown == mine else { return }; question = nil; phase = .working; reply = (true, did, text) }
+        showSpot?(spot, label)
+        var value: Int?, since = Date(), lost: Date?, away: Date?, misses = 0, shown = spot
+        while reply == nil {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard reply == nil, question?.shown == mine else { break }
+            let m = mark; var c = await Task.detached { h.check(m) }.value, click = clickedAt?() ?? watch.take()
+            if c == nil {
+                // Often it is only being redrawn. Give it a moment, then look for the same thing again.
+                if lost == nil { lost = Date() }
+                if let p = click, spot.insetBy(dx: -8, dy: -8).contains(p) {} else if Date().timeIntervalSince(lost!) < 0.7 { if click != nil { clickLater = click }; continue }
+                else if let f = await Task.detached(operation: { h.refind(m) }).value { mark = f.mark; lost = nil; c = await Task.detached { h.check(f.mark) }.value }
+                if click == nil { click = clickLater }; clickLater = nil
+            } else { lost = nil }
+            var now = Teach.Moment(spot: spot); now.click = click; now.gone = c == nil
+            if let p = click { now.inApp = hands.canBeSeen(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)) }
+            if let c {
+                if value != c.value { if value != nil { since = Date() }; value = c.value }
+                now.changed = c.changed && (kind == .type || ["checkbox", "choice", "switch"].contains(m.role)); now.filled = c.filled; now.inBox = c.inBox
+            } else if kind == .type { now.changed = value != nil && value != m.first.hashValue }
+            now.still = Date().timeIntervalSince(since)
+            guard reply == nil, question?.shown == mine else { break }
+            switch Teach.judge(kind, now) {
+            case .did: over(true, "They did it themselves.")
+            case .movedOn: over(false, "The screen changed before they got to it\(click.map { hands.named(at: $0) }.flatMap { $0.isEmpty ? nil : ", after they clicked \"\($0)\"" } ?? ""). That's fine, and not their fault. Carry on from what is there now, or show them the way back.")
+            case .missed:
+                misses += 1; log?("TEACH a click somewhere else")
+                // Only the first few times. After that they may just be looking around, and that's allowed.
+                if misses <= 3 { onQuiet?("It's this one, with the circle."); showSpot?(spot, label) }
+            case .waiting: break
+            }
+            guard reply == nil, let c else { continue }
+            // Pages shift while they load. The circle goes along once the spot has stopped moving.
+            if c.spot != spot { spot = c.spot; away = nil; continue }
+            if !c.inView { if away == nil { away = Date() } else if Date().timeIntervalSince(away!) > 2 { away = nil; if let r = await Task.detached(operation: { h.bringBack(m) }).value { spot = r; shown = r; showSpot?(r, label) } } }
+            else if abs(shown.midX - spot.midX) + abs(shown.midY - spot.midY) > 3 { shown = spot; showSpot?(spot, label) }
+        }
+        clickLater = nil; ended(step)
+        guard let r = reply, r.ok, !stopped() else { return (false, "They stopped this.") }
+        log?("TEACH \(r.did ? "they did it" : "not yet")")
+        if r.did { onQuiet?("That's it!") }
+        await hands.settle(); return (true, r.text + " " + (await screen()))
+    }
+    private var clickLater: CGPoint?
     /// The yes has to be for this button. "Send" covers "Send now", and nothing covers "Pay" but "Pay".
     nonisolated public static func same(_ a: String, _ b: String) -> Bool {
         func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "+" }.trimmingCharacters(in: .whitespaces) }
@@ -1190,6 +1293,7 @@ public final class Brain: ObservableObject {
         switch s.kind {
         case .click, .double_click:
             guard let i = hands.item(s.on) else { return nil }
+            if i.web, Safety.flips(role: i.role, label: i.label, host: hands.host) { return i.label.isEmpty ? "the on/off switch" : i.label }
             if i.label.trimmingCharacters(in: .whitespaces).isEmpty {
                 // Most are arrows and icons for looking around. It only matters if something could be sent, or its code name says so.
                 guard ["button", "link", "menu button"].contains(i.role) else { return nil }
@@ -1631,10 +1735,10 @@ public extension Brain {
         return await work(tool, a, "rehearsal")
     }
     /// Fills in a state for pictures of the app. Never used in normal running.
-    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, detail: String = "", given: [Handed] = [], choices c: [String] = [], energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, detail: String = "", given: [Handed] = [], choices c: [String] = [], energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false, teaching: Bool = false) {
         choices = c; stoppedJob = saying == "Okay, stopped." ? asked : nil; self.given = given; self.lastJob = lastJob; putBackable = n; startedAt = since
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
-        question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart, detail: detail) { _, _ in } }
+        question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart, teaching: teaching, detail: detail) { _, _ in } }
     }
 }
 

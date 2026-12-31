@@ -56,6 +56,7 @@ enum Pictures {
             ("52-needs-a-click", desk { $0.brain.pose(.done, asked: "Write back to Maria", saying: "Your reply to Maria is ready. Want me to send it?"); $0.pretendDoubt(.needsClick) }),
             ("53-couldnt-tell-yes-no", desk { $0.brain.pose(.done, asked: "Organize my work folder", saying: plan); $0.pretendDoubt(.cantTell) }),
             ("19-your-turn", desk { $0.brain.pose(.asking, asked: "Check my MLS messages", app: "com.apple.Safari", question: "Type your password, then press Return.", theirPart: true) }),
+            ("19-teaching", desk { $0.brain.pose(.asking, asked: "Show me how to add a task in monday", steps: [.init(id: "1", text: "Click Open Houses, on the left", finished: true, app: "com.apple.Safari"), .init(id: "2", text: "Click New item", finished: false, app: "com.apple.Safari")], app: "com.apple.Safari", question: "Click New item. That's how you add a task.", theirPart: true, teaching: true) }),
             ("20-asks", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "They're all sorted. Which house do the four photos without names belong to?") }),
             ("42-asks-yes-no", desk { $0.brain.pose(.done, asked: "Organize my work folder", saying: plan) }),
             ("28-reading", desk { $0.brain.pose(.done, asked: "Organize my work folder", saying: plan); $0.pretendReading() }),

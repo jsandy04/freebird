@@ -1,5 +1,34 @@
 # Changelog
 
+## Next (not out yet)
+
+### It teaches, and it waits for you
+
+- Say "show me how." The bird sits on the exact spot, waits as long as you need, sees when you've done it, and shows you the next one. It used to fly past everything without waiting. You don't have to click "next," or "I did it."
+- Click the wrong thing and it shows you the spot again. If that took you to another page, it carries on from there.
+- If a step is for real, such as Send, it says so before you click.
+- Say you're stuck and it asks which you want: **Do it for me** or **Show me how**.
+
+### Point at it
+
+- Rest your mouse on something and ask "what's this?", or say "click that one." It knows which thing you mean. Selecting some words works too. It only looks at what you're pointing at when you say something like "this," and it circles it so you can see it understood.
+
+### Hard websites
+
+- Pages that load slowly, such as ad and analytics dashboards, used to look empty to it. Now it waits until they're really there. Meta Ads Manager went from 1 thing it could see to 433.
+- Some pages throw their buttons away and draw them again every second. It finds the same one again, instead of saying it's gone.
+- It knows its way around Google Analytics, Meta Ads Manager, Meta Business Suite and monday.com before it has seen yours. It says which dates a number is for, and takes a picture of a chart that has no words.
+- The on/off switch next to an ad starts spending money, and it often has no words on it. Those need your yes now, and so do Boost and Promote. The lock went by words, so it would have missed them.
+
+### Posts
+
+- It can write a post, put it in the site's own scheduler and set the day and time, after your yes. It goes out by itself, even if your Mac is asleep.
+- What it does through monday.com comes up on your screen afterward, like email does.
+
+### For developers
+
+- `bird teach` runs a lesson on a hard practice page (`scripts/dash-site.py`), `bird sight` counts what it can see of any page without printing its words, and `bird ears her` and `bird ears him` can run side by side.
+
 ## 0.6.1 (December 31, 2026)
 
 - **It has the web.** Fees, prices, rules, dates: it looks them up, gives the source and its date, and says which ones it couldn't confirm. Side jobs have it too. It runs on your ChatGPT plan.
