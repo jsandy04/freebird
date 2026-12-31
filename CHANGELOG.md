@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (December 30, 2026)
+
+- The report now shows what each job took: how long, how many steps, how much of the plan, how often it asked something or got interrupted, and how long the voice was on. Numbers only. This is for picking the right model for each kind of work from real use. It stays on the Mac unless someone saves a report and sends it.
+- Reports hold a whole day of work, not just the last stretch.
+
 ## 0.2.0 (December 30, 2026)
 
 - It can make things: flyers, postcards, signs, letters and social media pictures. A second conversation on the same plan does the designing, so you can keep talking to the bird while it works. That designer can only draw a page and look at it. It can't use your apps, files or the internet.

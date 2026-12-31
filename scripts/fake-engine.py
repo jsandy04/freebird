@@ -13,6 +13,7 @@ def tool(t, th, name, args, wait=8):
     n[0] += 1; i = 9000 + n[0]; e = threading.Event(); waiting[i] = e
     out({'id': i, 'method': 'item/tool/call', 'params': {'threadId': th, 'turnId': t, 'callId': str(i), 'tool': name, 'arguments': args}}); e.wait(wait)
 def end(t, th, status='completed'):
+    n[0] += 1; out({'method': 'thread/tokenUsage/updated', 'params': {'threadId': th, 'turnId': t, 'tokenUsage': {'total': {'inputTokens': 1000 * n[0], 'cachedInputTokens': 900 * n[0], 'outputTokens': 10 * n[0]}, 'last': {'inputTokens': 1000}}}})
     if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': status, 'items': []}}})
 PAGE = "<style>body{width:816px;height:1056px;font-family:'Avenir Next';background:#fbf7f0;color:#1d2a2c;position:relative}h1{font:700 %s/1 Didot;margin:90px 60px 20px;white-space:nowrap}p{font-size:26px;margin:14px 60px}</style><h1>%s</h1><p>Saturday, 11 to 2</p><p>14 Saguaro Lane</p><p style='position:absolute;left:0;bottom:60px;font-size:16px'>Ana Reyes, Saguaro Realty. Equal Housing Opportunity.</p>"
 def design(t, th, text):

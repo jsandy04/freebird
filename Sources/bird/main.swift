@@ -97,6 +97,7 @@ Task { @MainActor in
         @MainActor func finish(_ s: Double = 12) async { let e = Date().addingTimeInterval(s); while brain.busy, Date() < e { await pause(0.1) }; await pause(0.2) }
         @MainActor func journal() -> String { brain.memory.search("folder pile sorted tidy photos kitchen").joined(separator: "\n") }
 
+        var costs: [String] = []; brain.log = { if $0.hasPrefix("COST") { costs.append($0) } }
         // Two halves, so they can run side by side: bird flow ENGINE talk, bird flow ENGINE make
         let only = args.count > 1 ? args[1] : ""
         if only != "make" {
@@ -105,6 +106,7 @@ Task { @MainActor in
         expect(said.last?.contains("still on it") == true && said.last?.contains("Sorting pile") == true, "says it's working, and on what: \(said.last ?? "")")
         expect(seen("STEER") == 0 && brain.busy, "being asked doesn't disturb the job")
         await finish(); expect(brain.steps.count == 6 && before < 6 && brain.saying == "Finished.", "the job ran to the end")
+        expect(costs.count == 1 && costs[0].hasPrefix("COST done, gpt") && costs[0].range(of: #"read [1-9]\d* \([1-9]\d* again\) wrote [1-9]"#, options: .regularExpression) != nil && !costs[0].contains("Tidy"), "notes what the job took, in numbers and not words: \(costs.first ?? "nothing")")
 
         brain.hear("Tidy my folder again"); await pause(1.6); brain.hear("put the photos first"); await finish()
         expect(seen("STEER") == 1, "a real comment gets through")
@@ -143,6 +145,7 @@ Task { @MainActor in
         expect(log().contains("BROKEN") && log().contains("runs off the page") && log().contains("inputImage"), "the designer sees its page and what is wrong with it")
         expect(log().contains("EARLY") && log().contains("Not yet. Fix these first"), "a broken page can't be called finished")
         expect(file.hasSuffix("Documents/Made by Freebird/Saturday open house flyer.pdf") && pdf?.pageCount == 1 && pdf?.string?.contains("Open House") == true, "saved as a real one-page PDF, named so they can find it")
+        await pause(0.3); expect(costs.contains { $0.hasPrefix("COST done making flyer") && $0.contains("drafts, read ") }, "notes what making it took")
         brain.hear("MAKE FLYER AGAIN"); await finish(); await made(2)
         expect(told.count == 2 && told[1].0?.file == file && PDFDocument(url: URL(fileURLWithPath: file))?.string?.contains("Open Sunday") == true && brain.studio.all.count == 1, "a change updates the same file, with no copies left around")
         brain.startFresh(); brain.hear("MAKE FLYER GIVE UP"); await finish(); await made(3); expect(told.last?.0 == nil && told.last?.1.contains("Want me to try again?") == true && brain.studio.job == nil, "says so when it doesn't work out")

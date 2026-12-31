@@ -26,6 +26,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
     init(brain: Brain, voice: String) { self.brain = brain; self.voice = voice; super.init(); brain.onVoice = { [weak self] m, p in self?.event(m, p) } }
     var isReady: Bool { state == .ready }
 
+    private var since = Date()
     func open() {
         hangUp?.cancel()
         guard state == .closed else { return }
@@ -34,7 +35,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
             Task { for _ in 0..<20 { try? await Task.sleep(for: .milliseconds(300)); if self.generation != g { return }; if self.brain.signedIn { self.open(); return } } }
             return
         }
-        state = .opening; generation += 1
+        state = .opening; generation += 1; since = Date()
         let c = WKWebViewConfiguration(); c.mediaTypesRequiringUserActionForPlayback = []; c.websiteDataStore = .nonPersistent(); c.userContentController.add(Relay(self), name: "m")
         // WebRTC needs a page that belongs to a window, so it gets a tiny invisible one.
         let w = NSWindow(contentRect: .init(x: -40, y: -40, width: 8, height: 8), styleMask: .borderless, backing: .buffered, defer: false)
@@ -49,7 +50,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
         hangUp?.cancel(); watch?.cancel(); generation += 1
         if let t = thread { let b = brain; Task { _ = try? await b.voiceCall("thread/realtime/stop", ["threadId": t]) } }
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "m"); web?.loadHTMLString("", baseURL: nil); window?.orderOut(nil)
-        if state != .closed { brain.log?("VOICE closed") }
+        if state != .closed { brain.log?("VOICE closed after \(Int(Date().timeIntervalSince(since)))s") }
         web = nil; window = nil; thread = nil; state = .closed; line = nil
     }
     private func fail() { let l = line; line = nil; close(); l?.done(false) }

@@ -175,7 +175,7 @@ public final class Brain: ObservableObject {
         if busy, Safety.interrupts(text) { stop(quietly: true); begin(text + "\n(They just stopped you. Don't carry on with the old steps. Answer this first.)", shown: text); return }
         let full = names.isEmpty ? text : text + "\n(Heard by speech recognition. They may have said: \(names.joined(separator: ", ")).)"
         if let turn, let thread, let client {
-            nudged = true; nudgedAt = steps.count
+            nudged = true; nudgedAt = steps.count; bill.spoke += 1
             let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
             Task {
                 do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full]]]) }
@@ -252,7 +252,24 @@ public final class Brain: ObservableObject {
     public func startFresh() { if busy { stop() }; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
     public func rest() { if !busy && question == nil { phase = .resting } }
 
+    // MARK: What each job took
+    // Numbers only, never words, so the right model for each kind of work can be picked from real use instead of a guess.
+
+    private struct Bill { var open = false, start = Date(), tokens: JSON = [:], energy: Energy?, did: [String: Int] = [:], spoke = 0, asked = 0 }
+    private var bill = Bill()
+    private func tally(_ how: String) {
+        guard bill.open else { return }
+        bill.open = false; let b = bill, t = lastTokens, n = steps.count, took = Int(Date().timeIntervalSince(b.start))
+        Task { await refreshEnergy(); log?("COST \(how), \(model) low, \(took)s, \(n) steps, " + Self.cost(b.tokens, t, b.energy, energy) + ", spoke up \(b.spoke), asked \(b.asked), " + (b.did.isEmpty ? "just talked" : b.did.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }.joined(separator: " "))) }
+    }
+    nonisolated static func cost(_ from: JSON, _ to: JSON, _ a: Energy?, _ b: Energy?) -> String {
+        func n(_ k: String) -> Int { max(0, (to[k] as? Int ?? 0) - (from[k] as? Int ?? 0)) }
+        let plan = a.flatMap { a in b.map { "plan \(max(0, a.left - $0.left))% now \(max(0, a.weekLeft - $0.weekLeft))% week" } } ?? "plan unknown"
+        return "read \(n("inputTokens")) (\(n("cachedInputTokens")) again) wrote \(n("outputTokens")), \(plan)"
+    }
+
     private func begin(_ text: String, shown: String? = nil) {
+        tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
         studio.clear()
         starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
@@ -271,6 +288,7 @@ public final class Brain: ObservableObject {
                 if let e = energy, e.left == 0 || e.weekLeft == 0 { starting = false; outOfEnergy(); return }
                 if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
                 guard mine == attempt, let thread, let client else { return }
+                bill.tokens = lastTokens; bill.energy = energy
                 let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news()]]])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
@@ -291,13 +309,13 @@ public final class Brain: ObservableObject {
         ])
         thread = (r["thread"] as? JSON)?["id"] as? String
         guard thread != nil else { throw DeskError.server("I couldn't start a conversation.") }
-        contextTokens = 0
+        contextTokens = 0; lastTokens = [:]
     }
 
     public func stop(quietly: Bool = false) {
         if let q = question { question = nil; q.answer(.no, "stop") }
         let wasBusy = busy
-        attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true
+        tally(quietly ? "interrupted" : "stopped"); attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true
         if let turn { dead.insert(turn); interrupt(turn) }
         turn = nil
         note = nil; startedAt = nil; carriedOn = 0; if !quietly { awake.set(false) }
@@ -325,6 +343,7 @@ public final class Brain: ObservableObject {
     public var showSpot: ((CGRect, String) -> Void)?
     private func put(_ text: String, appAccess: Bool = false, press: String = "", offersAll: Bool = false, theirPart: Bool = false, _ then: @escaping (Safety.Answer, String) -> Void) {
         if let old = question { question = nil; old.answer(.no, "") }
+        bill.asked += 1
         question = Question(text: text, isAppAccess: appAccess, press: press, offersAll: offersAll, theirPart: theirPart, answer: then)
         phase = .asking
         onSay?(text, true)
@@ -399,7 +418,7 @@ public final class Brain: ObservableObject {
 
     private func work(_ name: String, _ a: JSON, _ mine: String?) async -> (Bool, String) {
         func stopped() -> Bool { turn == nil || turn != mine }
-        let title = a["title"] as? String ?? ""; lastDid = name
+        let title = a["title"] as? String ?? ""; lastDid = name; bill.did[name, default: 0] += 1
         if name == "make" {
             let step = begun(title.isEmpty ? "Getting started on it" : "Making \(title)"); defer { ended(step) }; log?("DOES make")
             return await studio.start(.init(title: title, what: a["what"] as? String ?? "", facts: a["facts"] as? String ?? "", size: a["size"] as? String ?? "flyer", files: a["files"] as? [String] ?? [], link: a["qr_link"] as? String ?? "", change: a["change_of"] as? String ?? "", then: a["then"] as? String ?? ""))
@@ -586,7 +605,7 @@ public final class Brain: ObservableObject {
 
     private func tool(_ name: String, _ a: JSON, _ done: @escaping (Bool, String) -> Void) {
         func s(_ k: String) -> String { a[k] as? String ?? "" }
-        log?("TOOL \(name) \(a)")
+        log?("TOOL \(name) \(a)"); bill.did[name, default: 0] += 1
         switch name {
         case "ask_first":
             let q = s("question"), b = s("button"); grant = nil
@@ -716,7 +735,7 @@ public final class Brain: ObservableObject {
             if nudged, savedProgress || steps.count - nudgedAt >= 4 { nudged = false }
             if (nudged || moreToDo) && !steps.isEmpty || empty, carriedOn < 15, !quietly, t["status"] as? String == "completed" {
                 let spoke = nudged, since = startedAt, behind = inBackground, moved = putBackable
-                nudged = false; moreToDo = false; carriedOn += 1; turn = nil; log?("CARRIED ON \(carriedOn)"); let job = asked, before = steps
+                nudged = false; moreToDo = false; carriedOn += 1; turn = nil; log?("CARRIED ON \(carriedOn)"); tally("carried on"); let job = asked, before = steps
                 if !final.isEmpty { onSay?(final, false) }
                 begin("(From the app: " + (empty ? "you said you would do that, but you ended your turn without doing anything, and they are sitting there waiting. Do it now. Don't announce it again.)" : spoke ? "they spoke while you were working and you stopped. If the job is not completely finished, carry on with it now from where you were. If it is finished, say so in one sentence.)" : "you said there is more to do. Carry on with the same job right now, without asking or greeting them, until all of it is finished.)"), shown: job)
                 steps = before; startedAt = since; putBackable = moved; if behind { inBackground = true; hands.quiet = true }
@@ -733,11 +752,11 @@ public final class Brain: ObservableObject {
                 }
                 // Silence is not success. It once told someone "All done" when it had done nothing at all.
                 if final.isEmpty { saying = steps.isEmpty ? "I'm listening. Go ahead." : "I've stopped there. Tell me what you'd like next." } else { saying = final }
-                phase = .done; onSay?(saying, true)
-            case "interrupted": if phase != .done { saying = "Okay, stopped."; phase = .done }
+                phase = .done; tally("done"); onSay?(saying, true)
+            case "interrupted": tally("stopped"); if phase != .done { saying = "Okay, stopped."; phase = .done }
             default:
                 let e = (t["error"] as? JSON)?["message"] as? String ?? ""
-                log?("FAILED \(t["error"] ?? "")")
+                log?("FAILED \(t["error"] ?? "")"); tally("failed")
                 if e.localizedCaseInsensitiveContains("usage limit") || e.localizedCaseInsensitiveContains("rate limit") { outOfEnergy() }
                 else { trouble("Something went wrong on my end. Ask me again in a moment.") }
             }
@@ -759,7 +778,7 @@ public final class Brain: ObservableObject {
         }
         trouble("I've used up what your ChatGPT plan allows for now. I'll be back \(when).")
     }
-    private func trouble(_ s: String) { log?("TROUBLE \(s)"); saying = s; phase = .trouble; onSay?(s, true) }
+    private func trouble(_ s: String) { log?("TROUBLE \(s)"); tally("failed"); saying = s; phase = .trouble; onSay?(s, true) }
     private func plain(_ e: Error) -> String { log?("ERROR \(e)"); return (e as? DeskError).flatMap { if case .server = $0 { return nil } else { return $0.errorDescription } } ?? "Something went wrong on my end. Ask me again in a moment." }
 }
 

@@ -6,7 +6,7 @@ public enum Report {
     private static var file: URL { folder.appending(path: "log.txt") }
     private static let line = DispatchQueue(label: "freebird.log")
     public static func note(_ s: String) {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMM d HH:mm:ss"; let l = f.string(from: Date()) + "  " + Safety.scrub(String(s.prefix(220))).replacingOccurrences(of: "\n", with: " ") + "\n"
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMM d HH:mm:ss"; let l = f.string(from: Date()) + "  " + Safety.scrub(String(s.prefix(340))).replacingOccurrences(of: "\n", with: " ") + "\n"
         line.async {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var d = (try? Data(contentsOf: file)) ?? Data(); if d.count > 300_000 { d = d.suffix(150_000) }
@@ -19,7 +19,7 @@ public enum Report {
         let days = ((try? FileManager.default.contentsOfDirectory(atPath: m.folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.sorted().suffix(3)
         var s = "Freebird report, version \(version), \(ProcessInfo.processInfo.operatingSystemVersionString), \(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB\n\nThis has what you asked lately and what it answered. Read it over before you send it to anyone.\n\n"
         for d in days { s += ((try? String(contentsOf: m.folder.appending(path: "journal/" + d), encoding: .utf8)) ?? "") + "\n" }
-        s += "\n---- What the app did ----\n" + ((try? String(contentsOf: file, encoding: .utf8)) ?? "").suffix(40_000)
+        s += "\n---- What the app did ----\n" + ((try? String(contentsOf: file, encoding: .utf8)) ?? "").suffix(160_000)
         let out = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0].appending(path: "Freebird report.txt")
         try s.write(to: out, atomically: true, encoding: .utf8); return out
     }
