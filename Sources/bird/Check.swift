@@ -303,7 +303,7 @@ import FreebirdCore
 
     // Patience
     func wait(_ s: String, yesNo: Bool = false, first: Bool = false, until: Bool = false) -> Double { Patience.seconds(heard: s, yesNo: yesNo, gettingToKnow: first, untilDone: until) }
-    expect(wait("I sell houses in Sun City") >= 4 && wait("I sell houses in Sun City", first: true) >= 6, "a finished thought still gets time")
+    expect(wait("I sell houses in Tucson") >= 4 && wait("I sell houses in Tucson", first: true) >= 6, "a finished thought still gets time")
     for s in ["I sell houses and", "well um", "I mostly do, like,", "so what I need is"] { expect(wait(s) >= 9, "an unfinished thought gets longer: \(s)") }
     expect(wait("") >= 20 && wait("", first: true) >= 45, "nobody is rushed to start")
     expect(wait("yes", yesNo: true) < 2 && wait("stop") < 1 && wait("I sell houses", until: true) > 60, "quick for yes and stop, and never on its own when asked to wait")
