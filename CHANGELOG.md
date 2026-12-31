@@ -15,12 +15,15 @@
 - It can rest the mouse on something to see what it is or read the exact number on a chart, drag things, scroll just one little list, and double-click a spot.
 - **It checks every click.** If nothing on the screen changed, it's told, and it can't press the same dead spot a third time. If something came up over the spot after it looked, it stops and looks again instead of clicking that.
 - **The lock reads painted buttons.** A Send or Buy button that is only part of a picture has no name to go by. Your Mac now reads the words on it before the click, so it needs your yes like any other.
+- **A button with no name isn't pressed on a hunch.** It has to look and say what it is first. Any words painted on it are read too.
+- Dropping something on a painted Send button or onto the Trash needs your yes, the same as clicking it.
+- When it can already see everything it needs, it does the steps in one go. Three chess moves on a real board: 17 seconds instead of 24.
 - "Show me how" works on these screens too.
 - If you skipped letting it see the screen, there's now a way back: click the little bird, then **Let me see the screen better**.
 
 ### It reads up while it works
 
-- On a program or site it doesn't know, it reads the help pages while its hands keep going, and what it finds arrives in the middle of the job. It keeps the short version for 60 days, so next time it already knows. You can see and clear these in Settings, under Connections. It asks about the program and never about you, and the screen always wins over what a page says.
+- On a program or site it doesn't know, it reads the help pages while its hands keep going, and what it finds arrives in the middle of the job. It keeps the short version for 60 days, so next time it already knows. You can see and clear these in Settings, under Connections. A question with a name, a number or an address in it isn't sent. It can only read about what is open, nothing it reads can leave a web address behind, and the screen always wins over what a page says.
 
 ### Point at it
 
@@ -41,7 +44,7 @@
 
 ### For developers
 
-- `bird eyes` works painted practice pages (`scripts/board-site.py`) from pictures alone: all 64 squares of a chess board, dragging, painted buttons, pop-ups. `eyes … again 5` repeats the first press on a new page. `bird ask --shot FILE` saves what the page looked like at the end, and `FREEBIRD_RAW=1` prints what each step was told to do.
+- `bird eyes` works painted practice pages (`scripts/board-site.py`) from pictures alone: all 64 squares of a chess board, dragging, painted buttons, pop-ups. Run it by itself, since it uses the real mouse. `--browser com.google.Chrome` tries another browser. `eyes … again 5` repeats the first press on a new page. `bird ask --shot FILE` saves what the page looked like at the end, and `FREEBIRD_RAW=1` prints what each step was told to do.
 - `bird teach` runs a lesson on a hard practice page (`scripts/dash-site.py`), `bird sight` counts what it can see of any page without printing its words, and `bird ears her` and `bird ears him` can run side by side.
 
 ## 0.6.1 (December 31, 2026)

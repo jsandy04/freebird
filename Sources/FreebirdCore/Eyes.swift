@@ -38,6 +38,15 @@ public enum Eyes {
         all.filter { $0.box.insetBy(dx: -room.width, dy: -room.height).contains(p) }.sorted { abs($0.box.midX - p.x) + abs($0.box.midY - p.y) < abs($1.box.midX - p.x) + abs($1.box.midY - p.y) }.map(\.text)
     }
 
+    /// Whether a spot and some words are on the same painted button: the same color all the way across. Wide buttons have their words far from the edge.
+    static func sameSurface(_ i: CGImage, from p: CGPoint, to b: CGRect) -> Bool {
+        let y = Int(p.y), a = Int(min(p.x, b.maxX)), z = Int(max(p.x, b.minX)); guard p.x < b.minX || p.x > b.maxX, y >= 0, y < i.height, a >= 0, z <= i.width, z - a > 2, let c = i.cropping(to: CGRect(x: a, y: y, width: z - a, height: 1)), let t = trace(c, w: z - a, h: 1) else { return false }
+        let at = (p.x < b.minX ? 0 : t.w - 1) * 4, me = (Int(t.dots[at]), Int(t.dots[at + 1]), Int(t.dots[at + 2]))
+        if min(me.0, me.1, me.2) > 236 { return false }       // plain white is the page, not a button
+        var off = 0; for x in 0..<t.w { if abs(Int(t.dots[x * 4]) - me.0) > 24 || abs(Int(t.dots[x * 4 + 1]) - me.1) > 24 || abs(Int(t.dots[x * 4 + 2]) - me.2) > 24 { off += 1 } }
+        return Double(off) / Double(t.w) < 0.03
+    }
+
     // MARK: Before and after
 
     /// A picture boiled down to little squares, just enough to tell whether something changed.

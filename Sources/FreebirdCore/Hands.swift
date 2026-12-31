@@ -171,12 +171,12 @@ public final class Hands: @unchecked Sendable {
         items = [:]; host = ""; address = nil; plain = .init()
         let top = node(w), area = top.frame
         let want = find.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
-        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = [], busy = false, letters = 0, empty: CGFloat = 0, pageArea = CGRect.zero
+        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = [], busy = false, letters = 0, empty: CGFloat = 0, bare: CGFloat = 0, pageArea = CGRect.zero
 
         func hit(_ s: String) -> Bool { let l = s.lowercased(); return !want.isEmpty && want.allSatisfy(l.contains) }
         func flush() { let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { lines.append(("\"" + String(t.prefix(600)) + "\"", hit(t))) }; text = "" }
         func add(_ e: AXUIElement, _ n: Node, _ kind: String, _ label: String, web: Bool, extra: String = "") {
-            flush(); count += 1
+            flush(); count += 1; if kind == "row" { letters += label.count }
             let secure = n.sub == kAXSecureTextFieldSubrole
             items[count] = Item(el: e, role: kind, label: label, frame: n.frame, secure: secure, web: web)
             var s = "\(count) \(kind) \"\(label.prefix(160))\""
@@ -194,7 +194,10 @@ public final class Hands: @unchecked Sendable {
             // How much there is to read, and how much is only a picture. The browser's own buttons don't count.
             if web || !Comfort.browsers.contains(appID), onScreen {
                 letters += n.role == kAXStaticTextRole ? n.value.count : n.title.count + n.desc.count
-                if n.kids.isEmpty, n.role != kAXStaticTextRole, n.title.isEmpty, n.value.isEmpty { let f = n.frame.intersection(area); if !f.isNull, f.width > 180, f.height > 80 { empty = max(empty, f.width * f.height) } }
+                // An empty list or an empty page to write on is empty, not a picture.
+                if n.kids.isEmpty, n.title.isEmpty, n.value.isEmpty, ![kAXStaticTextRole, kAXTextAreaRole, kAXTextFieldRole, kAXOutlineRole, kAXTableRole, kAXListRole, kAXScrollAreaRole, kAXBrowserRole, kAXRowRole].contains(n.role) {
+                    let f = n.frame.intersection(area); if !f.isNull, f.width > 180, f.height > 80 { empty = max(empty, f.width * f.height); if n.desc.isEmpty { bare = max(bare, f.width * f.height) } }
+                }
             }
             if n.role == "AXWebArea", pageArea.isEmpty { page = n.frame; pageArea = n.frame.intersection(area) }
             switch n.role {
@@ -226,10 +229,10 @@ public final class Hands: @unchecked Sendable {
         walk(w, 0, web: false, inTabs: false)
         for m in (get(AXUIElementCreateApplication(pid), kAXChildrenAttribute) as? [AXUIElement] ?? []) where str(m, kAXRoleAttribute) == kAXMenuRole { walk(m, 1, web: false, inTabs: false) }
         flush()
-        let room = pageArea.isNull || pageArea.isEmpty ? area : pageArea, share = empty / max(1, room.width * room.height)
+        let room = pageArea.isNull || pageArea.isEmpty ? area : pageArea, whole = max(1, room.width * room.height), share = empty / whole
         plain.nameless = items.filter { ["button", "link", "menu button", "tab", "switch", "checkbox"].contains($0.value.role) && ($0.value.web || !Comfort.browsers.contains(appID)) && $0.value.label.trimmingCharacters(in: .whitespaces).isEmpty && $0.value.frame.width > 6 && $0.value.frame.intersects(area) }.map(\.key).sorted()
         plain.blank = share > 0.12
-        plain.blind = !busy && room.width > 260 && room.height > 180 && (share > 0.3 && letters < 400 || letters < 40 && items.values.filter { $0.web || !Comfort.browsers.contains(appID) }.count < 4)
+        plain.blind = !busy && room.width > 260 && room.height > 180 && (bare / whole > 0.3 && letters < 400 || letters < 40 && (share > 0 || !pageArea.isEmpty) && items.values.filter { $0.web || !Comfort.browsers.contains(appID) }.count < 4)
 
         var out = "\(appName) window: \(top.title)\n"
         if tabs.count > 12 { out += "(\(tabs.count) tabs open. Use look with find to locate one by name.)\n" }
@@ -334,21 +337,21 @@ public final class Hands: @unchecked Sendable {
     }
     /// Brings a tab up and reads where it is.
     public func visit(_ t: Tab) async -> URL? {
-        AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(300))
+        shot = nil; AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(300))
         guard let now = tabs().first(where: \.on), now.title == t.title else { return nil }
         _ = look(); return address
     }
     /// Closes one tab, after making sure the one that came up is the one that was meant.
     public func close(_ t: Tab) async -> Bool {
         let n = tabs().count; guard n > 1 else { return false }       // the last one would close the window
-        AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(260))
+        shot = nil; AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(260))
         guard let now = tabs().first(where: \.on), now.title == t.title else { return false }
         key("cmd+w"); for _ in 0..<12 { try? await Task.sleep(for: .milliseconds(120)); if tabs().count < n { return true } }
         return false
     }
     /// Goes to another page in the tab that's already there.
     public func go(_ u: URL) async -> Bool {
-        guard key("cmd+l") else { return false }; try? await Task.sleep(for: .milliseconds(180))
+        guard key("cmd+l") else { return false }; shot = nil; try? await Task.sleep(for: .milliseconds(180))
         await write(u.absoluteString); try? await Task.sleep(for: .milliseconds(80)); key("forwarddelete"); key("return")       // so the browser's own guess at the rest is dropped
         try? await Task.sleep(for: .milliseconds(500)); await settle(); _ = look(); return host == (u.host ?? "")
     }
@@ -635,12 +638,23 @@ public final class Hands: @unchecked Sendable {
             }
             if let a = cut(shot.whole, shot.dots, 44, 44), let b = cut(now.image, now.dots, 44, 44), !Eyes.same(a.0, b.0) { r.same = false }
             // Bigger letters are read better, so small ones are blown up first.
-            if let (c, m) = cut(now.image, now.dots, 340, 100) {
-                let up = max(1, 2.5 / now.dots), big = Eyes.draw(c, part: CGRect(x: 0, y: 0, width: c.width, height: c.height), w: Int(CGFloat(c.width) * up), h: Int(CGFloat(c.height) * up), numbers: []) ?? c, k = now.dots * up
-                r.words += Eyes.words(at: CGPoint(x: m.x * up, y: m.y * up), in: Eyes.read(big), room: CGSize(width: 34 * k, height: 14 * k))
-            }
+            // For a drag, only where it's put down matters.
+            if s.kind == .drag, !end { continue }
+            if let (c, m) = cut(now.image, now.dots, 900, 100) { r.words += Self.wordsOn(c, at: m, dots: now.dots) }
         }
         return r
+    }
+    private static func wordsOn(_ c: CGImage, at m: CGPoint, dots: CGFloat) -> [String] {
+        let up = max(1, 2.5 / dots), big = Eyes.draw(c, part: CGRect(x: 0, y: 0, width: c.width, height: c.height), w: Int(CGFloat(c.width) * up), h: Int(CGFloat(c.height) * up), numbers: []) ?? c, k = dots * up, p = CGPoint(x: m.x * up, y: m.y * up), all = Eyes.read(big)
+        let near = Eyes.words(at: p, in: all, room: CGSize(width: 34 * k, height: 14 * k))
+        return near + all.filter { w in !near.contains(w.text) && w.box.insetBy(dx: 0, dy: -14 * k).minY <= p.y && w.box.insetBy(dx: 0, dy: -14 * k).maxY >= p.y && Eyes.sameSurface(big, from: p, to: w.box) }.map(\.text)
+    }
+    /// The words painted on a numbered button that has no name of its own.
+    public func painted(on i: Int) async -> [String] {
+        guard let it = items[i], let now = try? await capture() else { return [] }
+        let f = node(it.el).frame, k = now.dots, b = CGRect(x: (f.minX - now.frame.minX) * k, y: (f.minY - now.frame.minY) * k, width: f.width * k, height: f.height * k).insetBy(dx: -2 * k, dy: -2 * k).integral.intersection(CGRect(x: 0, y: 0, width: now.image.width, height: now.image.height))
+        guard !b.isNull, b.width > 8, b.height > 8, let c = now.image.cropping(to: b) else { return [] }
+        let up = max(1, 2.5 / k); return Eyes.read(Eyes.draw(c, part: CGRect(x: 0, y: 0, width: c.width, height: c.height), w: Int(CGFloat(c.width) * up), h: Int(CGFloat(c.height) * up), numbers: []) ?? c).map(\.text)
     }
     /// The window boiled down, to tell afterward whether anything happened.
     public struct Glance: Sendable { let trace: Eyes.Trace, frame: CGRect }
@@ -721,7 +735,7 @@ public final class Hands: @unchecked Sendable {
         return r
     }
     /// What is at a spot in the latest picture: its label and kind.
-    public func under(_ s: Step) -> (label: String, role: String, code: String)? {
+    public func under(_ s: Step) -> (label: String, role: String, code: String)? {        // for a drag, where it is put down
         guard let p = spot(s, end: s.kind == .drag) else { return nil }
         var e: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), Float(p.x), Float(p.y), &e) == .success, var at = e else { return nil }
@@ -838,7 +852,11 @@ public final class Hands: @unchecked Sendable {
     private func capture() async throws -> (image: CGImage, frame: CGRect, dots: CGFloat) {
         guard Self.maySee else { throw Failure("Pictures of the screen aren't allowed on this Mac yet. Work from the text.") }
         let all = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true), mine = all.windows.filter { $0.owningApplication?.processID == pid && $0.windowLayer == 0 }, now = window().map { node($0).frame }
-        guard let w = mine.first(where: { w in now.map { abs($0.minX - w.frame.minX) < 3 && abs($0.minY - w.frame.minY) < 3 && abs($0.width - w.frame.width) < 3 && abs($0.height - w.frame.height) < 3 } ?? false }) ?? mine.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { throw Failure("There is no window to see.") }
+        let fits = mine.filter { w in now.map { abs($0.minX - w.frame.minX) < 3 && abs($0.minY - w.frame.minY) < 3 && abs($0.width - w.frame.width) < 3 && abs($0.height - w.frame.height) < 3 } ?? false }
+        // Two windows can lie exactly on top of each other, so take the one in front. And never settle for a different window than the one the names came from.
+        let front = fits.count < 2 ? [] : ((CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []).compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
+        let first = front.lazy.compactMap { id in fits.first { $0.windowID == id } }.first ?? fits.first
+        guard let w = first ?? (mine.count == 1 ? mine.first : nil) else { throw Failure(mine.isEmpty ? "There is no window to see." : "Another window of this app is in the way, so a picture could show the wrong one. Bring up the right window first, or work from the text.") }
         let c = SCStreamConfiguration(), f = SCContentFilter(desktopIndependentWindow: w), k = CGFloat(max(1, f.pointPixelScale)); c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); c.showsCursor = false
         return (try await SCScreenshotManager.captureImage(contentFilter: f, configuration: c), w.frame, k)
     }
@@ -848,6 +866,7 @@ public final class Hands: @unchecked Sendable {
     public func picture(part: CGRect? = nil) async throws -> Seen {
         let now = try await capture(); var area = now.frame, zoomed = false
         if let part, let shot {
+            guard abs(now.frame.width - shot.window.width) < 2, abs(now.frame.height - shot.window.height) < 2 else { throw Failure("The window changed size since that picture. Take a new one of the whole window first.") }
             let r = CGRect(x: shot.part.minX + part.minX / shot.scale + now.frame.minX - shot.window.minX, y: shot.part.minY + part.minY / shot.scale + now.frame.minY - shot.window.minY, width: part.width / shot.scale, height: part.height / shot.scale)
             let wide = r.insetBy(dx: min(0, (r.width - 120) / 2), dy: min(0, (r.height - 90) / 2)).intersection(now.frame)
             guard !wide.isNull, wide.width > 20, wide.height > 20 else { throw Failure("That part isn't in the latest picture. Leave part empty to see the whole window.") }

@@ -137,12 +137,15 @@ public enum Safety {
     }
 
     /// For a spot in a picture, where there is no button to ask: the words painted on it, and what the AI believes it is. Either one is enough to need a yes.
-    public static func painted(_ words: [String], called: String, role: String = "spot", host: String = "", draft: Bool = false) -> String? {
-        for w in words where commits(label: w, role: "button", web: true, draft: draft) { return w }
+    public static func painted(_ words: [String], called: String, host: String = "", app: String = "", draft: Bool = false) -> String? {
+        for w in words where commits(label: w, role: "button", web: true, draft: draft) || overwrites(label: w, app: app) || flips(role: "button", label: w, host: host) { return w }
         let c = called.replacingOccurrences(of: #"(?i)^\s*(the|a|an|its|their|this|that)\s+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines); guard !c.isEmpty else { return nil }
         // "The post button" commits them. "The third post" is only something to look at.
         let button = has(#"\b(button|icon|arrow|symbol|sign|link)\b"#, c)
         if commits(label: c.replacingOccurrences(of: #"(?i)\b(button|icon|symbol|link)\b"#, with: "", options: .regularExpression), role: "button", web: true, draft: draft), button || has(strong, c) || c.split(separator: " ").count <= 1 { return c }
+        // "Post update" and "share photo" are things to do. "The post title box" is only a place.
+        if has("^" + onButtons, c), !has(everyday, c), !has(#"\b(tab|field|box|title|list|page|chart|row|column|street|avenue|road|history|details|number|menu|calendar|heading|section|cover)$"#, c) { return c }
+        if overwrites(label: c, app: app) { return c }
         if has(#"\b(paper ?(air)?plane|trash|garbage|rubbish|waste ?basket|recycle bin)\b"#, c) { return c }
         if has(#"\b(switch|toggle|on.?off)\b"#, c), flips(role: "switch", label: "", host: host) { return c }
         return nil
@@ -150,9 +153,11 @@ public enum Safety {
 
     /// Places where a little switch with no words on it starts spending money, or changes what everyone else sees.
     private static let switchesMatter = ["business.facebook.com", "adsmanager.facebook.com", "ads.google.com", "analytics.google.com", "ads.tiktok.com", "ads.microsoft.com", "ads.linkedin.com", "ads.pinterest.com", "ads.reddit.com", "ads.x.com", "ads.nextdoor.com"]
+    /// Set only by the tester, to treat a practice page as one of those places.
+    nonisolated(unsafe) public static var alsoMatters: [String] = []
     /// The lock goes by words, and these switches often have none. Checkboxes that only pick a row are fine.
     public static func flips(role: String, label: String, host: String) -> Bool {
-        let h = host.lowercased(); guard switchesMatter.contains(where: { h == $0 || h.hasSuffix("." + $0) }) else { return false }
+        let h = host.lowercased(); guard (switchesMatter + alsoMatters).contains(where: { h == $0 || h.hasSuffix("." + $0) }) else { return false }
         return role == "switch" || role == "checkbox" && label.trimmingCharacters(in: .whitespaces).isEmpty || has(#"\bon ?(/|or) ?off\b|\bturn(ed)? (it )?(on|off)\b|\b(activate|deactivate|pause|resume|enable|disable|unpause)\b"#, label)
     }
 

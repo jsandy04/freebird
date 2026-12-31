@@ -21,8 +21,10 @@ public final class Guides: ObservableObject {
     /// The same question about the same place, already answered.
     public func answer(_ on: String, _ question: String, now: Date = Date()) -> Note? { about(on, now: now).first { Self.alike($0.question, question) } }
     /// Only the words. No web addresses, so nothing it read can send it somewhere later, and cut at the end of a sentence.
-    nonisolated static func plain(_ s: String) -> String {
+    nonisolated public static func plain(_ s: String) -> String {
         var t = s.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression).replacingOccurrences(of: #"(https?://|www\.)\S+"#, with: "", options: .regularExpression).replacingOccurrences(of: "**", with: "")
+        // Nor by a bare address, an email or a phone number. And nothing in it can look like a note from the app, which is always in round brackets.
+        t = t.replacingOccurrences(of: #"\S+@\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)|\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|app|dev|info|biz|xyz|site|online|example|ru|cn|top|shop|me|us|uk)\b|\+?\d[\d ().-]{7,}\d"#, with: "", options: [.regularExpression, .caseInsensitive]).replacingOccurrences(of: "(", with: "[").replacingOccurrences(of: ")", with: "]")
         t = Safety.scrub(t.trimmingCharacters(in: .whitespacesAndNewlines)); guard t.count > letters else { return t }
         let cut = String(t.prefix(letters)); return cut.lastIndex(where: { ".!?\n".contains($0) }).map { String(cut[...$0]) } ?? cut
     }
@@ -34,7 +36,12 @@ public final class Guides: ObservableObject {
     /// One name for a place: the main part of a web address, or a program's name. nil-like when it's a private address, which no help page knows about.
     nonisolated public static func key(_ s: String) -> String {
         var t = s.lowercased().trimmingCharacters(in: .whitespacesAndNewlines); if let r = t.range(of: "://") { t = String(t[r.upperBound...]) }
-        guard t.contains("."), !t.contains(" ") else { return String(t.filter { $0.isLetter || $0.isNumber || $0 == " " }.prefix(40)).trimmingCharacters(in: .whitespaces) }
+        guard t.contains("."), !t.contains(" ") else {
+            // A program's name. Not a computer's, and not something with a person's number in it.
+            guard !["localhost", "intranet", "router"].contains(t), !t.contains(":"), t.range(of: #"\d{3,}|\d+\.\d+|@"#, options: .regularExpression) == nil else { return "" }
+            return String(t.filter { $0.isLetter || $0.isNumber || $0 == " " }.prefix(40)).trimmingCharacters(in: .whitespaces)
+        }
+        guard !t.contains("@") else { return "" }
         let host = t.split(whereSeparator: { "/:?#".contains($0) }).first.map(String.init) ?? "", p = host.split(separator: ".").map(String.init)
         guard isPublic(host) else { return "" }
         // analytics.google.com and docs.google.com are different programs. acme.monday.com and monday.com are the same one.
@@ -43,8 +50,17 @@ public final class Guides: ObservableObject {
     }
     /// Pages on this Mac or inside someone's office have no public help, and their names are nobody's business.
     nonisolated static func isPublic(_ host: String) -> Bool {
-        let h = host.lowercased(); guard h.contains("."), !h.hasSuffix(".local"), !h.hasSuffix(".internal"), !h.hasSuffix(".lan"), !h.hasSuffix(".home"), h != "localhost" else { return false }
+        let h = host.lowercased(); guard h.contains("."), ![".local", ".localdomain", ".internal", ".intranet", ".corp", ".lan", ".home", ".home.arpa", ".private", ".ts.net"].contains(where: h.hasSuffix), h != "localhost" else { return false }
         return h.range(of: #"^\d+(\.\d+){3}$"#, options: .regularExpression) == nil
+    }
+    /// A question about the program, and nothing else. Names, numbers and addresses have no business in a web search, and a page could be trying to get them out.
+    nonisolated public static func aboutProgram(_ q: String, on: String) -> Bool {
+        guard q.count <= 160, q.range(of: #"@|\$|\d{3,}|://|\n"#, options: .regularExpression) == nil else { return false }
+        let known = Set((on + " " + key(on)).lowercased().split { !$0.isLetter }.map(String.init) + ["i", "google", "facebook", "instagram", "meta", "microsoft", "apple", "excel", "word", "mac", "safari", "chrome", "canva", "mls"])
+        // Quoted words are the names of buttons. Anything else with a capital in the middle of a sentence is probably somebody or somewhere.
+        let bare = q.replacingOccurrences(of: #"["“'‘][^"”'’]{1,30}["”'’]"#, with: "", options: .regularExpression)
+        let w = bare.split(separator: " ").map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
+        return w.dropFirst().allSatisfy { !($0.first?.isUppercase ?? false) || known.contains($0.lowercased()) || $0.count <= 4 && $0 == $0.uppercased() }
     }
     nonisolated static func alike(_ a: String, _ b: String) -> Bool {
         let small: Set = ["how", "do", "does", "you", "the", "a", "an", "to", "in", "on", "of", "is", "are", "where", "what", "i", "it", "and", "for", "with"]

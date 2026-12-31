@@ -472,7 +472,7 @@ public final class Brain: ObservableObject {
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
         studio.clear(); askOnce = false; typed = ""; toShow = nil; unanswered = nil
-        if from != .sameJob { filing.latest = nil; triedSite = []; readUps = 0; whisper = ""; dud = nil; wobbles = 0; stoppedJob = nil; choices = []; ours = nil }
+        if from != .sameJob { filing.latest = nil; triedSite = []; readUps = 0; whisper = ""; dud = nil; jobNumber += 1; wobbles = 0; stoppedJob = nil; choices = []; ours = nil }
         starting = true; early = nil; earlyHanded = []; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; if from == .person, saved == asked { saved = nil }; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
@@ -1102,7 +1102,7 @@ public final class Brain: ObservableObject {
             let t = await Task.detached { h.look(find: f) }.value
             return (true, h.plain.blind ? t + "\n" + (await view()) : t) }       // nothing to find by name here, so it gets to see it
 
-        let step = begun(title); var untouched = name == "take_picture"; defer { ended(step); if !untouched { grant = nil } }
+        let step = begun(title); defer { ended(step); if name != "take_picture" { grant = nil } }
         log?("DOES \(name) \(title)" + (name == "act" ? " [" + (a["steps"] as? [JSON] ?? []).map { $0["do"] as? String ?? "?" }.joined(separator: " ") + "]" : ""))
         if Self.telling, name == "act" { log?("STEPS \((a["steps"] as? [JSON] ?? []).map { "\($0["do"] ?? "") on:\($0["on"] ?? "") \($0["text"] ?? "")" })") }
         let h = hands
@@ -1129,7 +1129,7 @@ public final class Brain: ObservableObject {
                 if !inBackground, let i = hands.selected() { await point?(i, title) }
                 return (true, "It is selected in Finder now. Now on screen:\n" + s)
             case "open_app", "open_page":
-                var page: URL?
+                var page: URL?; dud = nil
                 if name == "open_page" {
                     var s = a["address"] as? String ?? ""; if !s.contains("://") { s = "https://" + s }
                     guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else { return (false, "That isn't a web address.") }
@@ -1176,11 +1176,17 @@ public final class Brain: ObservableObject {
                     // Working from a picture: make sure the spot is still what it was, and read what's painted there.
                     let eye = s.byEye; if eye { byEye = true }
                     var close = Hands.Close()
+                    // A button with no name: it has to say what it is, and any words painted on it are read. Before, only a guess from the page's code stood in the way.
+                    if let on = s.on, [.click, .double_click].contains(s.kind), let it = hands.item(on), ["button", "link", "menu button"].contains(it.role), it.label.trimmingCharacters(in: .whitespaces).isEmpty, Hands.maySee {
+                        close.words = await hands.painted(on: on)
+                        if s.text.trimmingCharacters(in: .whitespaces).isEmpty, close.words.isEmpty { return (false, "Stopped before step \(n + 1). Number \(on) has no name, so say what it is in text, such as the funnel. If you don't know, look: here it is with its number. " + (await view(picture: true))) }
+                    }
                     if eye, s.kind != .hover_at {
                         close = await hands.closeLook(s)
                         // No look, no click. Otherwise a painted Send button could slip by unread.
                         guard close.checked else { return (false, "Stopped before step \(n + 1), and nothing was pressed: that spot isn't in the latest picture, or the window changed size since. Choose again from this one. " + (await view(picture: true))) }
-                        if !close.same, wobbles < 2 { wobbles += 1; untouched = n == 0; log?("MOVED under it"); return (false, "Stopped before step \(n + 1), and nothing was pressed: that spot doesn't look the way it did in your picture. Here is how it looks now, so choose again. " + (await view(picture: true))) }
+                        // Never pressed anyway, however often it happens. What is there now could be something else, so any yes is asked for again too.
+                        if !close.same { wobbles += 1; log?("MOVED under it"); return (false, "Stopped before step \(n + 1), and nothing was pressed: that spot doesn't look the way it did in your picture. " + (wobbles > 2 ? "It keeps changing by itself, so use another way: the menus, the keyboard, or a part of it that holds still. " : "") + "Here is how it looks now, so choose again. " + (await view(picture: true))) }
                         wobbles = 0
                         if (Eyes.place(s.text)?.name ?? "").isEmpty, close.words.isEmpty, hands.under(s)?.label.isEmpty ?? true { return (false, "Stopped before step \(n + 1). Say what is at that spot too, after the numbers, such as 412,300 the funnel.") }
                     }
@@ -1220,6 +1226,7 @@ public final class Brain: ObservableObject {
                     if [.key, .menu, .click, .double_click, .click_at, .drag].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
                 await hands.settle(); if byEye || hands.plain.blind { await hands.still() }
+                if list.contains(where: { ![.click, .double_click, .click_at].contains($0.kind) }) { dud = nil }
                 // Did anything happen? It should never have to guess, and never press the same dead spot over and over.
                 if let before, let p = pressed {
                     var did = true; if let now = await hands.glance() { did = Hands.happened(before, now, near: p) }
@@ -1279,26 +1286,30 @@ public final class Brain: ObservableObject {
     }
 
     public private(set) lazy var guides = Guides(memory.folder)
-    private var reading: Task<Void, Never>?, readUps = 0, whisper = ""
-    private func stopReading() { reading?.cancel(); reading = nil; whisper = "" }
+    /// The number of the job a lookup was for. It goes up when they ask for something new, not when the app carries on with the same job.
+    private var reading: (task: Task<Void, Never>, job: Int, id: UUID)?, readUps = 0, whisper = "", jobNumber = 0
+    private func stopReading() { reading?.task.cancel(); reading = nil; whisper = "" }
     /// Finds out how something is done while the hands keep working. What it learns comes along with the next thing they do, and is kept for next time.
     private func readUp(_ on: String, _ question: String) -> (Bool, String) {
         let q = Safety.scrub(question.trimmingCharacters(in: .whitespacesAndNewlines)), k = Guides.key(on)
         guard !k.isEmpty else { return (false, "That's a private page, so there's no public help for it. Work from what's on the screen.") }
-        guard q.count > 5 else { return (false, "Say what you want to know how to do.") }
+        guard q.count > 5, Guides.aboutProgram(q, on: on) else { return (false, "Ask about the program only, in one short plain question. No names, numbers, addresses or anything of theirs, and put the names of buttons in quotes.") }
+        // Only what is open, or a program on this Mac. Otherwise one page could plant notes about another.
+        guard stayHome || k == Guides.key(hands.host) || !k.contains(".") && (k == Guides.key(hands.appName) || Hands.find(on) != nil) else { return (false, "Open it first, then read up on it. You can only read about what you're working in.") }
         if let n = guides.answer(on, q) { log?("READ it before"); return (true, Guides.say([n])) }
-        guard reading == nil else { return (false, "You're already reading something. Carry on, and it comes by itself.") }
+        if let r = reading { guard r.job != jobNumber else { return (false, "You're already reading something. Carry on, and it comes by itself.") }; stopReading() }        // left over from the last job
         guard readUps < 2, (energy?.least ?? 100) > 12 else { return (false, "That's enough reading for one job. Go by what's on the screen.") }
-        readUps += 1; log?("READS UP on \(k)"); let mine = attempt
-        reading = Task { [weak self] in
+        readUps += 1; log?("READS UP on \(k)"); let mine = jobNumber, id = UUID()
+        let t = Task { [weak self] in
             guard let s = self else { return }
             let r = await s.searchWeb("How is this done in \(k): \(q) Go by its own help pages, for the version people have now. Give the steps in order, with the exact names of the buttons, where each one is on the page, and what its icon looks like if it has no name. Say what is easy to get wrong.")
-            guard !Task.isCancelled else { return }; s.reading = nil
-            guard r.0 else { if s.attempt == mine, s.busy { s.whisper = "(You were reading about \(k), but found nothing you can rely on. Go by the screen.)" }; return }
+            guard !Task.isCancelled, s.reading?.id == id else { return }; s.reading = nil
+            guard r.0 else { if s.jobNumber == mine, s.busy { s.whisper = "(You were reading about \(k), but found nothing you can rely on. Go by the screen.)" }; return }
             let text = r.1.split(separator: "\n", maxSplits: 1).last.map(String.init) ?? r.1
             s.guides.keep(on: k, question: q, text: text); s.log?("READ UP on \(k), \(text.count) letters")
-            if s.attempt == mine, s.busy { s.whisper = "(What you were reading about has come in. " + Guides.say([.init(on: k, question: q, text: Guides.plain(text), read: Date())]) + ")" }
+            if s.jobNumber == mine, s.busy { s.whisper = "(What you were reading about has come in.) " + Guides.say([.init(on: k, question: q, text: Guides.plain(text), read: Date())]) }
         }
+        reading = (t, mine, id)
         return (true, "Reading about it now. Don't wait: carry on with the screen, and what you find comes along with one of your next steps. If you can't go on without it, take_picture and look at one part closer first.")
     }
 
@@ -1412,20 +1423,21 @@ public final class Brain: ObservableObject {
             if i.label.trimmingCharacters(in: .whitespaces).isEmpty {
                 // Most are arrows and icons for looking around. It only matters if something could be sent, or its code name says so.
                 guard ["button", "link", "menu button"].contains(i.role) else { return nil }
+                if let why = Safety.painted(close.words, called: s.text, host: hands.host, app: hands.appID, draft: hands.hasDraft) { return why }
                 return hands.hasWords || Safety.risky(codeName: hands.codeName(s.on)) ? "a button with no name" : nil
             }
             if Safety.overwrites(label: i.label, app: hands.appID) { return i.label }
             return Safety.commits(label: i.label, role: i.role, web: i.web, draft: hands.hasDraft) ? i.label : nil
         case .click_at, .drag:
-            let i = hands.under(s), label = i?.label.trimmingCharacters(in: .whitespaces) ?? "", role = i?.role ?? "spot"
-            // A real button with a name is judged by that name, the same as any other click.
-            if !label.isEmpty, role != "spot" {
-                if Safety.flips(role: role, label: label, host: hands.host) || Safety.overwrites(label: label, app: hands.appID) { return label }
-                return Safety.commits(label: label, role: ["row", "tab"].contains(role) ? role : "button", web: true, draft: hands.hasDraft) ? label : nil
-            }
-            // Otherwise by the words painted there, which this Mac reads for itself, and by what the AI says it is.
-            if let why = Safety.painted(close.words + (label.isEmpty ? [] : [label]), called: Eyes.place(s.text)?.name ?? "", role: role, host: hands.host, draft: hands.hasDraft) { return why }
-            return role != "spot" && (hands.hasWords || Safety.risky(codeName: i?.code ?? "")) ? "a button with no name" : nil
+            let i = hands.under(s), label = i?.label.trimmingCharacters(in: .whitespaces) ?? "", role = i?.role ?? "spot", web = !hands.host.isEmpty
+            if web, s.kind == .click_at, Safety.flips(role: role, label: label, host: hands.host) { return label.isEmpty ? "the on/off switch" : label }
+            if !label.isEmpty, Safety.overwrites(label: label, app: hands.appID) { return label }
+            // Clicking a row only picks it. Dropping something on one, such as the Trash, does something.
+            if s.kind == .click_at, ["row", "tab", "field", "text box"].contains(role), !label.isEmpty { return nil }
+            if !label.isEmpty, Safety.commits(label: label, role: "button", web: true, draft: hands.hasDraft) { return label }
+            // Then the words painted there, which this Mac reads for itself, and what the AI says it is. A harmless name in the page's code doesn't clear a button that says Send.
+            if let why = Safety.painted(close.words, called: Eyes.place(s.text)?.name ?? "", host: hands.host, app: hands.appID, draft: hands.hasDraft) { return why }
+            return label.isEmpty && role != "spot" && (hands.hasWords || Safety.risky(codeName: i?.code ?? "")) ? "a button with no name" : nil
         case .menu: let last = s.text.split(separator: ">").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""; return Safety.commits(label: last, role: "menu item") ? last : nil
         case .key: return Safety.commits(key: s.text, app: hands.appID, host: hands.host, cursor: hands.cursor()) ? s.text : nil
         default: return nil
