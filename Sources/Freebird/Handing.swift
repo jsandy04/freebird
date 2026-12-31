@@ -88,8 +88,8 @@ struct HandRow: View {
                         HStack(spacing: 9) {
                             Image(systemName: k == .picture ? "photo.badge.plus" : "doc.badge.plus").font(.system(size: 18, weight: .medium))
                             Text(k == .picture ? "Add the picture you copied" : "Add the file you copied").font(.round(16)).fixedSize()
-                        }.foregroundStyle(Look.ink).padding(.horizontal, 15).frame(height: 42).overlay(Capsule().strokeBorder(Look.calm, lineWidth: 2)).contentShape(Capsule())
-                    }.buttonStyle(.plain)
+                        }.foregroundStyle(Look.ink).padding(.horizontal, 15).frame(height: 42).overlay(RoundedRectangle(cornerRadius: 21, style: .circular).strokeBorder(Look.calm, lineWidth: 2)).contentShape(Rectangle())
+                    }.buttonStyle(.plain).focusEffectDisabled()
                 }
                 if let s = hand.sorry { Text(s).font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
             }

@@ -421,6 +421,14 @@ Task { @MainActor in
         let c = Connections(), all = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: args[0])))) as? JSON ?? [:]; c.take([["name": "codex_apps", "tools": all]])
         for app in c.names { let g = Dictionary(grouping: c.apps[app]!) { a in "\(c.verdict(a, [:]))" }; print("\n\(app): " + ["free", "ask", "never"].map { "\($0) \(g[$0]?.count ?? 0)" }.joined(separator: ", ")); for k in ["free", "ask", "never"] { let n = (g[k] ?? []).filter { k != "free" || !$0.reads }.map(\.name); if !n.isEmpty { print("  \(k)\(k == "free" ? " though it changes something" : ""): " + n.joined(separator: ", ")) } } }
         print("\nleft out entirely: \(Set(all.values.compactMap { (($0 as? JSON)?["_meta"] as? JSON)?["connector_name"] as? String }).subtracting(c.names).sorted().joined(separator: ", "))"); exit(0)
+    case "pictures":        // bird pictures URL FOLDER   saves the pictures from a web page, and one of them all
+        let r = await WebPictures.save(from: URL(string: args[0])!, in: URL(fileURLWithPath: args[1])); print(r.text); if let s = r.sheet { try? s.write(to: URL(fileURLWithPath: args[1]).appending(path: "sheet.jpg")) }; exit(r.ok ? 0 : 1)
+    case "make":            // bird make SIZE FOLDER "what" "facts" PICTURE...   only the designer, for judging its work. Saves in FOLDER.
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); func at() -> String { String(format: "%6.1fs", Date().timeIntervalSince(t0)) }; brain.studio.out = URL(fileURLWithPath: args[1]); brain.log = { print(at(), $0) }
+        do { try await brain.connect() } catch { print(error.localizedDescription); exit(1) }
+        let r = await brain.studio.start(.init(title: "Try \(args[0])", what: args[2], facts: args[3], size: args[0], files: Array(args.dropFirst(4)), link: "", change: "")); print(at(), r.0, r.1.prefix(80))
+        while brain.studio.job != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        try? await Task.sleep(for: .seconds(1)); brain.shutDown(); exit(0)
     case "comfort":         // bird comfort FILE|URL [0-2]   opens it the way the app would, and says what size it ended up
         Comfort.size = .init(rawValue: args.count > 1 ? Int(args[1]) ?? 0 : 0) ?? .normal; let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-comfort-\(UUID().uuidString)")))
         brain.show(args[0].contains("://") ? URL(string: args[0])! : URL(fileURLWithPath: args[0])); for _ in 0..<30 where brain.hands.appID.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }; try? await Task.sleep(for: .seconds(2)); print(brain.hands.where_); Comfort.size = .normal; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)

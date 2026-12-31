@@ -4,10 +4,24 @@
 
 ### Pictures, and a better place to type
 
-- Give it a picture any way that comes naturally: paste it with Command + V or a right-click, drag it onto the card, or click "Add the picture you copied." It works while you're talking, even with the talk keys held down, and it keeps listening. Or copy one and say "this picture." It shows on the card first, so you can take it off.
+- There's a paperclip in the box where you type. Someone asked it how to attach a file, and it told them to click a button that didn't exist. Now the button exists, and it knows what is and isn't on its own card.
+- Give it a picture any way that comes naturally: click the paperclip, paste it with Command + V or a right-click, drag it onto the card, or click "Add the picture you copied." It works while you're talking, even with the talk keys held down, and it keeps listening. Or copy one and say "this picture." It shows on the card first, so you can take it off.
 - Files work too, up to six things at a time. A pasted picture is saved in Documents, in Made by Freebird, so it can go in an email or on a flyer. ChatGPT gets a smaller copy without the location a phone hides in photos. Nothing on your clipboard is read until you add it.
 - A new picture with your answer is never taken as a yes to whatever it was about to send.
 - The box you type in grows with your words, so you can see all of them. Before, on a new request, it was narrow, stopped at five lines, and cut off the ends of words.
+
+### Better looking designs
+
+- It starts from the real thing. For a business with a website, it saves their own logo and best photos first, at full size, and uses those. For Instagram, or anything you can only see on the screen, it can snip the picture out.
+- The designer works the way a good one does: it picks the strongest photo, takes the colors from it, commits to one direction, and looks at each draft with a critical eye. It no longer draws food or people out of shapes.
+- There's a size for emails to customers. They used to come out as plain letters.
+- If you ask for something you can edit in another app, it tells you right away that it can't make that, and that you can just say what to change.
+
+### Knowing where things stand
+
+- In a long job, each answer ends with what's left, so you don't have to ask.
+- It opens one thing at a time, and pauses a video before starting another.
+- "Tell us how it's going" says which Mac it came from. There's no code to remember. The conversation in it is marked with the version each part happened on, so an old problem isn't mistaken for a new one.
 
 ### Your accounts
 
@@ -90,7 +104,7 @@ From watching real use: people couldn't always tell if it was listening, thinkin
 
 ### Telling us how it's going
 
-- "Tell us how it's going" has a place for your own words, shows exactly what gets sent, and sends it with one click. It's locked on your Mac first, and only the maker has the key. You get a short code to read to whoever is helping you.
+- "Tell us how it's going" has a place for your own words, shows exactly what gets sent, and sends it with one click. It's locked on your Mac first, and only the maker has the key. You get a short code to read to whoever is helping you (gone in 0.4.0).
 - There's a guide for anyone who wants to help: `CONTRIBUTING.md`.
 
 ## 0.2.4 (December 30, 2026)

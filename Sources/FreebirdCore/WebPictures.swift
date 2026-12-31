@@ -15,6 +15,7 @@ public enum WebPictures {
     /// Every picture a page names, largest version first, with whatever the page says it shows.
     public static func list(_ html: String, on page: URL) -> [Found] {
         var out: [Found] = [], had = Set<String>()
+        let brand = ((page.host ?? "").lowercased().replacingOccurrences(of: "www.", with: "").split(separator: ".").first.map(String.init) ?? "").filter(\.isLetter)
         func groups(_ p: String, _ s: String) -> [[String]] {
             guard let r = try? NSRegularExpression(pattern: p, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
             return r.matches(in: s, range: NSRange(s.startIndex..., in: s)).map { m in (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: s).map { String(s[$0]) } ?? "" } }
@@ -43,7 +44,10 @@ public enum WebPictures {
             return best
         }
         for g in groups("<(?:img|source)\\b[^>]*>", html) {
-            let tag = g[0], alt = attr("alt", tag).isEmpty && tag.lowercased().contains("logo") ? "logo" : attr("alt", tag)
+            // A logo often isn't called one. A small picture named after the business is.
+            let tag = g[0], named = attr("alt", tag), small = (Double(attr("width", tag)) ?? 999) <= 400, letters = named.lowercased().filter(\.isLetter)
+            let isLogo = !named.lowercased().contains("logo") && (tag.lowercased().contains("logo") || small && brand.count > 3 && letters.hasPrefix(brand))
+            let alt = isLogo ? (named.isEmpty ? "logo" : "\(named), logo") : named
             let set = attr("srcset", tag), best = biggest(set.isEmpty ? attr("data-srcset", tag) : set)
             let src = [attr("data-src", tag), attr("data-image", tag), attr("src", tag)].first { !$0.isEmpty && !$0.hasPrefix("data:") } ?? ""
             add(best.isEmpty ? src : best, alt)
@@ -79,6 +83,13 @@ public enum WebPictures {
         let p = Pic(image: i, about: f.about, from: f.url.lastPathComponent)
         return min(i.width, i.height) >= 240 || p.isLogo && max(i.width, i.height) >= 80 ? p : nil       // no buttons, icons or tracking dots
     }
+    /// Pages often ask for a shrunken copy ("logo.png?w=64&h=64"). The plain address usually has the original.
+    private static func full(_ f: Found, _ s: URLSession) async -> Pic? {
+        var c = URLComponents(url: f.url, resolvingAgainstBaseURL: false)
+        let sized = (c?.queryItems ?? []).contains { ["w", "h", "width", "height", "resize", "fit", "size", "format", "q", "quality"].contains($0.name.lowercased()) }; c?.query = nil
+        if sized, let u = c?.url, let p = await fetch(u, s, most: 25_000_000).flatMap({ open($0, f) }) { return p }
+        return await fetch(f.url, s, most: 25_000_000).flatMap { open($0, f) }
+    }
     /// Saves the best ones where they can find them. Gives back what each one is, and one picture of them all to choose from.
     public static func save(from page: URL, in base: URL? = nil) async -> (ok: Bool, text: String, sheet: Data?) {
         guard isOutside(page) else { return (false, "That has to be a public https web address.", nil) }
@@ -88,7 +99,7 @@ public enum WebPictures {
         let all = Array(list(String(decoding: d, as: UTF8.self), on: page).prefix(48))
         var got: [(Int, Pic)] = []
         await withTaskGroup(of: (Int, Pic?).self) { g in
-            for (n, f) in all.enumerated() { g.addTask { (n, await fetch(f.url, s, most: 25_000_000).flatMap { open($0, f) }) } }
+            for (n, f) in all.enumerated() { g.addTask { (n, await full(f, s)) } }
             for await (n, p) in g { if let p { got.append((n, p)) } }
         }
         func area(_ p: Pic) -> Int { p.image.width * p.image.height }

@@ -14,12 +14,12 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 - **You talk, or type.** "Did Maria write me back?" "Organize my downloads." "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
 - **You always know whose turn it is.** The top of the card says it in a few words and one color. Teal: it's busy, so sit back. Coral: it's listening, so talk. Gold: your turn, with the one thing to do. When it's finished, the color goes away.
-- **It won't take the TV for you.** In the middle of talking, it listens for your answer for a few seconds, and only to someone as close as you were. If you've walked off, the question waits, and one soft sound lets you know when you're back. A yes to sending, paying, posting or deleting always takes a click, typing it, holding the keys, or clicking Talk. "No" and "stop" always work.
+- **The microphone is only on when you turn it on.** When it needs an answer, the card turns gold and waits as long as you need. If you were gone a while, one soft sound lets you know when you're back. You can have it listen for your answer by itself, in Settings. Even then, a yes to sending, paying, posting or deleting has to be a click, typed, or said after you turn the microphone on, so the TV can't do it.
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
-- **It makes things.** "Make a flyer for my open house Saturday." You watch it take shape, and it looks over its own work before it's done: nothing cut off, no missing photos, a QR code that really scans. Flyers, postcards, signs, letters and pictures for social media, saved in Documents, in a folder called Made by Freebird. Then say "make the date bigger."
+- **It makes things.** "Make a flyer for my open house Saturday." You watch it take shape, and it looks over its own work before it's done: nothing cut off, no missing photos, a QR code that really scans. For a business, it starts from their own logo and photos. Flyers, postcards, signs, letters, emails to customers and pictures for social media, saved in Documents, in a folder called Made by Freebird. Then say "make the date bigger."
 - **You can undo.** After it sorts your files, one button puts them all back. It can't delete or replace anything when it does that.
 - **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember** in the menu.
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
@@ -29,7 +29,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
 - **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.
 - **Things open at a size you can read.** A PDF fits the window, and nothing hangs off the edge of the screen. If you like things bigger, say so once in Settings.
-- **Hand it a picture.** Paste one, drag one in, or copy one and say "put this picture on my flyer." It works while you're talking.
+- **Hand it a picture.** Click the paperclip, paste one, drag one in, or copy one and say "put this picture on my flyer." It works while you're talking.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
 **It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in Settings.
@@ -80,7 +80,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 - It shares your ChatGPT plan's limits. A little battery shows what's left, and clicking it shows when it fills up again. When you run low it says so, and when you run out it tells you when it'll be back and holds on to what you asked. The natural voice uses a little of the plan while it's talking.
 - These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button, and a microphone that came on by itself can never give one. It keeps passwords, codes and account numbers out of its memory.
 - That lock goes by the words on the button. A misleading name could get past it, so watch when it matters.
-- It tells you from the TV by how loud you are. A TV right next to the Mac, or someone talking as close to it as you, can still be taken for your answer to a small question. You can turn off **Listen for my answer when we're talking** in Settings.
+- If you turn on **Listen for my answer when we're talking**, it tells you from the TV by how loud you are. A TV right next to the Mac, or someone talking as close to it as you, can still be taken for your answer to a small question.
 - It's new, it can make mistakes, and it isn't made by OpenAI or Apple.
 
 ## For developers

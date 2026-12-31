@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let k = CommandLine.arguments.firstIndex(of: "--leave"), k + 1 < CommandLine.arguments.count, let s = Double(CommandLine.arguments[k + 1]) { Task { try? await Task.sleep(for: .seconds(s)); NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil) } }       // as if the screen went dark
         }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--connect"), i + 1 < CommandLine.arguments.count, let k = Connections.known.first(where: { $0.name == CommandLine.arguments[i + 1] }) { desk.connect(k) }
-        // Pasting a picture for testing, from a clipboard of its own: --paste FILE keys|held|click|say
+        // Pasting a picture for testing, from a clipboard of its own: --paste FILE keys|held|click|clip|say
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--paste"), i + 2 < CommandLine.arguments.count, let d = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i + 1])) {
             let how = CommandLine.arguments[i + 2], b = NSPasteboard(name: .init("freebird-test-\(ProcessInfo.processInfo.processIdentifier)")), number = panel.windowNumber; desk.hand.board = b
             Task { @MainActor in
@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch how {
                 case "keys": NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9).map { NSApp.postEvent($0, atStart: false) }
                 case "held": for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down); e?.flags = [.maskCommand, .maskControl]; e?.post(tap: .cghidEventTap) }
+                case "clip": desk.chooseFiles(); try? await Task.sleep(for: .seconds(3))
                 case "click": let p = NSPoint(x: 28 + 22 + 90, y: 28 + 66 + 21); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p)
                 default: break
                 }
