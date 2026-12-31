@@ -58,8 +58,9 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /// How often the Mac's own voice was used, for the tester.
     public private(set) var usedMacVoice = 0
 
-    public func say(_ s: String, then: (() -> Void)? = nil) {
-        let t = Self.gist(s)
+    /// `adding` is said after it, and isn't on the card because the card says it another way.
+    public func say(_ s: String, adding: String = "", then: (() -> Void)? = nil) {
+        let g = Self.gist(s), t = g.isEmpty ? g : g + adding
         guard isOn, !t.isEmpty else { then?(); return }
         guard let n = natural else { stop(); speakHere(t, then); return }
         guard Date() >= restingUntil else { then?(); return }

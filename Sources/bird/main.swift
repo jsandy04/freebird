@@ -135,8 +135,33 @@ Task { @MainActor in
         brain.startFresh(); brain.hear("NOT FOR YOU, honey the kitchen light is on"); await finish()
         expect(said.count == n && brain.phase == .resting && journal() == notes, "talk that isn't for it leaves no answer and no trace")
 
-        brain.hear("Tidy my folder"); await pause(1.5); brain.hear("stop, that's the wrong one"); await pause(0.6)
-        expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
+        // Whose yes counts. `byItself` is a microphone that nobody turned on, which may be hearing the TV.
+        var clicks = 0; brain.onNeedsThem = { clicks += 1 }
+        func result() -> String { ((try? String(contentsOf: record, encoding: .utf8)) ?? "").components(separatedBy: "\n").last { $0.hasPrefix("ASKED") } ?? "" }
+        @MainActor func askToSend() async { await finish(2); brain.startFresh(); brain.hear("ASK TO SEND"); for _ in 0..<80 where brain.question == nil { await pause(0.1) } }
+        await askToSend(); let up = brain.question?.shown, lines = said.count, steers = seen("STEER"), starts = seen("START"); let tv = dir.appending(path: "tv.wav"); try? Data([1]).write(to: tv)
+        for s in ["Yes.", "Yeah, go ahead.", "Send it!", "yes to everything", "Coming up after the break, the weather."] { brain.hear(s, began: Date(), tape: s == "Yes." ? tv : nil, byItself: true) }; await pause(0.4)
+        expect(up != nil && brain.question?.shown == up && brain.phase == .asking && result().isEmpty && clicks == 5, "the TV says yes to \"Send this?\": nothing is sent, and the question stays up")
+        expect(seen("STEER") == steers && seen("START") == starts && !FileManager.default.fileExists(atPath: tv.path), "the AI never hears about it, and the recording is gone")
+        // Nobody there, or a slow reader. It used to say the question again after 25 seconds, and again, and again.
+        await pause(27); expect(brain.question?.shown == up && said.count == lines, "half a minute later it's still up, and it hasn't said it again")
+        brain.answer("yes"); await finish(); expect(result().contains("They said yes") && brain.saying == "Sent to Maria.", "coming back later and clicking Yes works")
+        for (how, go) in [("typing it", { brain.hear("yes") }), ("holding the key, or clicking Talk, and saying it", { brain.hear("Yes, send it.", began: Date()) })] as [(String, () -> Void)] {
+            await askToSend(); go(); await finish(); expect(result().contains("They said yes") && brain.saying == "Sent to Maria.", "a yes counts by \(how)")
+        }
+        await askToSend(); brain.hear("yes", began: brain.question!.shown.addingTimeInterval(-1)); await finish(); expect(!result().contains("They said yes") && brain.saying == "Okay, I left it there.", "a yes from before the question was up doesn't")
+        await askToSend(); brain.hear("No, don't.", began: Date(), byItself: true); await finish(); expect(result().contains("They said no") && brain.question == nil, "a no counts, even from a microphone that came on by itself")
+        await askToSend(); let halts = seen("INTERRUPT"); brain.hear("stop", byItself: true); await pause(0.4); expect(seen("INTERRUPT") == halts + 1 && !brain.busy && brain.question == nil, "and so does stop")
+
+        brain.startFresh(); brain.hear("WANT TO SEND"); await finish(); clicks = 0; var n2 = seen("START")
+        brain.hear("Yes.", byItself: true); await pause(0.4); expect(clicks == 1 && !brain.busy && seen("START") == n2 && brain.saying.hasSuffix("Want me to send it?"), "asking about sending in passing is just as careful")
+        brain.hear("Yes, please."); await pause(0.4); expect(seen("START") == n2 + 1, "and a click or a typed yes goes ahead"); await finish(20)
+        brain.startFresh(); brain.hear("WHICH DAY"); await finish(); n2 = seen("START"); brain.hear("NOT FOR YOU, honey the kitchen light is on", byItself: true); await finish()
+        expect(brain.phase == .done && brain.saying.hasSuffix("Thursday or Friday?") && brain.asked == "WHICH DAY", "talk that wasn't an answer: the question goes back up")
+        brain.hear("Thursday works better for me.", byItself: true); await pause(0.6); expect(seen("START Thursday works better for me.") == 1, "a real answer goes right through"); await finish(20)
+
+        brain.startFresh(); brain.hear("Tidy my folder"); await pause(1.5); let cut = seen("INTERRUPT"); brain.hear("stop, that's the wrong one"); await pause(0.6)
+        expect(seen("INTERRUPT") == cut + 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
         }
         if only.isEmpty || only == "make" {
         // Making things: a second conversation does it, while the first stays free
@@ -335,6 +360,7 @@ Task { @MainActor in
         let whole = r.screen.replacingOccurrences(of: "\n", with: " ")
         print(whole.contains("pool heater. Can't wait — “see” you both there!\"") ? "ok   nothing doubled or garbled" : "FAIL garbled: " + String(whole.suffix(260))); if !whole.contains("both there!\"") { bad += 1 }
         print("Stayed behind \(was): \(bad == 0)"); exit(bad == 0 ? 0 : 1)
+    case "ears": exit(await Room.check(args.first.map { URL(fileURLWithPath: $0) }) ? 0 : 1)      // bird ears   whose voice gets through, with made-up rooms
     case "hear":
         guard let f = args.first else { print("need a recording"); exit(2) }
         do {

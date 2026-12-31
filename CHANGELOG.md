@@ -1,5 +1,23 @@
 # Changelog
 
+## Next
+
+### It won't take the TV for you
+
+It used to turn the microphone on every time it asked something. A TV in the room could answer, even with "yes" to "Send this?", and it kept listening after people had walked away.
+
+- **In the middle of talking, it still listens for your answer,** because people answer the moment it's their turn. That's when you've talked to it in the last minute, or you're at the Mac and talked to it not long ago. Otherwise the card is gold and waits for you.
+- **It only counts someone as close as you were.** It learns how loud you are each time you hold the key or click Talk, and leaves out everything quieter. If it can't tell, it says so and nothing is sent. If the room is about as loud as you, you're on a call, or a video is playing, it doesn't try.
+- **A yes to sending, paying, posting or deleting has to be given on purpose:** a click, typing it, holding the key, or clicking Talk. The microphone never comes on by itself for those, and even if it did, the yes wouldn't count. That's one rule, in one place in the code. "No" and "stop" always count.
+- It turns off after the time it takes to read the question and a few seconds more, and right away when the screen locks or goes dark. The question stays up, full size, as long as it takes.
+- What it hears that way is kept only in memory. A recording is made only when it was you, and only of the part where you were talking.
+- It no longer repeats a question out loud after 25 seconds, and again, and again. If you were gone a while, there's one soft sound when you're back.
+- If it was talk that wasn't meant for it, the question goes back up. It used to disappear.
+- It doesn't take over the keyboard when it turns the microphone on by itself, since you may be typing somewhere else.
+- It said "I'm listening" at times when it wasn't. Now it says it's ready, and it's your turn.
+- There's a switch in Settings: **Listen for my answer when we're talking**.
+- For developers, `bird ears` tries it in made-up rooms.
+
 ## 0.3.0 (December 30, 2026)
 
 The biggest change yet. Most of it comes from watching one person use it for real work.

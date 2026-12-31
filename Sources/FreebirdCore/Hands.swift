@@ -21,6 +21,8 @@ public final class Hands: @unchecked Sendable {
     private var items: [Int: Item] = [:]
     /// When we last pressed Escape ourselves, so her own Escape key can mean "stop".
     public private(set) var lastEscape = Date.distantPast
+    /// When it last clicked or typed. macOS counts that as someone touching the Mac, so this tells the two apart.
+    public private(set) var lastTouch = Date.distantPast
 
     /// Leaves apps behind whatever she is doing.
     public var quiet = false
@@ -444,7 +446,7 @@ public final class Hands: @unchecked Sendable {
     }
     private func tap(_ f: CGRect?, _ times: Int) {
         guard let f, !f.isEmpty else { return }
-        let p = CGPoint(x: f.midX, y: f.midY), back = CGEvent(source: nil)?.location
+        let p = CGPoint(x: f.midX, y: f.midY), back = CGEvent(source: nil)?.location; lastTouch = Date()
         for i in 1...times { for t in [CGEventType.leftMouseDown, .leftMouseUp] {
             let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)
             e?.flags = []       // the talk key may still be down, which would turn this into a right-click
@@ -482,7 +484,7 @@ public final class Hands: @unchecked Sendable {
     ]
     /// The window for picking a file belongs to another program, so typing meant for it has to go to whatever is in front.
     private var inFrontOnly = false
-    private func deliver(_ e: CGEvent?) { if inFrontOnly { e?.post(tap: .cghidEventTap) } else { e?.postToPid(pid) } }
+    private func deliver(_ e: CGEvent?) { lastTouch = Date(); if inFrontOnly { e?.post(tap: .cghidEventTap) } else { e?.postToPid(pid) } }
     @discardableResult private func key(_ combo: String) -> Bool {
         let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
         guard let last = parts.last, let code = Self.codes[last] else { return false }

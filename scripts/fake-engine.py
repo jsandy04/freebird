@@ -4,9 +4,9 @@
 import json, os, re, sys, threading, time
 lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set(); scribes = set(); clean = set()
 writers = {}; continuing = set()
-used = [10]; size = [0]
+used = [10]; size = [0]; said = [w for w in os.environ.get('FAKE_HEARD', '').split('|') if w]      # what it makes of each recording, for trying the real app
 def scribe(t, th, text):
-    time.sleep(.2); w = text.split('They typed: ')[-1] if 'They typed: ' in text else 'Call Siobhan Hendricks about Ocotillo Drive.' + (' Is that a good idea?' if size[0] == 777 else '')
+    time.sleep(.2); w = text.split('They typed: ')[-1] if 'They typed: ' in text else said.pop(0) if said else 'Call Siobhan Hendricks about Ocotillo Drive.' + (' Is that a good idea?' if size[0] == 777 else '')
     if 'MUMBLE' in w: say(t, th, 'I think you should call her.')
     else: say(t, th, w + chr(10) + ('THINK' if re.search('good idea|advice|LONG JOB', w) else 'CLEAR'))
     end(t, th)
@@ -90,7 +90,10 @@ def job(t, th, text):
         N = lambda f, k='about', p=False: {'fact': f, 'kind': k, 'personal': p}
         tool(t, th, 'offer_notes', {'notes': [N('Sells homes in Tucson'), N('sells homes in tucson'), N('Goes by Ana'), N('Social security number is 123-45-6789'), N('Likes short emails', 'preferences'), N('Sees a heart doctor in March', 'about', True)]}); rec('OFFER ' + results[-1][:200])
         say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
-    if 'WHICH DAY' in text: say(t, th, 'I found two openings on your calendar this week. Which day works better, Thursday or Friday?'); return end(t, th)
+    if 'ASK TO SEND' in text.upper():
+        tool(t, th, 'ask_first', {'question': 'Send this to Maria Lopez?', 'button': 'Send'}, 90); rec('ASKED ' + results[-1]); say(t, th, 'Sent to Maria.' if 'They said yes' in results[-1] else 'Okay, I left it there.'); return end(t, th)
+    if 'WANT TO SEND' in text: say(t, th, 'Your reply to Maria is ready. Want me to send it?'); return end(t, th)
+    if 'WHICH DAY' in text.upper(): say(t, th, 'I found two openings on your calendar this week. Which day works better, Thursday or Friday?'); return end(t, th)
     if 'RUN OUT' in text and used[0] < 100:
         used[0] = 100; threading.Timer(2, lambda: used.__setitem__(0, 10)).start()
         if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': 'failed', 'error': {'message': 'You have hit your usage limit.'}, 'items': []}}})

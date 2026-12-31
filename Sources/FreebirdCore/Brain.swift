@@ -171,7 +171,8 @@ public final class Brain: ObservableObject {
     /// Everything she says or types comes through here.
     /// `names` are spellings from her notes that speech recognition may have got wrong.
     /// `began` is when they started talking, so words from before a question are never taken as its answer.
-    public func hear(_ raw: String, names: [String] = [], began: Date? = nil, tape: URL? = nil) {
+    /// `byItself` means nobody turned the microphone on: it came on because it had asked them something.
+    public func hear(_ raw: String, names: [String] = [], began: Date? = nil, tape: URL? = nil, byItself: Bool = false) {
         // Only a request that goes to ChatGPT needs the recording. Everything the app answers itself doesn't.
         if let tape { if hearsAudio, !raw.isEmpty { waiting = tape } else { try? FileManager.default.removeItem(at: tape) } }
         defer { if let w = waiting { waiting = nil; try? FileManager.default.removeItem(at: w) } }
@@ -180,7 +181,9 @@ public final class Brain: ObservableObject {
         if Safety.isStop(text), !busy, let j = studio.job { studio.cancel(); announce("Okay, I stopped making it.", about: j.title); return }
         if !busy, question == nil, let j = studio.job, Quick.asksIfWorking(text) { announce("Yes! I'm making \(j.title) right now. \(j.stage).", about: text); return }
         if Safety.isStop(text) { stop(); return }
-        if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
+        if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false, byItself: byItself); return }
+        // "Want me to send it?" in passing gets the same care as a real question about sending.
+        if byItself, !busy, phase == .done, Ears.needsThem(saying), Safety.answer(text) == .yes { log?("NEEDS A CLICK"); onNeedsThem?(); return }
         if busy, Quick.asksIfWorking(text) { reassure(); return }
         if !busy, text.lowercased().trimmingCharacters(in: .punctuationCharacters) == "forget how you do that", let recent = recentLesson {
             recent.forgotten = true; recentLesson = nil
@@ -211,8 +214,15 @@ public final class Brain: ObservableObject {
                 catch { self.begin(full, shown: text, from: .person) }
             }
         } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
-        else { begin(full, shown: text, from: .person) }
+        else {
+            let open = phase == .done && Quick.asks(saying) ? (asked, saying, steps) : nil
+            begin(full, shown: text, from: .person); unanswered = open
+        }
     }
+    /// It had asked them something when this was heard. If it turns out not to be for it, the question goes back up.
+    private var unanswered: (asked: String, saying: String, steps: [Step])?
+    /// It heard a yes that can't count, because nobody turned the microphone on. The question is still up.
+    public var onNeedsThem: (() -> Void)?
     // MARK: Hearing them for real
     // The Mac's own speech recognition is quick, so it shows words as they talk. But it guesses, badly with names and numbers.
     // ChatGPT gets the recording too, so it acts on what they said, and the words on the card are put right.
@@ -317,7 +327,7 @@ public final class Brain: ObservableObject {
         awake.set(true)
         pulse?.cancel(); startedAt = Date(); lastStep = Date(); note = nil
         pulse = Task { [weak self] in
-            var said = 0, saidLid = false
+            var saidLid = false
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1)); guard let self, !Task.isCancelled else { return }
                 guard self.busy else { self.startedAt = nil; self.awake.set(false); return }
@@ -325,9 +335,8 @@ public final class Brain: ObservableObject {
                 self.awake.set(self.question.map { Date().timeIntervalSince($0.shown) < 600 } ?? true)
                 if !saidLid, Awake.onBattery, Date().timeIntervalSince(self.startedAt ?? Date()) > 90, self.question == nil { saidLid = true; self.note = "This one takes a while. Leave the lid open and I'll keep going." }
                 let still = Date().timeIntervalSince(self.lastStep)
-                if let q = self.question {
-                    if Date().timeIntervalSince(q.shown) > Double(25 * (said + 1)), said < 3 { said += 1; self.onSay?((q.theirPart ? "No rush. When you're ready: " : "Whenever you're ready. ") + q.text, true) }
-                } else if still > 9, self.note == nil { self.note = "Still thinking. This part takes a moment."; self.onQuiet?("Still thinking…") }
+                // A question just waits. Saying it again would rush someone who is reading, or talk to an empty room. The app lets them know when they're back.
+                if self.question != nil {} else if still > 9, self.note == nil { self.note = "Still thinking. This part takes a moment."; self.onQuiet?("Still thinking…") }
                 else if still > 28, self.note == "Still thinking. This part takes a moment." { self.note = "Still here, still working. You don't need to do anything."; self.onQuiet?("Still working on it") }
             }
         }
@@ -389,7 +398,7 @@ public final class Brain: ObservableObject {
         if from != .sameJob { route = KnowHow.Run(); walked = false; route.names = memory.vocabulary }
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
-        studio.clear(); askOnce = false; typed = ""
+        studio.clear(); askOnce = false; typed = ""; unanswered = nil
         starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; if from == .person, saved == asked { saved = nil }; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
@@ -428,7 +437,7 @@ public final class Brain: ObservableObject {
                     return
                 }
                 turn = id; starting = false
-                if let e = early { early = nil; hear(e) }
+                if let e = early { early = nil; hear(e, began: .distantPast) }       // from before anything it asks now
             } catch { guard mine == attempt else { return }; starting = false; turn = nil; thread = nil; trouble(plain(error)) }
         }
     }
@@ -474,9 +483,12 @@ public final class Brain: ObservableObject {
 
     // MARK: Questions
 
-    public func answer(_ text: String, early: Bool = false) {
+    /// Every answer to a question comes through here, however it was given. This is the only place a yes gets through.
+    public func answer(_ text: String, early: Bool = false, byItself: Bool = false) {
         guard let q = question else { return }
-        let a: Safety.Answer = early ? .other : q.isAppAccess && Safety.meansAll(text) ? .yes : Safety.answer(text)
+        let said: Safety.Answer = q.isAppAccess && Safety.meansAll(text) ? .yes : Safety.answer(text)
+        if byItself, !Safety.counts(said, byItself: true) { log?("NEEDS A CLICK"); onNeedsThem?(); return }       // the question stays up
+        let a = Safety.counts(said, early: early) ? said : .other
         if q.isAppAccess && a == .other { onSay?("Sorry, was that a yes or a no? " + q.text, true); return }
         question = nil; phase = .working
         if a == .other { route.correction(text) }
@@ -1027,7 +1039,11 @@ public final class Brain: ObservableObject {
                 return
             }
             turn = nil; starting = false; lastUsed = Date(); note = nil; startedAt = nil; carriedOn = 0
-            if quietly { quietly = false; phase = steps.isEmpty ? .resting : .done; saying = ""; return }
+            if quietly {
+                quietly = false; phase = steps.isEmpty ? .resting : .done; saying = ""
+                if steps.isEmpty, let q = unanswered { asked = q.asked; saying = q.saying; steps = q.steps; phase = .done }
+                return
+            }
             for i in steps.indices { steps[i].finished = true }
             switch t["status"] as? String {
             case "completed":

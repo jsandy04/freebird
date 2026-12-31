@@ -22,6 +22,8 @@ public final class Awake {
     nonisolated public static func stayOn(wanted: Bool, onBattery: Bool, idle: TimeInterval) -> Bool { wanted && (!onBattery || idle < 3600) }
     /// Seconds since anyone touched the keyboard, mouse or trackpad.
     public static var idle: TimeInterval { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
+    /// The same, without counting the bird's own clicks and typing. If the last touch was the bird's, there's no telling, so it says never.
+    public static func touched(notCounting bird: Date) -> TimeInterval { let i = idle; return i > Date().timeIntervalSince(bird) - 0.5 ? .infinity : i }
     public static var isLocked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false }
     /// A laptop running on its battery, where someone may be about to close the lid.
     public static var onBattery: Bool { (IOPSGetProvidingPowerSourceType(IOPSCopyPowerSourcesInfo()?.takeRetainedValue())?.takeUnretainedValue() as String?) == kIOPSBatteryPowerValue }
