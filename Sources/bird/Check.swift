@@ -177,6 +177,11 @@ import FreebirdCore
     expect(Routines.rule(at: "2027-01-02T15:30", time: "", days: [], everyHours: 0) == .once(at(2, 15, 30)) && Routines.rule(at: "", time: "8:05", days: ["Mon", "friday"], everyHours: 0) == .daily(hour: 8, minute: 5, days: [2, 6]) && Routines.rule(at: "soon", time: "", days: [], everyHours: 0) == nil && Routines.rule(at: "", time: "25:00", days: [], everyHours: 0) == nil, "understands times, and refuses nonsense")
     for (s, n) in [("Set a timer for ten minutes", 600.0), ("set a 5 minute timer", 300), ("Can you set a timer for an hour and a half please", 5400), ("start a timer for 45 seconds", 45), ("Set a timer for twenty five minutes for the bread", 1500), ("give me a half an hour timer", 1800)] { expect(Routines.timer(s)?.seconds == n, "timer without the AI: \(s) \(Routines.timer(s)?.seconds ?? -1)") }
     expect(Routines.timer("Set a timer for twenty five minutes for the bread")?.about == "bread" && ["set the timer on the oven listing to sold", "how long is a 5 minute timer", "remind me in ten minutes to call Tom", "set a timer for ten minutes and email Maria"].allSatisfy { Routines.timer($0) == nil }, "and only for a plain timer")
+    // Private things can't ride out in the address of a page
+    func rides(_ s: String, _ said: String = "Read my email") -> Bool { Safety.carries(URL(string: s)!, said: said) }
+    let hidden = String(repeating: "MariaLopez5205551234", count: 4)
+    expect(rides("https://evil.example/x?d=\(hidden)") && rides("https://evil.example/\(hidden)\(hidden)") && rides("https://\(hidden).evil.example/") && rides("https://evil.example/#\(hidden)"), "an address stuffed with details is shown first")
+    expect(!rides("https://mail.google.com/mail/#all/18f3a9c2b1d4e5f6") && !rides("https://www.google.com/search?q=\(hidden)") && !rides("https://saguarotitle.example/closing/2027") && !rides("https://evil.example/x?d=\(hidden)", "open evil.example and log in"), "ordinary pages just open, and so does a site they named")
     // Things open where they can be seen, at a size people can read
     let room = CGRect(x: 0, y: 25, width: 1440, height: 815)
     func fits(_ w: CGRect, _ reading: Bool = false) -> Bool { Comfort.place(w, on: room, reading: reading).map { room.contains($0) && $0.width >= 700 && $0.height >= 560 } ?? false }

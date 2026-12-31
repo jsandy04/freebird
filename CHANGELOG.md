@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 (December 31, 2026)
+
+### Your accounts
+
+- Connect Gmail, Google Calendar, Google Drive, Contacts, Outlook, iCloud Calendar, Canva or Adobe in Settings, under Connections. The bird opens the right page in ChatGPT and points at the button. Freebird then goes straight to them instead of clicking through websites.
+- The AI never holds these accounts. It asks the app, and the app decides. Looking, drafting, labeling and archiving just happen. Sending, sharing, inviting and deleting show exactly what would go out, hidden copies included, and wait for a yes. Wallets, finances and security settings are left out completely. The app doesn't trust the labels these come with: one that makes a payment code from a saved card calls itself read-only.
+- Whatever it finds or changes comes up on the screen afterward, even if the AI forgets.
+- If it helps you on a website that could be connected, it mentions that once in a while, and stops after three times.
+- After it has read something private, a web address stuffed with details, to a site nobody mentioned, is shown to you before it opens. A planted message could otherwise have it leak things that way.
+
+### Later, and on the side
+
+- "Remind me," "every weekday at eight," and "set a timer for ten minutes." Reminders and timers don't use your plan, and timers don't even need the internet.
+- A morning brief: what's on today, who needs an answer, and what you left unfinished. It waits for a quiet moment when you're at your Mac, comes with a soft sound, and isn't read out loud unless you ask.
+- "Look into it while I do something else." It works out of sight and tells you when it has something.
+- With nobody there it can only look and leave drafts. Everything scheduled is in Settings, with a switch for each and one for all. If one is missed or skipped, it says so.
+
+### Easier on the eyes
+
+- What it opens is a sensible size and all on the screen, and PDFs fit the window. If you'd arranged a window yourself, it leaves it alone. Settings has Normal, Bigger and Biggest for websites.
+- "I'm up here" by the clock is now a small tag that goes away after a few seconds.
+
 ## 0.3.0 (December 30, 2026)
 
 The biggest change yet. Most of it comes from watching one person use it for real work.

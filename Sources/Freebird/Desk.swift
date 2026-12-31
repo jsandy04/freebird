@@ -103,6 +103,7 @@ final class Desk: ObservableObject {
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.onRested = { [weak self] in self?.rested($0) }; if given == nil { brain.watchForRest() }
+        brain.$phase.removeDuplicates().sink { [weak self] p in if p == .done { Task { try? await Task.sleep(for: .milliseconds(200)); self?.maybeSuggest() } } }.store(in: &bag)
         brain.onShow = { [weak self] in self?.brain.show($0) }
         brain.studio.onDone = { [weak self] made, words, then in self?.finishedMaking(made, words, then) }
         listener.onWords = { [weak self] heard in guard let self else { return }; let w = Patience.real(heard); if w != self.words { self.lastWord = Date() }; self.words = w; if !w.isEmpty { self.reading = false; self.idea = nil } }

@@ -24,6 +24,10 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
 - **Nothing disappears while you're reading.** Its words stay until you talk, type or close them. If it's quiet and you're not sure what to ask, it offers one idea.
 - **Big or small.** The tab on top of the card makes it smaller, and it opens up by itself when it needs you. Clicking the bird puts the whole thing away, and the bird by the clock brings it back.
+- **It goes straight to your email and calendar.** Connect Gmail, Google Calendar, Outlook, Canva and a few others once, and it doesn't have to click through websites. "Did anyone write me who needs an answer?" takes seconds, and then it puts that email in front of you.
+- **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
+- **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.
+- **Things open at a size you can read.** A PDF fits the window, and nothing hangs off the edge of the screen. If you like things bigger, say so once in Settings.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
 **It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in Settings.
@@ -46,6 +50,10 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 **It knows what ChatGPT already knows.** In **What I remember**, click **Bring it over from ChatGPT**. It asks, right in front of you, and shows you a checklist. You pick what it keeps.
 
+**Your accounts stay yours.** Connecting happens on ChatGPT's own page, where the bird points at the button to click. Freebird never sees your password. The AI doesn't hold your accounts either: it has to ask the app, and the app decides. Looking is free. Sending, sharing and deleting show you exactly what would happen and wait for your yes. Wallets, money and security settings can't be reached at all.
+
+**When nobody is there, it only looks.** A morning brief or a side job can read and leave a draft. It can't send, buy, invite, change or delete, and it can't set up more jobs. You see everything that's scheduled in Settings, with one switch that stops all of it. A reminder doesn't use your plan.
+
 **If your plan runs out,** it tells you when it'll be back and keeps what you asked for. When the plan fills up again, it asks if you still want it done.
 
 ## What you need
@@ -60,6 +68,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 - What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
 - **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
 - **Reports, only when you click Send.** "Tell us how it's going" shows you everything first. It's locked on your Mac before it leaves, and only the maker of Freebird has the key. The server in between can't read it. Unopened reports are deleted after 60 days.
+- If you connect accounts such as Gmail, what it looks up in them goes to OpenAI too, the same as when you use them in ChatGPT. Nothing is read until you ask, or until something you scheduled comes due.
 - Your memory is plain text files in `~/Library/Application Support/Freebird/Memory`. The notes are sent along so it knows you.
 - Nothing goes to the people who made Freebird. There's no tracking. It asks GitHub every few hours if there's a newer version, and says nothing about you or your Mac when it does.
 

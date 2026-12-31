@@ -49,13 +49,13 @@ extension Desk {
     /// Opens the one page where it gets connected, and notices by itself when it is done.
     func connect(_ k: Connections.Known) {
         connecting = k.name; suggested = nil; brain.show(k.page); shown = true
-        note = "On that page, click Connect, then pick your account. If ChatGPT asks you to sign in, use the same account as always. I'll notice when it's done."
+        brain.guide(to: "Connect", say: "Click Connect on that page, then pick your account. If ChatGPT asks you to sign in, use the same account as always. I'll notice when it's done.")
         connectWatch?.cancel()
         connectWatch = Task { [weak self] in
             for _ in 0..<40 {
                 try? await Task.sleep(for: .seconds(8)); guard let s = self, !Task.isCancelled, s.connecting == k.name else { return }
                 await s.brain.lookForConnections(again: true)
-                if s.brain.connections.names.contains(k.name) { s.connecting = nil; s.shown = true; s.note = "\(k.name) is connected. " + Self.tryAsking(k.name); NSSound(named: "Glass")?.play(); return }
+                if s.brain.connections.names.contains(k.name) { s.connecting = nil; s.brain.doneGuiding(); s.shown = true; s.brain.announce("\(k.name) is connected. " + Self.tryAsking(k.name), about: "Connect \(k.name)"); NSSound(named: "Glass")?.play(); return }
             }
             self?.connecting = nil
         }
@@ -109,7 +109,7 @@ struct ConnectionsPage: View {
         if !have.isEmpty { VStack(alignment: .leading, spacing: 0) { ForEach(have) { row($0, on: true) } } }
         if !others.isEmpty { Text("Also connected: \(others.joined(separator: ", ")).").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
         VStack(alignment: .leading, spacing: 0) { ForEach(rest) { row($0, on: false) } }
-        Text("Connect opens ChatGPT in your browser. Click Connect there, and pick your account. I never see your password, and I still ask before I send, share or delete anything. You can disconnect any time in ChatGPT, under Settings, then Apps.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+        Text("Connect opens ChatGPT in your browser. Click Connect there, and pick your account. I never see your password, and I still ask before I send, share or delete anything. You can disconnect any time in ChatGPT.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
             .task { await desk.brain.lookForConnections(again: true) }
     }
     private func row(_ k: Connections.Known, on: Bool) -> some View {

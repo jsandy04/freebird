@@ -29,6 +29,7 @@ Every change is read by the maintainer before it goes in. Small ones go fastest.
 ## What we hold to
 
 - **A yes means yes to one thing.** Sending, paying, posting, signing, booking and deleting each need the person's yes, checked in code and not left to the AI. Changes to `Safety.swift` need a new check in `Sources/bird/Check.swift` that shows what they stop.
+- **Work nobody is watching can only look.** Reminders, briefs and side jobs never send, buy, change or delete, and never set up more of themselves. A connected account goes through `Connections.verdict`, which doesn't believe what an ability says about itself.
 - **Less asking everywhere else.** Opening, reading, looking and undoable things just happen. Too many questions and people stop reading them.
 - **They always know whose turn it is.** Every screen answers "what is it doing, and do I need to do anything?"
 - **Plain words.** If you'd have to explain a word to someone at a family dinner, use another one. Nothing is ever the person's fault.
@@ -48,6 +49,8 @@ If you used an AI to write a change, that's fine. Say so, read it yourself first
 | `Sources/FreebirdCore/Hands.swift` | Reading the screen, clicking and typing |
 | `Sources/FreebirdCore/Safety.swift` | What needs a yes, and what is off limits |
 | `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
+| `Sources/FreebirdCore/Connections.swift` | Connected accounts, and what each may do |
+| `Sources/FreebirdCore/Routines.swift`, `Errands.swift` | Reminders, briefs and side jobs |
 | `Sources/FreebirdCore/Studio.swift`, `Press.swift` | Making flyers and other things |
 | `Sources/Freebird/` | Everything you see and hear |
 | `Sources/bird/` | The tests |

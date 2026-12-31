@@ -14,6 +14,18 @@ public enum Safety {
         return offLimits.contains { id.hasPrefix($0) }
     }
 
+    /// Big, ordinary sites where a long address is normal.
+    private static let ordinary = ["google.com", "gmail.com", "youtube.com", "apple.com", "icloud.com", "microsoft.com", "live.com", "office.com", "outlook.com", "openai.com", "chatgpt.com", "canva.com", "adobe.com", "facebook.com", "instagram.com", "linkedin.com", "zillow.com", "realtor.com", "redfin.com", "yelp.com", "amazon.com", "wikipedia.org", "dropbox.com", "docusign.com", "docusign.net", "bing.com", "duckduckgo.com"]
+    /// Opening a page tells that site everything in the address. A planted message could have the AI put private things there.
+    /// So once it has read something private, an address that carries a lot, to a site nobody mentioned, is shown to them first.
+    public static func carries(_ u: URL, said: String) -> Bool {
+        guard let h = u.host?.lowercased() else { return true }
+        let base = h.split(separator: ".").suffix(2).joined(separator: ".")
+        if ordinary.contains(base) || said.lowercased().contains(base) { return false }
+        let load = (u.query?.count ?? 0) + (u.fragment?.count ?? 0) + (u.user?.count ?? 0) + (u.password?.count ?? 0)
+        return load > 40 || u.path.count > 110 || h.count > 60
+    }
+
     private static let secretPatterns: [NSRegularExpression] = [
         #"\b\d{3}[- ]\d{2}[- ]\d{4}\b"#,                                       // SSN
         #"\b(?:\d[ -]?){13,19}\b"#,                                           // card number
