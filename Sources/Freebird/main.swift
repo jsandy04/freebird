@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var desk: Desk!, panel: PillPanel!, item: NSStatusItem!
     let stage = Stage()
     private var lastPlace = Date.distantPast
-    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?
+    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let start = Date(); setvbuf(stdout, nil, _IOLBF, 0)
             desk.brain.log = { print(String(format: "%6.1fs ", Date().timeIntervalSince(start)) + $0) }
         }
+        desk.brain.onOffer = { [weak self] in self?.showOffer($0) }
         desk.brain.watchFront()
         keeper = Keeper(desk: desk, busy: { [weak self] in
             guard let self else { return true }
@@ -155,9 +156,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(m, "Keep this Mac on", #selector(toggleKeepOn)).state = desk.keepsMacOn ? .on : .off
         add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
-        add(m, "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
+        add(m, desk.update.map { "Update now to \($0)" } ?? "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
         add(m, "Save a report for whoever helps me…", #selector(saveReport))
         m.addItem(.separator()); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
+        m.addItem(.separator()); let v = NSMenuItem(title: keeper.line, action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(v)
     }
     /// Everything about the voice in one place: on or off, then which one.
     private func fillVoices(_ m: NSMenu) {
@@ -180,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func fresh() { desk.speaker.stop(); desk.brain.startFresh() }
     @objc func toggleVoice() { desk.talksBack.toggle() }
-    @objc func checkNow() { keeper.now() }
+    @objc func checkNow() { desk.update == nil ? keeper.now() : keeper.updateNow() }
     @objc func toggleUpdates() { keeper.on.toggle() }
     @objc func toggleKeepOn() { desk.keepsMacOn.toggle() }
     @objc func toggleDone() { desk.waitForDone.toggle() }
@@ -196,7 +198,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleLogin() { if SMAppService.mainApp.status == .enabled { try? SMAppService.mainApp.unregister() } else { try? SMAppService.mainApp.register() } }
     @objc func pressToggle() { desk.toggle() }
     @objc func quit() { NSApp.terminate(nil) }
-    @objc func openNotes() { notes?.close(); notes = window("What I remember", MemoryView(memory: desk.brain.memory)) }
+    @objc func openNotes() { notes?.close(); notes = window("What I remember", MemoryView(memory: desk.brain.memory) { [weak self] in guard let self else { return }; self.notes?.close(); self.desk.shown = true; self.desk.note = nil; self.desk.brain.bringOver() }) }
+    private func showOffer(_ o: [Brain.Offer]) {
+        offer?.close()
+        offer = window("What ChatGPT knows about you", OfferView(offers: o) { [weak self] kept in
+            guard let self else { return }
+            self.offer?.close(); self.offer = nil; self.desk.brain.keep(kept); self.desk.shown = true
+            self.desk.note = kept.isEmpty ? "Okay, I didn't keep any of it." : "Got it. I'll remember \(kept.count == 1 ? "that" : "those \(kept.count) things"). You can change them any time in What I remember."
+        })
+    }
     @objc func openSetup() {
         setup?.close()
         setup = window("Setup", SetupView(desk: desk, done: { [weak self] in if !UserDefaults.standard.bool(forKey: "setUp") { try? SMAppService.mainApp.register() }; UserDefaults.standard.set(true, forKey: "setUp"); UserDefaults.standard.set(true, forKey: "madeItYours"); self?.setup?.close(); self?.setup = nil }))

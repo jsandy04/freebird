@@ -249,7 +249,33 @@ public final class Brain: ObservableObject {
     private var metAt: Date?
     public var gettingToKnow: Bool { metAt.map { Date().timeIntervalSince($0) < 900 } ?? false }
     public func getToKnowHer() { startFresh(); metAt = Date(); begin(Prompt.getToKnow, shown: "") }
-    public func startFresh() { if busy { stop() }; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
+    /// Asks ChatGPT what it knows about them, in front of them, and lets them pick what to keep. No export, and nothing is saved by itself.
+    public func bringOver() { startFresh(); bringing = true; begin(Prompt.bringOver, shown: "Bring over what ChatGPT knows about me"); askOnce = true }
+    public struct Offer: Identifiable, Equatable {
+        public let id = UUID(), fact: String, kind: Memory.Kind, personal: Bool
+        public init(fact: String, kind: Memory.Kind, personal: Bool) { self.fact = fact; self.kind = kind; self.personal = personal }
+    }
+    /// Off until it has been tried with the real ChatGPT. To try it: defaults write uk.jsandy.freebird tryBringOver -bool YES
+    nonisolated public static var canBringOver: Bool { UserDefaults.standard.bool(forKey: "tryBringOver") }
+    public var onOffer: (([Offer]) -> Void)?
+    nonisolated public static let chatGPTQuestion = Prompt.whatDoYouKnow
+    private var bringing = false, askOnce = false, typed = ""
+    /// The only message that goes out without another yes: the exact question on the button they clicked, once, to ChatGPT.
+    nonisolated public static func isTheQuestion(_ typed: String, app: String, host: String) -> Bool {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines) == Prompt.whatDoYouKnow && (app.lowercased().hasPrefix("com.openai.") || ["chatgpt.com", "www.chatgpt.com"].contains(host.lowercased()))
+    }
+    /// Drops secrets, repeats and things already known.
+    nonisolated public static func sift(_ raw: [JSON], known: [String]) -> [Offer] {
+        var seen = Set(known.map { $0.lowercased() })
+        return raw.compactMap { n in
+            let f = (n["fact"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            guard f.count > 3, f.count <= 300, !Safety.looksSecret(f), seen.insert(f.lowercased()).inserted else { return nil }
+            return Offer(fact: f, kind: Memory.Kind(rawValue: n["kind"] as? String ?? "") ?? .about, personal: n["personal"] as? Bool ?? false)
+        }
+    }
+    /// They clicked Keep these. The next conversation starts out knowing it.
+    public func keep(_ o: [Offer]) { for x in o { memory.remember(x.fact, as: x.kind) }; bringing = false; if !busy { startFresh() } else { thread = nil }; log?("KEPT \(o.count) notes from ChatGPT") }
+    public func startFresh() { if busy { stop() }; bringing = false; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
     public func rest() { if !busy && question == nil { phase = .resting } }
 
     // MARK: What each job took
@@ -271,7 +297,7 @@ public final class Brain: ObservableObject {
     private func begin(_ text: String, shown: String? = nil) {
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
-        studio.clear()
+        studio.clear(); askOnce = false; typed = ""
         starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
@@ -305,7 +331,7 @@ public final class Brain: ObservableObject {
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         let r = try await client!.call("thread/start", [
             "model": m, "cwd": work.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user",
-            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory) + studio.briefing, "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" }, "config": overrides,
+            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory) + studio.briefing, "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" } + (bringing ? [Prompt.offerNotes] : []), "config": overrides,
         ])
         thread = (r["thread"] as? JSON)?["id"] as? String
         guard thread != nil else { throw DeskError.server("I couldn't start a conversation.") }
@@ -553,7 +579,8 @@ public final class Brain: ObservableObject {
                         let now = hands.labelNow(it)
                         if !it.label.isEmpty, now != it.label { return (false, "Stopped before step \(n + 1): that button said \"\(it.label)\" and now says \"\(now)\". Now on screen:\n" + (await seen())) }
                     }
-                    if let why = needsYes(s) {
+                    if askOnce, needsYes(s) != nil, Self.isTheQuestion(typed, app: hands.appID, host: hands.host) { askOnce = false; log?("ASKED ChatGPT what it knows") }
+                    else if let why = needsYes(s) {
                         guard let g = grant, Self.same(g.button, why) else {
                             log?("LOCKED \(why)")
                             await hands.settle(atMost: 1)
@@ -565,6 +592,7 @@ public final class Brain: ObservableObject {
                     if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
                     if stopped() { return (false, "They stopped this.") }
                     try await hands.perform(s)
+                    if s.kind == .fill { typed = s.text } else if s.kind == .type { typed += s.text }
                     if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
                 await hands.settle()
@@ -624,6 +652,10 @@ public final class Brain: ObservableObject {
             let on = a["on"] as? Bool ?? false; inBackground = on; hands.quiet = on
             done(true, on ? "Okay. Their mouse and keyboard are theirs." : "Okay. Working in front again.")
         case "remember": done(true, memory.remember(s("fact"), as: Memory.Kind(rawValue: s("kind")) ?? .about, replacing: s("replaces")))
+        case "offer_notes":
+            let o = Self.sift(a["notes"] as? [JSON] ?? [], known: Memory.Kind.allCases.flatMap { memory.notes($0) })
+            guard bringing, !o.isEmpty else { done(true, "There is nothing new to show them. Tell them you already know all of it."); return }
+            onOffer?(o); done(true, "A list of \(o.count) is on their screen now. Tell them in one sentence to uncheck anything wrong and click Keep these, then end your turn.")
         case "forget": done(true, "Removed \(memory.forget(s("words"))) notes.")
         case "look_back":
             if !s("day").isEmpty { done(true, memory.day(String(s("day").prefix(10).filter { $0.isNumber || $0 == "-" }))); return }

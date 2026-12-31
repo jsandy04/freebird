@@ -175,6 +175,14 @@ Task { @MainActor in
         var locked = true; brain.isLocked = { locked }; let t0 = Date(); Task { await pause(1.6); locked = false }
         _ = await brain.rehearse("look", ["find": "nothing at all"]); let waited = Date().timeIntervalSince(t0); expect(waited > 1.5 && waited < 8, String(format: "waits for a locked Mac to come back (%.1fs)", waited)); brain.isLocked = { false }
 
+        // Bringing over what ChatGPT knows: a list to pick from, never saved by itself
+        brain.memory.remember("Goes by Ana", as: .about); var offered: [Brain.Offer] = []; brain.onOffer = { offered = $0 }
+        brain.bringOver(); await finish(); let before2 = Memory.Kind.allCases.flatMap { brain.memory.notes($0) }
+        expect(offered.map(\.fact) == ["Sells homes in Tucson", "Likes short emails", "Sees a heart doctor in March"] && offered.last?.personal == true, "offers what's new, without repeats or secrets")
+        expect(before2 == ["Goes by Ana"] && !brain.asked.contains("They clicked"), "saves nothing until they pick")
+        brain.keep(offered.filter { !$0.personal }); let after = Memory.Kind.allCases.flatMap { brain.memory.notes($0) }
+        expect(after.count == 3 && after.contains("Likes short emails") && !after.contains { $0.contains("heart") }, "keeps only what they left checked")
+
         // Voices: the one they picked, or none. Never a different one.
         @MainActor final class Pretend: NaturalVoice { var isReady = false, speaking = false, lines: [String] = []; func open() {}; func hush() {}; func say(_ t: String, done: @escaping (Bool) -> Void) { lines.append(t); done(false) } }
         let v = Pretend(), sp = Speaker(); sp.natural = v; var went = 0

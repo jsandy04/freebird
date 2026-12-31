@@ -5,7 +5,8 @@ import FreebirdCore
 @MainActor
 final class Keeper {
     private let desk: Desk, busy: () -> Bool
-    private var ready: (app: URL, version: String)?, loop: Task<Void, Never>?, asked = false
+    private var ready: (app: URL, version: String)? { didSet { desk.update = ready?.version } }
+    private var checked: Date?, failed = false, loop: Task<Void, Never>?, asked = false
     private let store = UserDefaults.standard
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     private static let work = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird/update")
@@ -14,7 +15,19 @@ final class Keeper {
 
     init(desk: Desk, busy: @escaping () -> Bool) { self.desk = desk; self.busy = busy }
 
+    /// For the menu, so anyone can read out what they have.
+    var line: String {
+        guard !Self.version.isEmpty else { return "Freebird, not a released version" }
+        if let r = ready { return "Freebird \(Self.version). \(r.version) is ready" }
+        guard let c = checked else { return failed ? "Freebird \(Self.version). Couldn't check for a newer one" : "Freebird \(Self.version)" }
+        let f = DateFormatter(); f.doesRelativeDateFormatting = true; f.dateStyle = .short; f.timeStyle = .short
+        return "Freebird \(Self.version). " + (failed ? "Last checked " : "The newest, checked ") + f.string(from: c).replacingOccurrences(of: "Today", with: "today").replacingOccurrences(of: "Yesterday", with: "yesterday")
+    }
+    /// The button on the card and in the menu.
+    func updateNow() { guard ready != nil else { now(); return }; desk.note = "I'll be right back, a little better."; desk.shown = true; Task { try? await Task.sleep(for: .seconds(1.2)); if !busy() { switchOver() } else { desk.note = "I'll do it as soon as we finish this."; asked = true } } }
+
     func start() {
+        desk.updateNow = { [weak self] in self?.updateNow() }
         Task.detached(priority: .background) {
             let fm = FileManager.default, app = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird"), desk = fm.urls(for: .desktopDirectory, in: .userDomainMask)[0]
             try? await Task.sleep(for: .seconds(60))
@@ -32,7 +45,7 @@ final class Keeper {
             var next = Date.distantPast
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.on, self.ready == nil, Date() >= next { next = Date().addingTimeInterval(4 * 3600); await self.look() }
+                if self.on, self.ready == nil, Date() >= next { next = Date().addingTimeInterval(3600); await self.look() }
                 if self.on, self.ready != nil, self.quiet { self.switchOver() }
                 try? await Task.sleep(for: .seconds(20))
             }
@@ -43,14 +56,15 @@ final class Keeper {
 
     private func look() async {
         do {
-            guard let r = try await Updater.check(current: Self.version) else { if asked { asked = false; desk.note = "You have the newest version." }; return }
+            let found = try await Updater.check(current: Self.version); checked = Date(); failed = false
+            guard let r = found else { if asked { asked = false; desk.note = "You have the newest version, \(Self.version)." }; return }
             if (try? String(contentsOf: Self.work.appending(path: "bad"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == r.version { asked = false; return }      // it didn't start on this Mac before
             guard FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path) else {
                 desk.note = "There's a newer version of me, but this Mac won't let me put it in myself. Ask whoever set me up."; asked = false; return
             }
             let app = try await Updater.fetch(r, into: Self.work.appending(path: "next"))
             store.set(r.news, forKey: "news"); ready = (app, r.version); Report.note("update \(r.version) is ready")
-        } catch { Report.note("update: \(error.localizedDescription)"); if asked { asked = false; desk.note = "I couldn't check just now. I'll try again later." } }
+        } catch { failed = true; Report.note("update: \(error.localizedDescription)"); if asked { asked = false; desk.note = "I couldn't check just now. I'll try again later." } }
     }
     private func switchOver() {
         guard let r = ready else { return }

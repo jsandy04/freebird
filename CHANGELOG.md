@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 (December 30, 2026)
+
+- The bottom of the menu says which version you have, whether it's the newest, and when it last checked.
+- When a new version is ready, there's an Update button on the card and in the menu. Click it, or ignore it and it updates by itself once you've stopped using it for a few minutes. It now checks every hour instead of every four.
+- Being tested, not switched on yet: "Bring it over from ChatGPT" in What I remember. It asks ChatGPT what it knows about you, in front of you, and shows a checklist. Nothing is saved until you click, personal things start unchecked, and passwords and account numbers are left out.
+
 ## 0.2.1 (December 30, 2026)
 
 - The report now shows what each job took: how long, how many steps, how much of the plan, how often it asked something or got interrupted, and how long the voice was on. Numbers only. This is for picking the right model for each kind of work from real use. It stays on the Mac unless someone saves a report and sends it.

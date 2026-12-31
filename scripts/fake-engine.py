@@ -42,6 +42,10 @@ def job(t, th, text):
     if 'MAKE' in text:
         a = {'title': 'Saturday open house flyer', 'what': 'GIVE UP' if 'GIVE UP' in text else next((w for w in ('SLOW', 'STUCK', 'CRASH', 'ENDLESS') if w in text), 'A flyer'), 'facts': 'Saturday 11 to 2', 'size': 'flyer', 'files': [], 'qr_link': '', 'change_of': 'open house flyer' if 'AGAIN' in text else '', 'then': 'Email it to Maria' if 'SEND' in text else ''}
         tool(t, th, 'make', a); rec('MADE ' + results[-1][:200]); tool(t, th, 'save_progress', {'job': 'Flyer', 'where_things_stand': 'Flyer started', 'next': 'Check the finished flyer', 'status': 'more_to_do'}); rec('HOVER ' + results[-1][:200]); say(t, th, "I'm making it now."); return end(t, th)
+    if 'bring over what ChatGPT already knows' in text:
+        N = lambda f, k='about', p=False: {'fact': f, 'kind': k, 'personal': p}
+        tool(t, th, 'offer_notes', {'notes': [N('Sells homes in Tucson'), N('sells homes in tucson'), N('Goes by Ana'), N('Social security number is 123-45-6789'), N('Likes short emails', 'preferences'), N('Sees a heart doctor in March', 'about', True)]}); rec('OFFER ' + results[-1][:200])
+        say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
     if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)

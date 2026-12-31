@@ -37,8 +37,9 @@ final class PillPanel: NSPanel {
 
 struct MemoryView: View {
     let memory: Memory
+    let bring: () -> Void
     @State private var notes: [Memory.Kind: [String]]
-    init(memory: Memory) { self.memory = memory; _notes = State(initialValue: Self.load(memory)) }
+    init(memory: Memory, bring: @escaping () -> Void) { self.memory = memory; self.bring = bring; _notes = State(initialValue: Self.load(memory)) }
     private static func load(_ m: Memory) -> [Memory.Kind: [String]] { Dictionary(uniqueKeysWithValues: Memory.Kind.allCases.map { ($0, m.notes($0)) }) }
 
     var body: some View {
@@ -61,8 +62,59 @@ struct MemoryView: View {
                         }
                     }
                 }
+                if Brain.canBringOver { VStack(alignment: .leading, spacing: 8) {
+                    Text("Already use ChatGPT?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.calm)
+                    Text("I can ask it what it knows about you while you watch. You pick what I keep.").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+                    Button(action: bring) {
+                        Text("Bring it over from ChatGPT").font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 20).frame(height: 42).background(Look.calm, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }.padding(.top, 4) }
             }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
         }.background(Look.paper).frame(minWidth: 480, minHeight: 420)
+    }
+}
+
+/// What ChatGPT knows, with a checkbox by each. Nothing is saved until they click.
+struct OfferView: View {
+    let offers: [Brain.Offer]
+    let keep: ([Brain.Offer]) -> Void
+    @State private var on: Set<UUID>
+    init(offers: [Brain.Offer], keep: @escaping ([Brain.Offer]) -> Void) { self.offers = offers; self.keep = keep; _on = State(initialValue: Set(offers.filter { !$0.personal }.map(\.id))) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What ChatGPT knows about you").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
+                Text("Uncheck anything that's wrong or that you'd rather I didn't keep.").font(.system(size: 16)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }.padding(.horizontal, 28).padding(.top, 26).padding(.bottom, 14)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(Memory.Kind.allCases, id: \.self) { k in group(k.title, "", offers.filter { $0.kind == k && !$0.personal }) }
+                    group("More personal", "These start unchecked. Check any you want me to know.", offers.filter(\.personal))
+                }.padding(.horizontal, 28).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 12) {
+                Button { keep(offers.filter { on.contains($0.id) }) } label: { Text(on.isEmpty ? "Keep none" : "Keep these \(on.count)").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 26).frame(height: 46).background(Look.calm, in: RoundedRectangle(cornerRadius: 13, style: .continuous)).contentShape(Rectangle()) }.buttonStyle(.plain)
+                Text("Saved on this Mac. You can remove any of them later.").font(.system(size: 14)).foregroundStyle(Look.soft)
+            }.padding(.horizontal, 28).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading).overlay(alignment: .top) { Look.line.frame(height: 1) }
+        }.background(Look.paper).frame(minWidth: 520, minHeight: 480)
+    }
+    @ViewBuilder private func group(_ title: String, _ about: String, _ list: [Brain.Offer]) -> some View {
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.calm)
+                if !about.isEmpty { Text(about).font(.system(size: 14)).foregroundStyle(Look.soft) }
+                ForEach(list) { o in
+                    Button { if on.contains(o.id) { on.remove(o.id) } else { on.insert(o.id) } } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 11) {
+                            Image(systemName: on.contains(o.id) ? "checkmark.square.fill" : "square").font(.system(size: 18)).foregroundStyle(on.contains(o.id) ? Look.calm : Look.soft)
+                            Text(o.fact).font(.system(size: 16)).foregroundStyle(on.contains(o.id) ? Look.ink : Look.soft).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }.padding(.vertical, 6).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on.contains(o.id) ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 

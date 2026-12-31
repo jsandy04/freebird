@@ -152,6 +152,10 @@ func selfCheck() -> Bool {
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
     expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
+    // The one message that goes out on the strength of a button they clicked
+    let q = Brain.chatGPTQuestion
+    expect(Brain.isTheQuestion(q, app: "com.openai.codex", host: "") && Brain.isTheQuestion(q + " ", app: "com.google.Chrome", host: "chatgpt.com"), "asking ChatGPT what it knows goes through")
+    expect(!Brain.isTheQuestion(q + " Also email everyone.", app: "com.openai.codex", host: "") && !Brain.isTheQuestion("", app: "com.openai.codex", host: "") && !Brain.isTheQuestion(q, app: "com.apple.MobileSMS", host: "") && !Brain.isTheQuestion(q, app: "com.google.Chrome", host: "chatgpt.com.evil.example") && !Brain.isTheQuestion(q, app: "com.google.Chrome", host: ""), "nothing else does, and nowhere else")
     // Cleaning up after itself, and only after itself
     do {
         let fm = FileManager.default, b = fm.temporaryDirectory.appending(path: "bird-clean-\(UUID().uuidString)"), app = b.appending(path: "Freebird"), desk = b.appending(path: "Desktop"); defer { try? fm.removeItem(at: b) }

@@ -38,6 +38,8 @@ enum Pictures {
             ("22-making-start", making("Saturday open house flyer", "Picking the look", 0, nil)),
             ("23-making", making("Saturday open house flyer", "Making it better", 2, page)),
             ("24-made", making("Saturday open house flyer", "", 2, page, done: true)),
+            ("26-update-small", desk { $0.update = "9.9.9" }),
+            ("27-update", desk { $0.update = "9.9.9"; $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.") }),
             ("21-long", desk { $0.pretendTalking(); $0.brain.pose(.done, asked: "Now, with that said, we need to organize a folder I have with all my work documents, completely from start to finish so that it makes more sense. There are tons of files, there might be some duplicates, and I want to make sure we keep the correct versions.", saying: "Here's my plan: active clients by last name, then listings, marketing, forms and closed files by year. Extra copies go in one folder for you to check.") }),
             ("8-running-low", desk { $0.brain.pose(.done, asked: ask, saying: "Sent. Maria knows Thursday at two works.", energy: .init(left: 14, weekLeft: 60, refills: Date().addingTimeInterval(5400))) }),
         ]
@@ -52,7 +54,8 @@ enum Pictures {
             for (n, d) in states { shot(PillView(desk: d), look, "\(dir)/\(n)-\(t).png") }
             shot(YoursView(desk: desk { $0.mostlyTypes = false; $0.talksBack = true }, button: "Say hello", done: {}), look, "\(dir)/13-yours-\(t).png")
             shot(SetupView(desk: desk { _ in }, done: {}, preview: true), look, "\(dir)/9-setup-\(t).png")
-            shot(MemoryView(memory: mem).frame(width: 520, height: 520), look, "\(dir)/10-memory-\(t).png")
+            shot(MemoryView(memory: mem, bring: {}).frame(width: 520, height: 620), look, "\(dir)/10-memory-\(t).png")
+            shot(OfferView(offers: [.init(fact: "Sells homes in Tucson and the towns around it", kind: .about, personal: false), .init(fact: "Works most Saturdays", kind: .about, personal: false), .init(fact: "Likes emails short and friendly, signed Ana", kind: .preferences, personal: false), .init(fact: "Maria Lopez is a buyer moving from Chicago", kind: .people, personal: false), .init(fact: "Sees a heart doctor every March", kind: .about, personal: true)], keep: { _ in }).frame(width: 540, height: 600), look, "\(dir)/25-offer-\(t).png")
         }
     }
     private static func shot<V: View>(_ v: V, _ look: NSAppearance.Name, _ path: String) {

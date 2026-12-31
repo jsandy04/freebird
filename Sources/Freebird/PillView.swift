@@ -96,6 +96,7 @@ struct PillView: View {
                 .background(Look.line.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Type to Freebird")
             battery
+            if desk.update != nil { updateChip }
             speakerButton
             Button { desk.openMenu?() } label: { Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.soft).frame(width: 30, height: 34).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("More").accessibilityLabel("More")
@@ -122,8 +123,17 @@ struct PillView: View {
             if desk.showPlan { plan }
             typeBox
             if let e = brain.energy, e.least <= 20, brain.phase != .trouble, !desk.showPlan { low(e) }
+            if desk.update != nil, !brain.busy, !desk.listening, !making, brain.question == nil {
+                HStack(spacing: 10) { Text("A new version of me is ready.").font(.system(size: 14)).foregroundStyle(Look.soft); Spacer(minLength: 0); updateChip }
+            }
         }
         .padding(20).frame(width: 460, alignment: .leading)
+    }
+
+    private var updateChip: some View {
+        Button { desk.updateNow() } label: {
+            Text("Update").font(.system(size: 14, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 13).frame(height: 30).background(Look.calm, in: Capsule()).contentShape(Capsule())
+        }.buttonStyle(.plain).help("Takes about ten seconds").accessibilityLabel("Update Freebird")
     }
 
     // MARK: What it says

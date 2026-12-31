@@ -27,6 +27,9 @@ final class Desk: ObservableObject {
     var caption: ((String) -> Void)?        // the chat bubble by the bird
     var solid = false                       // for drawing to image files, where glass can't show
     @Published var note: String?            // a short message from the app itself
+    /// A newer version that is downloaded and waiting. It goes in by itself when nobody is using it, or right away if they click.
+    @Published var update: String?
+    var updateNow: () -> Void = {}
     @Published var news: String?            // what changed, shown once after it updated itself
     /// When they last did anything with it, and whether there are words waiting in the box.
     var lastUsed = Date.distantPast, draftWaiting = false
