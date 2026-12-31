@@ -22,7 +22,7 @@ public enum Courier {
         var h = try HPKE.Recipient(privateKey: key, ciphersuite: .Curve25519_SHA256_ChachaPoly, info: about, encapsulatedKey: Data(b.prefix(32)))
         return String(decoding: try (h.open(Data(b.dropFirst(32))) as NSData).decompressed(using: .lzfse) as Data, as: UTF8.self)
     }
-    /// Returns a short code they can read to someone over the phone.
+    /// The drop box answers with the name it filed it under. Nobody has to remember it: the report says which Mac it came from.
     public static func send(_ report: String, to place: URL = place, key: String = key) async throws -> String {
         var r = URLRequest(url: place, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 40); r.httpMethod = "POST"
         r.setValue("Freebird", forHTTPHeaderField: "User-Agent"); r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

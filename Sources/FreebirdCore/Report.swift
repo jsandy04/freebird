@@ -13,11 +13,16 @@ public enum Report {
             d.append(Data(l.utf8)); try? d.write(to: file, options: .atomic); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
     }
+    /// The name they gave their Mac, and which one it is. Enough to know who to call back.
+    static var mac: String {
+        var n = 0; sysctlbyname("hw.model", nil, &n, nil, 0); var b = [CChar](repeating: 0, count: max(1, n)); sysctlbyname("hw.model", &b, &n, nil, 0)
+        return "\(Host.current().localizedName ?? "a Mac") (\(String(decoding: b.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)))"
+    }
     /// Everything in a report, exactly as it is sent: their own words, then what was asked and answered lately, then what the app did.
     public static func text(_ m: Memory, version: String, words: String = "", history: Bool = true) -> String {
         line.sync {}
         let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        var s = "Freebird report, version \(version), \(ProcessInfo.processInfo.operatingSystemVersionString), \(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB\n\n"
+        var s = "From: \(mac)\nWhen: \(Date().formatted(date: .abbreviated, time: .shortened)) \(TimeZone.current.abbreviation() ?? "")\nFreebird \(version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString.replacingOccurrences(of: "Version ", with: "")), \(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB\n\n"
         if !w.isEmpty { s += "---- In their own words ----\n" + Safety.scrub(String(w.prefix(8000))) + "\n\n" }
         guard history else { return s }
         s += "---- What was said ----\n"

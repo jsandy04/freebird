@@ -177,6 +177,41 @@ import FreebirdCore
     expect(Routines.rule(at: "2027-01-02T15:30", time: "", days: [], everyHours: 0) == .once(at(2, 15, 30)) && Routines.rule(at: "", time: "8:05", days: ["Mon", "friday"], everyHours: 0) == .daily(hour: 8, minute: 5, days: [2, 6]) && Routines.rule(at: "soon", time: "", days: [], everyHours: 0) == nil && Routines.rule(at: "", time: "25:00", days: [], everyHours: 0) == nil, "understands times, and refuses nonsense")
     for (s, n) in [("Set a timer for ten minutes", 600.0), ("set a 5 minute timer", 300), ("Can you set a timer for an hour and a half please", 5400), ("start a timer for 45 seconds", 45), ("Set a timer for twenty five minutes for the bread", 1500), ("give me a half an hour timer", 1800)] { expect(Routines.timer(s)?.seconds == n, "timer without the AI: \(s) \(Routines.timer(s)?.seconds ?? -1)") }
     expect(Routines.timer("Set a timer for twenty five minutes for the bread")?.about == "bread" && ["set the timer on the oven listing to sold", "how long is a 5 minute timer", "remind me in ten minutes to call Tom", "set a timer for ten minutes and email Maria"].allSatisfy { Routines.timer($0) == nil }, "and only for a plain timer")
+    // Pictures they paste, on a clipboard of its own so nobody's real one is touched
+    let pb = NSPasteboard(name: .init("freebird-check-\(UUID().uuidString)")), keepIn = Handed.folder
+    Handed.folder = FileManager.default.temporaryDirectory.appending(path: "freebird-check-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: Handed.folder); Handed.folder = keepIn; pb.releaseGlobally() }
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3000, pixelsHigh: 1500, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let shot = rep.representation(using: .png, properties: [:])!, tiff = rep.tiffRepresentation!
+    pb.clearContents(); pb.setData(shot, forType: .png); let one = Handed.paste(pb).got.first
+    expect(Handed.waiting(pb) == .picture && one?.kind == .picture && (try? Data(contentsOf: one!.file)) == shot, "a copied screenshot is a picture, and keeps its full quality on their Mac")
+    let small = one?.seen.flatMap { NSBitmapImageRep(data: (try? Data(contentsOf: $0)) ?? Data()) }
+    expect(small?.pixelsWide == 1600 && small?.pixelsHigh == 800 && (small?.colorAt(x: 5, y: 5)?.redComponent ?? 0) > 0.98, "ChatGPT gets a smaller one, and a clear background comes out white")
+    pb.clearContents(); pb.setData(tiff, forType: .tiff); pb.setString("https://example.com/a.jpg", forType: .string); pb.setString("https://example.com/a.jpg", forType: .URL)
+    expect(Handed.waiting(pb) == .picture && Handed.paste(pb).got.first?.file.pathExtension == "png", "so is one copied from a website")
+    pb.clearContents(); pb.setString("Total 412", forType: .string); pb.setData(tiff, forType: .tiff); expect(Handed.waiting(pb) == nil, "copied cells are still words, and paste as words")
+    pb.clearContents(); pb.setString("hello", forType: .string); expect(Handed.waiting(pb) == nil, "and so is plain text")
+    pb.clearContents(); pb.setData(Data("not a picture".utf8), forType: .png); expect(Handed.paste(pb).got.isEmpty && Handed.paste(pb).sorry != nil, "says so when it can't read one")
+    // A photo from a phone carries where it was taken
+    let gps = NSMutableData(), dest = CGImageDestinationCreateWithData(gps, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, rep.cgImage!, [kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 32.6, kCGImagePropertyGPSLatitudeRef: "N"]] as CFDictionary); CGImageDestinationFinalize(dest)
+    func place(_ u: URL?) -> Bool { u.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }?[kCGImagePropertyGPSDictionary] != nil }
+    let phone = Handed.picture(gps as Data); expect(place(phone?.file) && !place(phone?.seen), "where a photo was taken stays on their Mac")
+    expect(Handed.take([URL(fileURLWithPath: "/etc/hosts")]).got.isEmpty && Handed.take([URL(fileURLWithPath: Tidy.home + "/.ssh/config")]).got.isEmpty, "won't take a hidden or system file")
+    for s in ["use the picture I just copied", "put what I copied on the flyer", "it's on my clipboard", "can you paste this in the email", "Paste it there", "I copied a photo"] { expect(Handed.meant(s) == .copied, "means what they copied: \(s)") }
+    for s in ["what is this picture", "Make this photo brighter", "who are these screenshots from", "put this listing photo on it"] { expect(Handed.meant(s) == .thisOne, "might mean what they copied: \(s)") }
+    for s in ["open my email", "find the photos from Saturday", "send Maria a picture of the kitchen", "don't paste it", "this is great", "print this"] { expect(Handed.meant(s) == nil, "doesn't mean the clipboard: \(s)") }
+    one?.putBack(); expect(one.map { !FileManager.default.fileExists(atPath: $0.file.path) } == true, "taking it off the card takes away the copy too")
+    // Which version said what
+    let mv = Memory(folder: FileManager.default.temporaryDirectory.appending(path: "freebird-check-\(UUID().uuidString)")); defer { try? FileManager.default.removeItem(at: mv.folder) }
+    mv.version = "0.3.0"; mv.log(asked: "one", result: "first"); mv.log(asked: "two", result: "second"); mv.version = "0.4.0"; mv.log(asked: "three", result: "third")
+    let vr = Report.text(mv, version: "0.4.0"), spots = ["(Freebird 0.3.0)", "one", "two", "(Freebird 0.4.0)", "three"].compactMap { vr.range(of: $0)?.lowerBound }
+    expect(spots.count == 5 && spots == spots.sorted() && vr.components(separatedBy: "(Freebird ").count == 3, "a report says which version each part of a conversation was on")
+    expect(mv.talk().map(\.asked) == ["one", "two", "three"] && mv.search("freebird").isEmpty, "and they never see that")
+    // Pictures from a website
+    let site = URL(string: "https://www.example.com/menu/")!, html = #"<img class="site-logo" src="/img/mark.svg"><img alt="Steak tacos" srcset="/a-400.jpg 400w, /a-1600.jpg 1600w" src="/a-400.jpg"><img src="data:image/gif;base64,xx" data-src="https:\/\/cdn.example.com\/b.jpg?x=1&amp;y=2"><div style="background-image:url('hero.webp')"></div><meta property="og:image" content="//cdn.example.com/og.png"><img src="https://192.168.1.1/x.png"><img src="https://printer.local/x.png">"#
+    let pics = WebPictures.list(html, on: site).map(\.url.absoluteString)
+    expect(pics == ["https://www.example.com/img/mark.svg", "https://www.example.com/a-1600.jpg", "https://cdn.example.com/b.jpg?x=1&y=2", "https://cdn.example.com/og.png", "https://www.example.com/menu/hero.webp"], "finds the real pictures on a page, the biggest of each, and nothing on the home network: \(pics)")
+    for s in ["http://example.com", "https://localhost/a", "https://10.0.0.1/a", "https://[::1]/a", "https://router.lan/a", "https://me:pw@example.com/", "file:///etc/passwd", "https://example.com:8443/"] { expect(URL(string: s).map(WebPictures.isOutside) != true, "won't fetch \(s)") }
     // Private things can't ride out in the address of a page
     func rides(_ s: String, _ said: String = "Read my email") -> Bool { Safety.carries(URL(string: s)!, said: said) }
     let hidden = String(repeating: "MariaLopez5205551234", count: 4)

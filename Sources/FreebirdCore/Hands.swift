@@ -479,6 +479,8 @@ public final class Hands: @unchecked Sendable {
         } }
         if let back { CGWarpMouseCursorPosition(back) }
     }
+    /// The clipboard was borrowed and put back, so what is on it now isn't something new they copied.
+    @MainActor public static var putBack: ((_ was: Int, _ now: Int) -> Void)?
     private func write(_ raw: String) async {
         let s = quiet ? Safety.typed(raw).replacingOccurrences(of: "\t", with: " ") : Safety.typed(raw)
         if quiet, s.contains("\n") {       // she may be using the clipboard, so type it, with line breaks that never send
@@ -486,12 +488,12 @@ public final class Hands: @unchecked Sendable {
             return
         }
         if !quiet, s.count > 80 || s.contains("\n") || s.contains("\t") {       // paste, so a line break can never press Send
-            let pb = NSPasteboard.general, old = pb.pasteboardItems?.map { i in Dictionary(uniqueKeysWithValues: i.types.compactMap { t in i.data(forType: t).map { (t, $0) } }) } ?? []
+            let pb = NSPasteboard.general, was = pb.changeCount, old = pb.pasteboardItems?.map { i in Dictionary(uniqueKeysWithValues: i.types.compactMap { t in i.data(forType: t).map { (t, $0) } }) } ?? []
             pb.clearContents(); pb.setString(s, forType: .string)
             key("cmd+v"); try? await Task.sleep(for: .milliseconds(450))
             pb.clearContents()
             pb.writeObjects(old.map { d in let i = NSPasteboardItem(); d.forEach { i.setData($1, forType: $0) }; return i })
-            return
+            let now = pb.changeCount; await MainActor.run { Hands.putBack?(was, now) }; return
         }
         for c in s {
             if halted { return }
@@ -546,5 +548,16 @@ public final class Hands: @unchecked Sendable {
         shot = (w.frame, k)
         guard let d = NSBitmapImageRep(cgImage: img).representation(using: .jpeg, properties: [.compressionFactor: 0.7]) else { throw Failure("The picture didn't come out.") }
         return d
+    }
+    /// Part of the window at full sharpness. The box is in the picture they last took.
+    public func snip(_ box: CGRect) async throws -> CGImage {
+        guard let shot else { throw Failure("Call take_picture first, then give the box from that picture.") }
+        let all = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        guard let w = all.windows.filter({ $0.owningApplication?.processID == pid && $0.windowLayer == 0 }).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }), abs(w.frame.width - shot.frame.width) < 2, abs(w.frame.height - shot.frame.height) < 2 else { throw Failure("The window changed. Call take_picture again.") }
+        let c = SCStreamConfiguration(), f = SCContentFilter(desktopIndependentWindow: w), k = CGFloat(max(1, f.pointPixelScale)); c.width = Int(w.frame.width * k); c.height = Int(w.frame.height * k); c.showsCursor = false
+        let img = try await SCScreenshotManager.captureImage(contentFilter: f, configuration: c), up = k / shot.scale
+        let r = CGRect(x: box.minX * up, y: box.minY * up, width: box.width * up, height: box.height * up).integral.intersection(CGRect(x: 0, y: 0, width: img.width, height: img.height))
+        guard r.width >= 40, r.height >= 40, let cut = img.cropping(to: r) else { throw Failure("That box is empty or too small. Look at the picture again.") }
+        return cut
     }
 }

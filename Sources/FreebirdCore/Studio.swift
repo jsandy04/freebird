@@ -154,7 +154,7 @@ public final class Studio: ObservableObject {
         ready = (made, l.picture); tally(j, "done"); brain.endHelper(j.thread); job = nil; awake.set(false); brain.log?("STUDIO saved after \(j.draft) drafts")
         onDone?(made, j.old == nil ? "Your \(Self.word(j.size.name)) is ready! Want anything changed?" : "Changed! Is that what you had in mind?", j.then)
     }
-    private static func word(_ s: String) -> String { ["flyer": "flyer", "flyer_wide": "flyer", "half_sheet": "half sheet", "postcard": "postcard", "sign": "sign", "letter": "letter", "square_post": "post", "story": "story", "wide_post": "picture"][s] ?? "page" }
+    private static func word(_ s: String) -> String { ["flyer": "flyer", "flyer_wide": "flyer", "half_sheet": "half sheet", "postcard": "postcard", "sign": "sign", "letter": "letter", "email": "email", "square_post": "post", "story": "story", "wide_post": "picture"][s] ?? "page" }
     private func fail(_ s: String) { if let j = job { tally(j, "failed"); brain.endHelper(j.thread); if j.old == nil { try? fm.removeItem(at: j.folder) } }; job = nil; awake.set(false); brain.log?("STUDIO failed"); onDone?(nil, s, "") }
 
     // MARK: The designer
@@ -173,11 +173,11 @@ public final class Studio: ObservableObject {
 
     WHAT GOOD LOOKS LIKE
     - One idea, seen in two seconds from across a room. Then the details. Then what to do next. Decide what the single most important thing is and make it far bigger than the rest.
-    - A great photo does most of the work, so show it large, in its real proportions, cropped with object-fit: cover. Never put words over a busy part of it. If there is no photo, make the type itself the picture: big, confident, with a strong block of color.
+    - A great photo does most of the work, so show it large, in its real proportions, cropped with object-fit: cover. Never put words over a busy part of it. If you were given their logo, use it, unchanged. If there is no photo, make the type itself the picture: big, confident, with a strong block of color.
     - Few words. Cut every sentence that isn't needed. Keep lots of empty space, and line everything up on a few clear edges.
     - One main color and one accent, taken from their photo or logo if there is one. Dark text on light, or light on dark, never in between.
     - Avoid the look of a template: no rows of identical boxes with little icons, no purple gradients, no emoji, no clip art, no fake badges, no borders around everything.
-    - Keep words 40 px or more from the edge. Body text on print is at least 15 px, small print at least 11 px. On social pictures nothing is under 28 px.
+    - Keep words 40 px or more from the edge. Body text on print is at least 15 px, small print at least 11 px. On social pictures and emails nothing is under 28 px.
 
     WHAT IT SAYS
     - Use only the facts given. Never invent a price, date, address, phone number, name, award, quote or statistic, and never leave a blank to fill in. If something seems missing, design so it isn't missed.

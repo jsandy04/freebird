@@ -143,10 +143,12 @@ for line in sys.stdin:
     elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': used[0], 'resetsAt': time.time() - 20}, 'secondary': {'usedPercent': 10}}}
     elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; errands.add(r['thread']['id']) if 'You do a job in the background' in p.get('baseInstructions', '') else None; rec('SWITCHBOARD apps=' + str((p.get('config') or {}).get('features.apps')) + ' tools=' + str(p.get('dynamicTools'))) if p.get('baseInstructions') == 'Nobody talks here.' else None; scribes.add(r['thread']['id']) if 'first moment of a helper' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
     elif k == 'turn/start':
+        rec('PICTURES ' + str(sum(q['type'] == 'localImage' and os.path.exists(q['path']) for q in p['input'])) + (' SCRIBE' if p['threadId'] in scribes else ''))
         n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('MODEL ' + p.get('model', '')) if p['threadId'] not in scribes and p['threadId'] not in designers and p['threadId'] not in writers else None; rec(('SCRIBE ' if p['threadId'] in scribes else 'START ') + x.replace('\n', ' ')); size[0] = sum(os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio') if p['threadId'] in scribes else size[0]; rec('SOUND ' + str([os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio']) + ' clean=' + str(p['threadId'] in clean)); r = {'turn': {'id': t}}
         if p['threadId'] in writers: rec('LEARN ' + p['model'] + ' ' + x.replace('\n', ' '))
         threading.Thread(target=errand if p['threadId'] in errands else learn if p['threadId'] in writers else scribe if p['threadId'] in scribes else design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
     elif k == 'turn/steer':
+        rec('PICTURES ' + str(sum(q['type'] == 'localImage' and os.path.exists(q['path']) for q in p['input'])) + ' STEER')
         t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))
         def quit_early(t=t, th=p['threadId']): time.sleep(.3); live.get(t) and (say(t, th, 'Sure, got it.'), end(t, th))
         threading.Thread(target=quit_early, daemon=True).start()

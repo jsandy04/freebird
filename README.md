@@ -28,6 +28,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
 - **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.
 - **Things open at a size you can read.** A PDF fits the window, and nothing hangs off the edge of the screen. If you like things bigger, say so once in Settings.
+- **Hand it a picture.** Paste one, drag one in, or copy one and say "put this picture on my flyer." It works while you're talking.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
 **It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in Settings.
@@ -68,6 +69,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 - What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
 - **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
 - **Reports, only when you click Send.** "Tell us how it's going" shows you everything first. It's locked on your Mac before it leaves, and only the maker of Freebird has the key. The server in between can't read it. Unopened reports are deleted after 60 days.
+- Pictures and files you add to the card go to OpenAI. The location a phone hides in a photo is taken out first. Your clipboard isn't read until you add what's on it, or say something like "this picture" right after copying one.
 - If you connect accounts such as Gmail, what it looks up in them goes to OpenAI too, the same as when you use them in ChatGPT. Nothing is read until you ask, or until something you scheduled comes due.
 - Your memory is plain text files in `~/Library/Application Support/Freebird/Memory`. The notes are sent along so it knows you.
 - Nothing goes to the people who made Freebird. There's no tracking. It asks GitHub every few hours if there's a newer version, and says nothing about you or your Mac when it does.

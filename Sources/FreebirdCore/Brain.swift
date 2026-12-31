@@ -171,30 +171,37 @@ public final class Brain: ObservableObject {
     /// Everything she says or types comes through here.
     /// `names` are spellings from her notes that speech recognition may have got wrong.
     /// `began` is when they started talking, so words from before a question are never taken as its answer.
-    public func hear(_ raw: String, names: [String] = [], began: Date? = nil, tape: URL? = nil) {
+    public func hear(_ raw: String, names: [String] = [], began: Date? = nil, tape: URL? = nil, gave: [Handed] = []) {
         // Only a request that goes to ChatGPT needs the recording. Everything the app answers itself doesn't.
         if let tape { if hearsAudio, !raw.isEmpty { waiting = tape } else { try? FileManager.default.removeItem(at: tape) } }
         defer { if let w = waiting { waiting = nil; try? FileManager.default.removeItem(at: w) } }
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty, let g = gave.first { text = gave.count > 1 ? "Here are \(gave.count) \(gave.allSatisfy { $0.kind == .picture } ? "pictures" : "files")." : g.kind == .picture ? "Here's a picture." : "Here's a file." }
         guard !text.isEmpty else { return }
+        if !gave.isEmpty, !Safety.isStop(text) { log?("HANDED \(gave.count)"); handed += gave; readPrivate = true }
+        defer { if !busy { handed = [] } }
         if Safety.isStop(text), !busy, let j = studio.job { studio.cancel(); announce("Okay, I stopped making it.", about: j.title); return }
         if !busy, question == nil, let j = studio.job, Quick.asksIfWorking(text) { announce("Yes! I'm making \(j.title) right now. \(j.stage).", about: text); return }
         if Safety.isStop(text) { stop(); return }
+        if let q = question, !handed.isEmpty, !q.isAppAccess {
+            // Something new to look at changes the question, so it is never a yes to the old one.
+            question = nil; phase = .working; route.correction(text); q.answer(.other, text); passAlong("They answered with this: " + text); return
+        }
         if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
-        if busy, Quick.asksIfWorking(text) { reassure(); return }
+        if busy, handed.isEmpty, Quick.asksIfWorking(text) { reassure(); return }
         if !busy, text.lowercased().trimmingCharacters(in: .punctuationCharacters) == "forget how you do that", let recent = recentLesson {
             recent.forgotten = true; recentLesson = nil
             let removed = recent.id.map { memory.knowHow.remove($0) } ?? true
             announce(removed ? "I've forgotten that way of doing it." : "I don't have that lesson anymore.", about: text)
             return
         }
-        if !busy, let onVersion, Quick.asksVersion(text) { log?("ASKED version"); onVersion(text); return }
-        if !busy, question == nil, let t = Routines.timer(text) {      // no AI, no plan, no internet
+        if !busy, handed.isEmpty, let onVersion, Quick.asksVersion(text) { log?("ASKED version"); onVersion(text); return }
+        if !busy, handed.isEmpty, question == nil, let t = Routines.timer(text) {      // no AI, no plan, no internet
             let name = t.about.isEmpty ? "Timer" : "Timer for \(t.about)", r = routines.add(title: name, what: "Your \(Routines.length(t.seconds)) \(Routines.length(t.seconds).hasSuffix("s") ? "are" : "is") up.", kind: .remind, rule: .once(Date().addingTimeInterval(t.seconds)))
             log?("TIMER"); restartClock(); announce(r.ok ? "Okay, \(Routines.length(t.seconds)). I'll tell you when it's up." : "You already have a lot of these going. Want me to stop one?", about: text); return
         }
-        if !busy, putBackable > 0, Quick.wantsUndo(text) { putBack(); return }
-        if !busy, let m = Quick.move(text), let a = hers, let id = a.bundleIdentifier, Hands.allowed, usesAnyApp || allowed.contains(id), !Safety.isOffLimits(id) {
+        if !busy, handed.isEmpty, putBackable > 0, Quick.wantsUndo(text) { putBack(); return }
+        if !busy, handed.isEmpty, let m = Quick.move(text), let a = hers, let id = a.bundleIdentifier, Hands.allowed, usesAnyApp || allowed.contains(id), !Safety.isOffLimits(id) {
             log?("QUICK \(m)"); hands.quick(m, in: a); return
         }
         if busy, Safety.interrupts(text) { stop(quietly: true); begin(text + "\n(They just stopped you. Don't carry on with the old steps. Answer this first.)", shown: text, from: .person); return }
@@ -203,7 +210,7 @@ public final class Brain: ObservableObject {
             route.correction(text)
             nudged = true; nudgedAt = steps.count; bill.spoke += 1
             let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
-            let tape = waiting; waiting = nil; let deaf = using != model
+            let tape = waiting; waiting = nil; let deaf = using != model, with = handed; handed = []; given += with
             Task {
                 var full = full
                 // The lighter model can't listen, so it gets the words once they've been put right.
@@ -211,12 +218,26 @@ public final class Brain: ObservableObject {
                 let sound: [JSON] = deaf ? [] : tape.map { [["type": "localAudio", "path": $0.path]] } ?? []
                 if let tape { Task { try? await Task.sleep(for: .seconds(deaf ? 0 : 30)); try? FileManager.default.removeItem(at: tape) } }
                 guard self.turn == turn || !self.busy else { return }        // stopped, or on to something else
-                do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound]) }
-                catch { self.begin(full, shown: text, from: .person) }
+                do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full + Handed.about(with) + (sound.isEmpty ? "" : Self.aboutTheTape)]] + Handed.input(with) + sound]) }
+                catch { self.handed = with; self.begin(full, shown: text, from: .person) }
             }
-        } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
+        } else if starting { earlyHanded += handed; handed = []; early = [early, full].compactMap { $0 }.joined(separator: "\n") }
         else { begin(full, shown: text, from: .person) }
     }
+    // MARK: What they handed over
+
+    /// A picture to send back along with a tool's words.
+    private var sheet: Data?
+    /// What came with the request on the card.
+    @Published public private(set) var given: [Handed] = []
+    private var handed: [Handed] = [], earlyHanded: [Handed] = []
+    /// Something handed over in the middle of a job goes straight into it.
+    private func passAlong(_ text: String) {
+        let with = handed; handed = []; given += with
+        guard let turn, let thread, let client else { return }
+        Task { _ = try? await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": text + Handed.about(with)]] + Handed.input(with)]) }
+    }
+
     // MARK: Hearing them for real
     // The Mac's own speech recognition is quick, so it shows words as they talk. But it guesses, badly with names and numbers.
     // ChatGPT gets the recording too, so it acts on what they said, and the words on the card are put right.
@@ -394,11 +415,11 @@ public final class Brain: ObservableObject {
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
         studio.clear(); askOnce = false; typed = ""; toShow = nil
-        starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
+        starting = true; early = nil; earlyHanded = []; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; if from == .person, saved == asked { saved = nil }; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
-        let tape = waiting; waiting = nil
-        let prior = lastAsked.isEmpty || Date().timeIntervalSince(lastUsed) > 900 ? "" : "Just before this they asked: \(lastAsked.prefix(300))\nThe helper answered: \(lastSaid.prefix(300))"
+        let tape = waiting; waiting = nil; let with = handed; handed = []; if from != .sameJob { given = with }
+        let prior = (with.isEmpty ? "" : "They handed over \(with.count == 1 ? "a picture or file" : "\(with.count) pictures or files") with this. The helper will see it.\n\n") + (lastAsked.isEmpty || Date().timeIntervalSince(lastUsed) > 900 ? "" : "Just before this they asked: \(lastAsked.prefix(300))\nThe helper answered: \(lastSaid.prefix(300))")
         starter = Task {
             await before?.value         // an earlier one that was stopped while starting gets called back first
             guard mine == attempt else { return }
@@ -415,25 +436,25 @@ public final class Brain: ObservableObject {
                 guard mine == attempt, let thread, let client else { return }
                 bill.tokens = lastTokens; bill.energy = energy
                 // The app's own nudges go on with whatever was already working. Only what a person says gets sorted.
-                var words = text, with = onlyModel ?? (from == .sameJob && !using.isEmpty ? using : model)
+                var words = text, who = onlyModel ?? (from == .sameJob && !using.isEmpty ? using : model)
                 if onlyModel == nil, from == .person, let h = await sort(asked, tape, before: prior) {
                     guard mine == attempt else { tape.map { try? FileManager.default.removeItem(at: $0) }; return }
                     if tape != nil, let b = h.words.flatMap({ Self.better($0, than: asked) }) { if b != asked { log?("HEARD again, put right") }; words = words.replacingOccurrences(of: asked, with: b); asked = b }
-                    if h.clear || (energy?.least ?? 100) <= 12 { with = offered.isEmpty || offered.contains(Self.quickModel) ? Self.quickModel : model }
+                    if h.clear || (energy?.least ?? 100) <= 12 { who = offered.isEmpty || offered.contains(Self.quickModel) ? Self.quickModel : model }
                 }
-                if carriedOn >= 3 { with = model }          // going round in circles
-                using = with; bill.model = with
-                let sound: [JSON] = with == model && tape != nil ? [["type": "localAudio", "path": tape!.path]] : []
+                if carriedOn >= 3 { who = model }          // going round in circles
+                using = who; bill.model = who
+                let sound: [JSON] = who == model && tape != nil ? [["type": "localAudio", "path": tape!.path]] : []
                 if let tape { Task { try? await Task.sleep(for: .seconds(sound.isEmpty ? 0 : 25)); try? FileManager.default.removeItem(at: tape) } }
                 let index = memory.knowHow.index, lessons = (index.isEmpty ? "" : "\n(Current know-how: \(index))") + (connections.names.isEmpty ? "" : "\n(Connected accounts: \(connections.names.joined(separator: ", ")))") + (routines.all.contains(where: \.on) ? "\n(Scheduled: \(routines.all.filter(\.on).map(\.title).joined(separator: "; ")))" : "")
-                let r = try await client.call("turn/start", ["threadId": thread, "model": with, "effort": "low", "input": [["type": "text", "text": words + scene() + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound])
+                let r = try await client.call("turn/start", ["threadId": thread, "model": who, "effort": "low", "input": [["type": "text", "text": words + Handed.about(with) + scene() + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + Handed.input(with) + sound])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
                     if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
                     return
                 }
                 turn = id; starting = false
-                if let e = early { early = nil; hear(e) }
+                if let e = early { early = nil; let g = earlyHanded; earlyHanded = []; hear(e, gave: g) }
             } catch { guard mine == attempt else { return }; starting = false; turn = nil; thread = nil; trouble(plain(error)) }
         }
     }
@@ -626,10 +647,10 @@ public final class Brain: ObservableObject {
             let args = p["arguments"] as? JSON ?? [:]
             let name = p["tool"] as? String ?? ""
             func send(_ ok: Bool, _ text: String) {
-                let picture = text.hasPrefix("data:image/")
-                client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]]])
+                let picture = text.hasPrefix("data:image/"), extra = sheet; sheet = nil
+                client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]] + (extra.map { [["type": "inputImage", "imageUrl": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? [])])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "use_connection", "connection_help"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
                 let mine = turn
                 Task {
                     let r = await self.work(name, args, mine)
@@ -774,6 +795,15 @@ public final class Brain: ObservableObject {
             }
             return (true, "Shown.")
         }
+        if name == "page_pictures" {
+            var s = a["address"] as? String ?? ""; if !s.contains("://") { s = "https://" + s }
+            guard let u = URL(string: s) else { return (false, "That isn't a web address.") }
+            // The same rule as opening a page: nothing private rides out in an address.
+            if readPrivate, Safety.carries(u, said: asked) { return (false, "That address carries too much. Use the plain address of the page.") }
+            log?("DOES page_pictures"); let step = begun(title.isEmpty ? "Getting pictures from \(u.host ?? "the site")" : title); defer { ended(step) }
+            let r = await WebPictures.save(from: u); if stopped() { return (false, "They stopped this.") }
+            sheet = r.sheet; log?("PICTURES saved \(r.ok)"); return (r.ok, r.text)
+        }
         if name == "look" { let f = a["find"] as? String ?? ""; let h = hands; return (true, await Task.detached { h.look(find: f) }.value) }
         let step = begun(title); defer { ended(step); if name != "take_picture" { grant = nil } }
         log?("DOES \(name) \(title)")
@@ -860,6 +890,13 @@ public final class Brain: ObservableObject {
                     if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
                 await hands.settle()
+            case "snip":
+                func n(_ k: String) -> CGFloat { CGFloat((a[k] as? NSNumber)?.doubleValue ?? 0) }
+                let i = try await hands.snip(CGRect(x: n("left"), y: n("top"), width: n("right") - n("left"), height: n("bottom") - n("top")))
+                let word = String((a["name"] as? String ?? "").filter { $0.isLetter || $0.isNumber || $0 == " " }.prefix(40)), folder = Handed.folder.deletingLastPathComponent().appending(path: "Pictures from the screen")
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                guard let to = WebPictures.put(i, png: true, name: word.isEmpty ? "Picture" : word, in: folder) else { return (false, "I couldn't save it.") }
+                sheet = WebPictures.sheet([i]); return (true, "Saved as \"\(Tidy.short(to.path))\", \(i.width)x\(i.height). Look at it here. If it caught buttons or edges you don't want, snip again with a tighter box.")
             case "take_picture":
                 if !inBackground { await point?(nil, title) }
                 return (true, "data:image/jpeg;base64," + (try await hands.picture()).base64EncodedString())
@@ -1270,8 +1307,8 @@ public extension Brain {
         return await work(tool, a, "rehearsal")
     }
     /// Fills in a state for pictures of the app. Never used in normal running.
-    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, detail: String = "", energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
-        self.lastJob = lastJob; putBackable = n; startedAt = since
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, detail: String = "", given: [Handed] = [], energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
+        self.given = given; self.lastJob = lastJob; putBackable = n; startedAt = since
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
         question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart, detail: detail) { _, _ in } }
     }
@@ -1286,6 +1323,6 @@ private struct Clip {
         let pb = NSPasteboard.general
         for _ in 0..<20 where pb.changeCount == was { try? await Task.sleep(for: .milliseconds(80)) }
         guard pb.changeCount != was, let s = pb.string(forType: .string), !s.isEmpty else { return nil }
-        pb.clearContents(); pb.writeObjects(old.map { d in let i = NSPasteboardItem(); d.forEach { i.setData($1, forType: $0) }; return i }); return s
+        pb.clearContents(); pb.writeObjects(old.map { d in let i = NSPasteboardItem(); d.forEach { i.setData($1, forType: $0) }; return i }); Hands.putBack?(was, pb.changeCount); return s
     }
 }

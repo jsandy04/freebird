@@ -78,7 +78,7 @@ struct Waveform: View {
 struct PillView: View {
     @ObservedObject var desk: Desk
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    @State private var dropping = false
     @Environment(\.accessibilityReduceMotion) private var still
     private var brain: Brain { desk.brain }
 
@@ -95,8 +95,12 @@ struct PillView: View {
                     inside(t).padding(.horizontal, 22).padding(.top, t.side == .nobody ? 2 : 16).padding(.bottom, 7).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if idle || t.side == .nobody && !desk.live { strip }
+                HandRow(hand: desk.hand, offers: desk.live && !desk.reading || desk.typing, talking: desk.live)
                 reply(t)
-            } else if idle { tiny } else { snug(t) }
+            } else {
+                if idle { tiny } else { snug(t) }
+                HandRow(hand: desk.hand, offers: desk.live && !desk.reading, talking: desk.live).padding(.bottom, desk.hand.items.isEmpty && !(desk.live && desk.hand.offer != nil) ? 0 : 14)
+            }
         }
         .frame(width: open ? Self.wide : !idle ? Self.narrow : desk.update == nil ? 228 : 330)       // even numbers, so it never drifts sideways as it changes size
         .overlay {
@@ -110,7 +114,9 @@ struct PillView: View {
                     .buttonStyle(.plain).help("Put me away. I'll be up by the clock.").accessibilityLabel("Put away").offset(x: -34, y: -31).transition(.opacity)
             }
         }
+        .overlay { if dropping { RoundedRectangle(cornerRadius: Self.radius, style: .circular).fill(Look.paper.opacity(0.93)).overlay { Label("Drop it right here", systemImage: "photo.badge.plus").font(.round(20)).foregroundStyle(Look.ink) }.overlay { RoundedRectangle(cornerRadius: Self.radius, style: .circular).strokeBorder(Look.calm, style: .init(lineWidth: 4, dash: [11, 8])) }.allowsHitTesting(false) } }
         .background { GlassBack(radius: Self.radius, solid: desk.solid) }
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropping) { desk.hand.drop($0) }
         .animation(still ? nil : .smooth(duration: 0.28), value: idle)
         .animation(still ? nil : .smooth(duration: 0.28), value: small)
         .animation(still ? nil : .easeInOut(duration: 0.22), value: t.side)
@@ -331,6 +337,7 @@ struct PillView: View {
         let over = [.done, .trouble].contains(brain.phase), started = !brain.steps.isEmpty || !brain.saying.isEmpty
         if !brain.asked.isEmpty, over || brain.question != nil || [.thinking, .working].contains(brain.phase) && started {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
+                if !brain.given.isEmpty { HStack(spacing: 6) { ForEach(brain.given) { Thumb(h: $0, side: 40) } }.accessibilityElement(children: .combine).accessibilityLabel("With what you gave me") }
                 Text("You asked: “\(brain.asked)”").font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 if over { Button { desk.openTalk?() } label: { Text("Earlier").font(.round(15)).foregroundStyle(Look.calm).contentShape(Rectangle()) }.buttonStyle(.plain).help("Read back what we said").accessibilityLabel("Read back what we said") }
             }
@@ -474,7 +481,7 @@ struct PillView: View {
         HStack(alignment: .bottom, spacing: 10) {
             talk(t)
             typeBox
-            if idle || t.side == .nobody && !desk.live {
+            if !writing, idle || t.side == .nobody && !desk.live {
                 HStack(spacing: 2) {
                     battery
                     Button { desk.openVoices?() } label: {
@@ -495,39 +502,40 @@ struct PillView: View {
                 .background(quiet ? Look.mic.opacity(0.22) : Look.mic, in: Capsule()).contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityLabel(on ? "I'm done talking" : "Talk")
     }
-    private func close() { if desk.arrived != nil { desk.gotArrival(); return }; desk.micOff(); desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
+    private func close() { desk.hand.clear(); if desk.arrived != nil { desk.gotArrival(); return }; desk.micOff(); desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     /// At rest and untouched, the box also says how to talk without clicking anything.
     private var invites: Bool { idle && draft.isEmpty && !desk.wantsKeyboard }
     private var typeBox: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(invites ? "" : hint, text: $draft, axis: .vertical)
-                .textFieldStyle(.plain).font(.system(size: 17)).foregroundStyle(Look.ink).lineLimit(1...5).focused($focused)
-                .padding(.vertical, 12.5).accessibilityLabel("Type to Freebird")
-                .onSubmit(send)
-                .onExitCommand { focused = false; desk.typing = false; if !brain.busy, draft.isEmpty { close() } }
-            if !draft.isEmpty || !idle {
-                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)).foregroundStyle(draft.isEmpty ? Look.soft.opacity(0.4) : Look.calm) }
-                    .buttonStyle(.plain).disabled(draft.isEmpty).padding(.bottom, 8).accessibilityLabel("Send to Freebird")
+            Button { desk.chooseFiles() } label: { Image(systemName: "paperclip").font(.system(size: 19, weight: .medium)).foregroundStyle(Look.calm).frame(width: 34, height: 46).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("Attach a picture or file").accessibilityLabel("Attach a picture or file")
+            TypeBox(text: $draft, wants: desk.wantsKeyboard, ask: desk.focusAsk, hint: hint, onClick: desk.startTyping, onSend: send,
+                    onEscape: { desk.typing = false; if !brain.busy, draft.isEmpty { close() } }, hasPicture: { Handed.waiting(desk.hand.board) != nil }, addPicture: desk.hand.add)
+                .overlay(alignment: .topLeading) { if draft.isEmpty, !invites { Text(hint).font(.system(size: 17)).foregroundStyle(Look.soft).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 12.5).allowsHitTesting(false).accessibilityHidden(true) } }
+            if writing || !idle {
+                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)).foregroundStyle(empty ? Look.soft.opacity(0.4) : Look.calm) }
+                    .buttonStyle(.plain).disabled(empty).padding(.bottom, 8).accessibilityLabel("Send to Freebird")
             }
         }
-        .padding(.leading, 16).padding(.trailing, 9).frame(minHeight: 46)
+        .padding(.leading, 7).padding(.trailing, 9).frame(minHeight: 46)
         .overlay(alignment: .leading) {
             if invites {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Type to me here").font(.system(size: 16, weight: .medium)).foregroundStyle(Look.ink)
                     Text(desk.mostlyTypes ? "or tap \(desk.keyChoice.label)" : "or hold \(desk.keyChoice.label) and talk").font(.system(size: 13)).foregroundStyle(Look.soft).lineLimit(1).minimumScaleFactor(0.7)
-                }.padding(.leading, 15).padding(.trailing, 6).allowsHitTesting(false).accessibilityHidden(true)
+                }.padding(.leading, 49).padding(.trailing, 6).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
         .background(Look.line.opacity(0.5), in: RoundedRectangle(cornerRadius: 23, style: .circular))
-        .overlay(RoundedRectangle(cornerRadius: 23, style: .circular).strokeBorder(focused && desk.wantsKeyboard ? Look.calm : .clear, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: 23, style: .circular).strokeBorder(desk.wantsKeyboard ? Look.calm : .clear, lineWidth: 2))
         .contentShape(Rectangle()).onTapGesture { desk.startTyping() }
-        .onAppear { if desk.wantsKeyboard { focused = true } }
-        .onChange(of: desk.focusAsk) { focused = true }
-        .onChange(of: desk.wantsKeyboard) { _, on in focused = on }
-        .onChange(of: draft) { _, d in desk.draftWaiting = !d.isEmpty; if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
+        .onChange(of: desk.hand.items) { desk.draftWaiting = !empty }
+        .onChange(of: draft) { _, d in desk.draftWaiting = !empty; desk.hand.heard(d); if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
     }
-    private func send() { let t = draft; draft = ""; focused = false; desk.type(t) }
+    /// From the first moment they are typing the box is as wide as it gets, so it never changes under their words.
+    private var writing: Bool { desk.wantsKeyboard || !empty }
+    private var empty: Bool { draft.isEmpty && desk.hand.items.isEmpty }
+    private func send() { let t = draft; guard !empty else { return }; draft = ""; desk.type(t) }
     private var hint: String {
         if desk.live { return "or start typing" }
         if desk.gotIt { return "Add something, or type stop" }

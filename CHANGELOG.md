@@ -2,6 +2,13 @@
 
 ## 0.4.0 (December 30, 2026)
 
+### Pictures, and a better place to type
+
+- Give it a picture any way that comes naturally: paste it with Command + V or a right-click, drag it onto the card, or click "Add the picture you copied." It works while you're talking, even with the talk keys held down, and it keeps listening. Or copy one and say "this picture." It shows on the card first, so you can take it off.
+- Files work too, up to six things at a time. A pasted picture is saved in Documents, in Made by Freebird, so it can go in an email or on a flyer. ChatGPT gets a smaller copy without the location a phone hides in photos. Nothing on your clipboard is read until you add it.
+- A new picture with your answer is never taken as a yes to whatever it was about to send.
+- The box you type in grows with your words, so you can see all of them. Before, on a new request, it was narrow, stopped at five lines, and cut off the ends of words.
+
 ### Your accounts
 
 - Connect Gmail, Google Calendar, Google Drive, Contacts, Outlook, iCloud Calendar, Canva or Adobe in Settings, under Connections. The bird opens the right page in ChatGPT and points at the button. Freebird then goes straight to them instead of clicking through websites.

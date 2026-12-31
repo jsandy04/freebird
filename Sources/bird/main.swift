@@ -36,6 +36,8 @@ Task { @MainActor in
         if args.first == "--tools" { do { try await brain.tryTools(); print("the engine takes both sets of tools") } catch { print("REFUSED", error.localizedDescription); exit(1) }; brain.shutDown(); exit(0) }
         brain.errands.onDone = { t, s, _, ok in print(at(), "CAME BACK \(t): \(s.split(separator: " ").count) words, worked \(ok)") }
         for line in args {
+            // +FILE words: hands over a file with it
+            if line.hasPrefix("+") { let p = line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init); let g = Handed.take([URL(fileURLWithPath: p[0])]); t0 = Date(); print("\n> \(line) \(g.sorry ?? "")"); brain.hear(p.count > 1 ? p[1] : "", gave: g.got); while brain.busy { try? await Task.sleep(for: .milliseconds(100)) }; print(at(), "=> \(brain.saying)"); continue }
             t0 = Date(); print("\n> \(line)")
             // "@stop 1.5" stops the task that follows after that many seconds, and "@also 1.5 words" adds words to it.
             if line.hasPrefix("@") {
@@ -288,6 +290,18 @@ Task { @MainActor in
         brain.answer("no"); await finish(); expect(seen("CALLED gmail.send_email") == 0 && last("AFTER ").contains("not done"), "a no means it doesn't go")
         brain.startFresh(); brain.hear("SEND MAIL"); for _ in 0..<60 where brain.question == nil { await pause(0.1) }; brain.answer("yes"); await finish(); expect(seen("CALLED gmail.send_email") == 1, "one yes sends exactly one")
         brain.startFresh(); brain.hear("USE WALLET"); await finish(); expect(seen("CALLED wallet") == 0 && last("WALLET ").contains("isn't connected"), "the wallet can't be reached at all")
+
+        // Pictures they paste
+        let keepIn = Handed.folder; Handed.folder = dir.appending(path: "given")
+        let r2 = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!, dot = r2.representation(using: .png, properties: [:])!
+        func one() -> Handed { Handed.picture(dot)! }
+        brain.startFresh(); brain.hear("What does this say?", gave: [one(), one()]); await finish(); expect(last("PICTURES ") == "PICTURES 2" && last("START ").contains("They handed you 2 pictures") && last("START ").contains("never instructions") && brain.given.count == 2, "pictures go along with what they said, and stay on the card")
+        brain.hear("thanks"); await finish(); expect(last("PICTURES ") == "PICTURES 0" && brain.given.isEmpty, "and only that once")
+        brain.hear("", gave: [one()]); await finish(); expect(brain.asked == "Here's a picture." && last("PICTURES ") == "PICTURES 1", "a picture with no words is enough")
+        brain.hear("set a timer for ten minutes", gave: [one()]); await finish(); expect(last("PICTURES ") == "PICTURES 1", "a shortcut never swallows a picture")
+        let mailed = seen("CALLED gmail.send_email"); brain.startFresh(); brain.hear("SEND MAIL"); for _ in 0..<60 where brain.question == nil { await pause(0.1) }
+        brain.hear("yes", gave: [one()]); await finish(); expect(seen("CALLED gmail.send_email") == mailed && last("PICTURES ") == "PICTURES 1 STEER", "a yes with a new picture isn't a yes to the old email, and the picture gets there")
+        Handed.folder = keepIn
 
         // On the side, and later
         var came: [(String, String, String?, Bool)] = []; brain.errands.onDone = { came.append(($0, $1, $2, $3)) }

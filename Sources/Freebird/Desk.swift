@@ -34,6 +34,12 @@ final class Desk: ObservableObject {
     /// When they last did anything with it, and whether there are words waiting in the box.
     var lastUsed = Date.distantPast
     @Published var draftWaiting = false
+    /// Pictures and files they are giving it.
+    let hand = Handing()
+    /// The window for picking a file is open.
+    var choosing = false
+    /// Adding a picture takes a moment, so the wait for them to go on starts over.
+    func gaveTime() { if listening { lastWord = Date() } }
     /// A reminder, a brief, or something found on the side, waiting to be read.
     @Published var arrived: Arrival?
     var incoming: [Arrival] = [], handing: Task<Void, Never>?, connectWatch: Task<Void, Never>?
@@ -83,7 +89,7 @@ final class Desk: ObservableObject {
     private var holding: Task<Void, Never>?, typedLast = Date.distantPast
     private var pressed = Date.distantPast, handsFree = false, began = Date.distantPast
     private var quiet: Task<Void, Never>?
-    private var bag = Set<AnyCancellable>()
+    var bag = Set<AnyCancellable>()
 
     init(brain given: Brain? = nil) {
         brain = given ?? Brain()
@@ -286,11 +292,12 @@ final class Desk: ObservableObject {
             let all = Patience.real(await listener.finish()), t = Patience.finished(all, untilDone: waitForDone) ?? all
             Report.note("heard \(all.split(separator: " ").count) words in \(String(format: "%.1f", Date().timeIntervalSince(since)))s, ended because: \(why)")
             if !knew { return }         // still answering the Mac's own question about the microphone
+            hand.heard(t)
             if t.isEmpty, !all.isEmpty, brain.question?.theirPart == true { brain.hear("done") }        // "I'm done" is the answer here
             else if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
             else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
             else if let rehearsal { rehearsal(t) }
-            else { brain.hear(t, names: listener.nameHints, began: since, tape: listener.takeTape()) }
+            else { brain.hear(t, names: listener.nameHints, began: since, tape: listener.takeTape(), gave: hand.send()) }
             if let left = listener.takeTape() { try? FileManager.default.removeItem(at: left) }
             words = ""
         }
@@ -321,7 +328,7 @@ final class Desk: ObservableObject {
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.
     func toggle() { if shown { shown = false; typing = false; if listening { stop() }; if !brain.busy { speaker.stop() } } else { shown = true } }
-    func type(_ t: String) { lastUsed = Date(); clear(); typedLast = Date(); speaker.stop(); speaker.getReady(); brain.hear(t) }
+    func type(_ t: String) { lastUsed = Date(); clear(); typedLast = Date(); speaker.stop(); speaker.getReady(); brain.hear(t, gave: hand.send()) }
 
     private func say(_ t: String, _ final: Bool) {
         if !final {

@@ -62,6 +62,9 @@ enum Pictures {
             ("43-answer", desk { $0.brain.pose(.done, asked: "What do I have this week?", saying: "Three showings and a closing. The first is Tuesday at ten, on Saguaro Lane.", energy: full) }),
             ("17-tidied", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "All sorted. Your listing photos, contracts and receipts each have their own folder now, and I left four things I wasn't sure about.", steps: sent, app: "com.apple.finder", energy: full, putBackable: 1) }),
             ("24-made", making("Saturday open house flyer", "", 2, page, done: true)),
+            ("44-picture", desk { $0.typing = true; $0.hand.pose(Self.sample(), offer: nil) }),
+            ("45-copied-one", desk { $0.pretendListening("Can you put this on the"); $0.hand.pose([], offer: .picture) }),
+            ("46-with-picture", desk { $0.brain.pose(.done, asked: "Who is this from?", saying: "It's from Saguaro Title. They want your signature on page 3.", given: Self.sample()) }),
             ("40-send-letter", desk { $0.brain.pose(.asking, asked: "Tell Maria Thursday at two works", question: "Send this email to maria@example.com?", detail: "To: maria@example.com\nThursday showing\n\nHi Maria,\n\nThursday at two works. I'll meet you at the front door on Via Montoya. And yes, the pool heater stays.\n\nTalk soon,\nAna") }),
             ("41-reminder", desk { $0.arrived = Arrival(title: "Call Tom about the signature page", text: "He needs it by noon.", reminder: true, routine: nil) }),
             ("42-brief", desk { $0.arrived = Arrival(title: "Your morning brief", text: "Two showings today: Saguaro Lane at 10:00 and Ocotillo Way at 2:30.\n\nMaria Lopez asked if the pool heater stays. She'd like to know before the showing.\n\nTom Hendricks needs your signature page by noon tomorrow, or closing moves to Monday.\n\nYou left off on the Saturday flyer. It still needs a kitchen photo.", reminder: false, routine: nil) }),
@@ -108,8 +111,8 @@ enum Pictures {
             for (n, d) in states + little { shot(PillView(desk: d), look, "\(dir)/\(n)-\(t).png") }
             for p in SetupView.Page.allCases { shot(SetupView(desk: desk { $0.mostlyTypes = false; $0.talksBack = true }, done: {}, preview: p), look, "\(dir)/9-setup-\(p.rawValue + 1)-\(p)-\(t).png") }
             for p in SettingsView.Part.allCases { shot(SettingsView(desk: desk { Self.fill($0); $0.mostlyTypes = false; $0.talksBack = true }, levers: .init(version: { "Freebird 9.9.9. The newest, checked today at 9:41 AM" }), part: p).frame(width: 820, height: 620), look, "\(dir)/13-settings-\(p)-\(t).png") }
-            shot(ReportView(memory: mem, version: "9.9.9", pose: ("It kept stopping in the middle, and I couldn't tell if it was done.", nil), done: {}, saved: { _ in }), look, "\(dir)/32-report-\(t).png")
-            shot(ReportView(memory: mem, version: "9.9.9", pose: ("", "K7P2QX"), done: {}, saved: { _ in }), look, "\(dir)/33-report-sent-\(t).png")
+            shot(ReportView(memory: mem, version: "9.9.9", pose: ("It kept stopping in the middle, and I couldn't tell if it was done.", false), done: {}, saved: { _ in }), look, "\(dir)/32-report-\(t).png")
+            shot(ReportView(memory: mem, version: "9.9.9", pose: ("", true), done: {}, saved: { _ in }), look, "\(dir)/33-report-sent-\(t).png")
             shot(TalkView(lines: [.init(day: "Wednesday, December 30, 2026", time: "2:10 PM", asked: "Find Maria's email and tell her Thursday at two works", said: "Sent. Maria knows Thursday at two works."), .init(day: "Wednesday, December 30, 2026", time: "2:31 PM", asked: "Make a flyer for my open house Saturday", said: "Your flyer is ready! Want anything changed?")]).frame(width: 520, height: 460), look, "\(dir)/31-talk-\(t).png")
             shot(OfferView(offers: [.init(fact: "Sells homes in Tucson and the towns around it", kind: .about, personal: false), .init(fact: "Works most Saturdays", kind: .about, personal: false), .init(fact: "Likes emails short and friendly, signed Ana", kind: .preferences, personal: false), .init(fact: "Maria Lopez is a buyer moving from Chicago", kind: .people, personal: false), .init(fact: "Sees a heart doctor every March", kind: .about, personal: true)], keep: { _ in }).frame(width: 540, height: 600), look, "\(dir)/25-offer-\(t).png")
         }
@@ -139,6 +142,11 @@ enum Pictures {
         d.pretendListening("hello"); expect(d.turn.side == .hearing, "coral when it is"); d.pretendReading(); d.listening = false
         d.note = "I didn't catch that. Try again."; expect(d.turn.title == "I didn't catch that" && d.brain.saying == "Sent.", "a missed word says so without hiding the answer")
         print(broken.isEmpty ? "\(held) card rules hold" : "BROKEN: " + broken.joined(separator: "; ")); return broken.isEmpty
+    }
+    private static func sample() -> [Handed] {
+        let c = CGContext(data: nil, width: 240, height: 240, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        for (r, k) in [(CGRect(x: 0, y: 0, width: 240, height: 240), NSColor.systemTeal), (CGRect(x: 0, y: 0, width: 240, height: 90), .systemGreen), (CGRect(x: 60, y: 70, width: 120, height: 80), .white), (CGRect(x: 105, y: 70, width: 30, height: 50), .brown)] { c.setFillColor(k.cgColor); c.fill(r) }
+        return [Handed(kind: .picture, name: "House.png", file: URL(fileURLWithPath: "/tmp/House.png"), seen: nil, thumb: c.makeImage())]
     }
     /// A few made-up accounts and reminders, so the pages aren't empty.
     private static func fill(_ d: Desk) {

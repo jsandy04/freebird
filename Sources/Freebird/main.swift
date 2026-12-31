@@ -60,7 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         desk.brain.onOffer = { [weak self] in self?.showOffer($0) }
         desk.openTalk = { [weak self] in self?.openTalk() }
-        desk.watchTheClock()
+        desk.brain.memory.version = Keeper.version; Report.note("STARTED Freebird \(Keeper.version)")
+        desk.watchTheClock(); desk.watchForPictures(desk.key, panel)
         desk.brain.watchFront()
         keeper = Keeper(desk: desk, busy: { [weak self] in
             guard let self else { return true }
@@ -75,6 +76,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--connect"), i + 1 < CommandLine.arguments.count, let k = Connections.known.first(where: { $0.name == CommandLine.arguments[i + 1] }) { desk.connect(k) }
+        // Pasting a picture for testing, from a clipboard of its own: --paste FILE keys|held|click|say
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--paste"), i + 2 < CommandLine.arguments.count, let d = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[i + 1])) {
+            let how = CommandLine.arguments[i + 2], b = NSPasteboard(name: .init("freebird-test-\(ProcessInfo.processInfo.processIdentifier)")), number = panel.windowNumber; desk.hand.board = b
+            Task { @MainActor in
+                if how == "keys" { try? await Task.sleep(for: .seconds(2)); desk.startTyping() }
+                try? await Task.sleep(for: .seconds(1)); b.clearContents(); b.setData(d, forType: .png); try? await Task.sleep(for: .seconds(1))
+                desk.brain.log?("BEFORE offers \(desk.hand.offer != nil), has \(desk.hand.items.count), listening \(desk.listening)")
+                func mouse(_ t: NSEvent.EventType, _ p: NSPoint) { NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { NSApp.postEvent($0, atStart: false) } }
+                switch how {
+                case "keys": NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: "v", charactersIgnoringModifiers: "v", isARepeat: false, keyCode: 9).map { NSApp.postEvent($0, atStart: false) }
+                case "held": for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down); e?.flags = [.maskCommand, .maskControl]; e?.post(tap: .cghidEventTap) }
+                case "click": let p = NSPoint(x: 28 + 22 + 90, y: 28 + 66 + 21); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p)
+                default: break
+                }
+                try? await Task.sleep(for: .seconds(1)); desk.brain.log?("AFTER has \(desk.hand.items.count), listening \(desk.listening)"); b.releaseGlobally()
+            }
+        }
+        // Real key presses in our own card, for testing: --type "words", with | for Shift + Return
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--type"), i + 1 < CommandLine.arguments.count {
+            let s = CommandLine.arguments[i + 1]; Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2)); desk.startTyping(); try? await Task.sleep(for: .seconds(1))
+                for c in s {
+                    let ret = c == "|", k = ret ? "\r" : String(c)
+                    for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: ret ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: k, charactersIgnoringModifiers: k, isARepeat: false, keyCode: ret ? 36 : 0) { panel.sendEvent(e) } }
+                    try? await Task.sleep(for: .milliseconds(8))
+                }
+                desk.brain.log?("TYPED")
+            }
+        }
         if Bundle.main.bundleIdentifier == nil, CommandLine.arguments.contains("--bring") { desk.brain.bringOver() }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count { desk.pretendToAnswer(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
         if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { let t = CommandLine.arguments[i + 1]; if CommandLine.arguments.contains("--answer") { desk.brain.hear(t) } else { desk.type(t) } }      // as if said out loud, or as if typed

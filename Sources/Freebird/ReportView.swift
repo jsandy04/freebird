@@ -9,16 +9,16 @@ struct ReportView: View {
     @State private var history = true
     @State private var showing = false
     @State private var sending = false
-    @State private var code: String?
+    @State private var sent = false
     @State private var trouble: String?
     @FocusState private var writing: Bool
     /// For pictures of the app only.
-    var pose: (words: String, code: String?)?
-    init(memory: Memory, version: String, pose: (words: String, code: String?)? = nil, done: @escaping () -> Void, saved: @escaping (URL) -> Void) { self.memory = memory; self.version = version; self.pose = pose; self.done = done; self.saved = saved }
+    var pose: (words: String, sent: Bool)?
+    init(memory: Memory, version: String, pose: (words: String, sent: Bool)? = nil, done: @escaping () -> Void, saved: @escaping (URL) -> Void) { self.memory = memory; self.version = version; self.pose = pose; self.done = done; self.saved = saved }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if let c = code ?? pose?.code { sent(c) } else { form }
+            if sent || pose?.sent == true { thanks } else { form }
         }
         .padding(30).frame(width: 540, alignment: .leading).background(Look.paper)
         .onAppear { if let p = pose { words = p.words } else { writing = true } }
@@ -52,11 +52,10 @@ struct ReportView: View {
             Text("It goes to the person who makes Freebird. It's locked before it leaves this Mac, and only they can open it.").font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
         }
     }
-    private func sent(_ c: String) -> some View {
+    private var thanks: some View {
         Group {
             HStack(spacing: 12) { Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(Look.calm); Text("Sent. Thank you!").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink) }
-            Text("If someone is helping you, tell them this code:").font(.system(size: 16)).foregroundStyle(Look.soft)
-            Text(c.map(String.init).joined(separator: " ")).font(.system(size: 34, weight: .bold, design: .monospaced)).foregroundStyle(Look.ink).textSelection(.enabled).accessibilityLabel(c)
+            Text("It's on its way to the person who makes Freebird, and it says which Mac it came from. There's nothing else you need to do.").font(.system(size: 17)).lineSpacing(3).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
             Button(action: done) { Text("Done").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.onAccent).padding(.horizontal, 28).frame(height: 46).background(Look.calm, in: RoundedRectangle(cornerRadius: 13, style: .continuous)).contentShape(Rectangle()) }.buttonStyle(.plain)
         }
     }
@@ -64,6 +63,6 @@ struct ReportView: View {
     private var ready: Bool { !sending && (history || !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
     private func send() {
         sending = true; trouble = nil; let r = report
-        Task { do { code = try await Courier.send(r); Report.note("report sent, code \(code ?? "")") } catch { trouble = (error as? DeskError)?.errorDescription ?? "I couldn't send it. Check that you're online, or save it to your Desktop." }; sending = false }
+        Task { do { let name = try await Courier.send(r); sent = true; Report.note("report sent, filed as \(name)") } catch { trouble = (error as? DeskError)?.errorDescription ?? "I couldn't send it. Check that you're online, or save it to your Desktop." }; sending = false }
     }
 }

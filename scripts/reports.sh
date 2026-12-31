@@ -7,4 +7,4 @@ N=$(ssh -o BatchMode=yes "$H" "ls $BOX 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}
 for f in $N; do scp -q -o BatchMode=yes "$H:$BOX/$f" "$T/"; done
 [ -x .build/debug/bird ] || swift build --product bird >/dev/null; .build/debug/bird report-key "$T"
 # Only what opened here is removed there.
-for f in $N; do t="${f%.locked}.txt"; if [ -f "$T/$t" ]; then mv "$T/$t" "$D/"; ssh -o BatchMode=yes "$H" "rm -f $BOX/$f"; fi; done; echo "In $D"
+for f in $N; do t="${f%.locked}.txt"; if [ -f "$T/$t" ]; then mv "$T/$t" "$D/"; echo; sed -n 1,3p "$D/$t"; awk '/^---- In their own words/{p=1;next} /^---- /{p=0} p' "$D/$t"; ssh -o BatchMode=yes "$H" "rm -f $BOX/$f"; fi; done; echo "In $D"

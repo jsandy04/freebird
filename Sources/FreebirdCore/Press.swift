@@ -17,6 +17,7 @@ public final class Press: NSObject, WKNavigationDelegate {
         Size(name: "postcard", w: 864, h: 576, print: .init(width: 9, height: 6), about: "Postcard, 9 x 6 in"),
         Size(name: "sign", w: 1056, h: 1632, print: .init(width: 11, height: 17), about: "Poster or sign, 11 x 17 in"),
         Size(name: "letter", w: 816, h: 1056, print: .init(width: 8.5, height: 11), about: "Letter or plain document, 8.5 x 11 in, as many pages as it needs"),
+        Size(name: "email", w: 1200, h: 1800, print: nil, about: "Designed email to customers, seen at half this size"),
         Size(name: "square_post", w: 1080, h: 1080, print: nil, about: "Square social media post"),
         Size(name: "story", w: 1080, h: 1920, print: nil, about: "Tall story or reel cover"),
         Size(name: "wide_post", w: 1200, h: 630, print: nil, about: "Wide social media or link picture"),

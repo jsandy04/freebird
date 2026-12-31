@@ -120,6 +120,8 @@ public final class Memory {
         return found
     }
 
+    /// Set by the app when it starts.
+    public var version = ""
     private static func stamp(_ f: String, _ d: Date) -> String {
         let x = DateFormatter(); x.locale = Locale(identifier: "en_US_POSIX"); x.dateFormat = f; return x.string(from: d)
     }
@@ -127,6 +129,9 @@ public final class Memory {
         let name = "journal/\(Self.stamp("yyyy-MM-dd", d)).md"
         var s = read(name)
         if s.isEmpty { s = "# \(Self.stamp("EEEE, MMMM d, yyyy", d))\n" }
+        // Which version said it, so a report never blames today's for something an older one did.
+        let mark = "(Freebird \(version))"
+        if !version.isEmpty, s.components(separatedBy: "\n").last(where: { $0.hasPrefix("(Freebird ") }) != mark { s += "\n\(mark)\n" }
         func line(_ t: String) -> String { Safety.scrub(t.replacingOccurrences(of: "\n", with: " ")) }
         s += "\n**\(Self.stamp("h:mm a", d))** \(line(asked))\n→ \(line(result))\n" + (did.isEmpty ? "" : "(did: \(line(did.prefix(8).joined(separator: "; "))))\n")
         write(name, s)
@@ -141,7 +146,7 @@ public final class Memory {
         for k in Kind.allCases { for n in notes(k) { let s = score(n); if s > 0 { hits.append((s * 10, n)) } } }
         let days = ((try? fm.contentsOfDirectory(atPath: folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.sorted(by: >)
         for (i, day) in days.prefix(180).enumerated() {
-            for b in read("journal/" + day).components(separatedBy: "\n\n").dropFirst() {
+            for b in read("journal/" + day).components(separatedBy: "\n\n").dropFirst() where !b.hasPrefix("(Freebird ") {
                 let s = score(b); if s > 0 { hits.append((s * 10 - min(i, 9), "\(day.dropLast(3)): \(b.replacingOccurrences(of: "\n", with: " "))")) }
             }
         }
