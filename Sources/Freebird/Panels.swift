@@ -62,11 +62,11 @@ struct MemoryView: View {
                         }
                     }
                 }
-                if Brain.canBringOver { VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Already use ChatGPT?").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.calm)
                     Text("I can ask it what it knows about you while you watch. You pick what I keep.").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
                     Big("Bring it over from ChatGPT", wide: false, bring)
-                }.padding(.top, 4) }
+                }.padding(.top, 4)
             }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
         }.background(Look.paper).frame(minWidth: 480, minHeight: 420)
     }

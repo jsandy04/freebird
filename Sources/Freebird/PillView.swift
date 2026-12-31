@@ -432,7 +432,7 @@ struct PillView: View {
                 if brain.phase != .resting { Text("Your ChatGPT plan").font(.round(17)).foregroundStyle(Look.ink) }
                 bar("Right now", e.left, e.refills)
                 bar("This week", e.weekLeft, e.weekRefills)
-                Text((brain.lastJob.map { $0 == 0 ? "The last thing you asked used less than 1%. " : "The last thing you asked used about \($0)%. " } ?? "") + "Using ChatGPT or Codex yourself counts too.")
+                Text((brain.lastJob.map { $0 == 0 ? "The last thing you asked used less than 1%. " : "The last thing you asked used about \($0)%. " } ?? "") + "Using ChatGPT or Codex yourself counts too. If you run out a lot, you can add more in ChatGPT, under Settings, then Usage.")
                     .font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
             }
             .padding(16).background(Look.line.opacity(0.35), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

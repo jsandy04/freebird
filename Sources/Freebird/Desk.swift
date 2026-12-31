@@ -96,6 +96,7 @@ final class Desk: ObservableObject {
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        brain.onRested = { [weak self] in self?.rested($0) }; if given == nil { brain.watchForRest() }
         brain.studio.onDone = { [weak self] made, words, then in self?.finishedMaking(made, words, then) }
         listener.onWords = { [weak self] heard in guard let self else { return }; let w = Patience.real(heard); if w != self.words { self.lastWord = Date() }; self.words = w; if !w.isEmpty { self.reading = false; self.idea = nil } }
         listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level); if l > 0.42 { self.lastSound = Date() } }
@@ -353,5 +354,14 @@ final class Desk: ObservableObject {
         let j = brain.memory.jobs.first { $0.open }, s = j.map { "\($0.name): \($0.state)" + ($0.next.isEmpty ? "" : " Next: \($0.next)") } ?? brain.memory.leftOff
         if !s.isEmpty { pickUp = s }
     }
-    func takePickUp(_ yes: Bool) { let had = pickUp != nil; pickUp = nil; if yes && had { brain.hear("Let's pick up where we left off.") } }
+    func takePickUp(_ yes: Bool) { let had = pickUp != nil, want = pickUpAsk; pickUp = nil; pickUpAsk = nil; if yes && had { brain.hear(want ?? "Let's pick up where we left off.") } }
+    /// The plan has filled up again. Brings back what they wanted, and asks before starting.
+    private var pickUpAsk: String?
+    private func rested(_ want: String) {
+        Task {
+            while brain.busy || brain.question != nil || listening || speaker.isSpeaking || typing { try? await Task.sleep(for: .seconds(2)) }
+            pickUpAsk = want; pickUp = "I'm rested and ready to go again. You asked me: “\(want)” Should I do it now?"; shown = true
+            NSSound(named: "Ping")?.play()
+        }
+    }
 }

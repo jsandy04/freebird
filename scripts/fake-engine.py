@@ -3,7 +3,12 @@
 # when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
 import json, os, re, sys, threading, time
 lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set(); scribes = set(); clean = set()
-def scribe(t, th, text): time.sleep(.3); say(t, th, 'Call Siobhan Hendricks about Ocotillo Drive.'); end(t, th)
+used = [10]; size = [0]
+def scribe(t, th, text):
+    time.sleep(.2); w = text.split('They typed: ')[-1] if 'They typed: ' in text else 'Call Siobhan Hendricks about Ocotillo Drive.' + (' Is that a good idea?' if size[0] == 777 else '')
+    if 'MUMBLE' in w: say(t, th, 'I think you should call her.')
+    else: say(t, th, w + chr(10) + ('THINK' if re.search('good idea|advice|LONG JOB', w) else 'CLEAR'))
+    end(t, th)
 def out(o):
     with lock: sys.stdout.write(json.dumps(o) + '\n'); sys.stdout.flush()
 def rec(s): open(os.environ['FAKE_LOG'], 'a').write(s + '\n')
@@ -48,6 +53,10 @@ def job(t, th, text):
         tool(t, th, 'offer_notes', {'notes': [N('Sells homes in Tucson'), N('sells homes in tucson'), N('Goes by Ana'), N('Social security number is 123-45-6789'), N('Likes short emails', 'preferences'), N('Sees a heart doctor in March', 'about', True)]}); rec('OFFER ' + results[-1][:200])
         say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
     if 'WHICH DAY' in text: say(t, th, 'I found two openings on your calendar this week. Which day works better, Thursday or Friday?'); return end(t, th)
+    if 'RUN OUT' in text and used[0] < 100:
+        used[0] = 100; threading.Timer(2, lambda: used.__setitem__(0, 10)).start()
+        if live.pop(t, None): out({'method': 'turn/completed', 'params': {'threadId': th, 'turn': {'id': t, 'status': 'failed', 'error': {'message': 'You have hit your usage limit.'}, 'items': []}}})
+        return
     if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)
@@ -71,10 +80,10 @@ for line in sys.stdin:
     if k == 'config/read': r = {'config': {}}
     elif k == 'model/list': r = {'data': [{'id': 'gpt-6.3-astra', 'inputModalities': ['text', 'image', 'audio']}]}
     elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
-    elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': 10}, 'secondary': {'usedPercent': 10}}}
-    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; scribes.add(r['thread']['id']) if 'Write down what the person' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
+    elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': used[0], 'resetsAt': time.time() - 20}, 'secondary': {'usedPercent': 10}}}
+    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; scribes.add(r['thread']['id']) if 'first moment of a helper' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
     elif k == 'turn/start':
-        n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec(('SCRIBE ' if p['threadId'] in scribes else 'START ') + x.replace('\n', ' ')); rec('SOUND ' + str([os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio']) + ' clean=' + str(p['threadId'] in clean)); r = {'turn': {'id': t}}
+        n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('MODEL ' + p.get('model', '')) if p['threadId'] not in scribes and p['threadId'] not in designers else None; rec(('SCRIBE ' if p['threadId'] in scribes else 'START ') + x.replace('\n', ' ')); size[0] = sum(os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio') if p['threadId'] in scribes else size[0]; rec('SOUND ' + str([os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio']) + ' clean=' + str(p['threadId'] in clean)); r = {'turn': {'id': t}}
         threading.Thread(target=scribe if p['threadId'] in scribes else design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
     elif k == 'turn/steer':
         t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))

@@ -180,11 +180,26 @@ Task { @MainActor in
         func seenLog() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
         let tape = dir.appending(path: "said.wav"); try? Data(repeating: 1, count: 4321).write(to: tape); brain.startFresh(); brain.hear("Call Chevron Hendrix about El Cotillo drive", tape: tape); await finish()
         for _ in 0..<20 where brain.asked.contains("Chevron") { await pause(0.1) }
-        expect(seenLog().contains("SOUND [4321] clean=True") && seenLog().contains("Go by the recording"), "ChatGPT gets the recording, in a conversation with nothing extra in it")
+        func last(_ k: String) -> String { seenLog().components(separatedBy: "\n").last { $0.hasPrefix(k) } ?? "" }
+        expect(seenLog().contains("SCRIBE") && seenLog().contains("SOUND [4321] clean=True"), "ChatGPT hears the recording, in a conversation with nothing extra in it")
+        expect(last("START ").contains("Siobhan Hendricks") && !last("START ").contains("Chevron") && last("SOUND ") == "SOUND [] clean=True" && last("MODEL ") == "MODEL " + Brain.quickModel, "a clear job goes to the lighter model, with the words already put right")
         expect(brain.asked == "Call Siobhan Hendricks about Ocotillo Drive.", "and the words on the card are put right: \(brain.asked)")
         let small = dir.appending(path: "stop.wav"); try? Data([1]).write(to: small); brain.hear("stop", tape: small); expect(!FileManager.default.fileExists(atPath: small.path), "a recording that isn't needed is deleted right away")
-        brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seen("SCRIBE"); try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
-        expect(!FileManager.default.fileExists(atPath: off.path) && seen("SCRIBE") == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+        brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count; try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
+        expect(!FileManager.default.fileExists(atPath: off.path) && seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+
+        // Who does the job: the capable one decides, and does it itself whenever there is doubt
+        brain.startFresh(); brain.hear("Give me some advice about this offer"); await finish(); expect(last("MODEL ") == "MODEL " + brain.model, "a job that takes judgment goes to the most capable model")
+        brain.startFresh(); brain.hear("MUMBLE tidy it"); await finish(); expect(last("MODEL ") == "MODEL " + brain.model && brain.asked == "MUMBLE tidy it", "so does anything it couldn't sort cleanly")
+        let hard = dir.appending(path: "hard.wav"); try? Data(repeating: 1, count: 777).write(to: hard); brain.startFresh(); brain.hear("Call Chevron about it", tape: hard); await finish()
+        expect(last("MODEL ") == "MODEL " + brain.model && last("SOUND ") == "SOUND [777] clean=True" && last("START ").contains("Go by the recording"), "and when it does the job itself, it hears them too")
+        brain.onlyModel = "gpt-6.2-sol"; brain.startFresh(); brain.hear("Tidy my folder"); await finish(); expect(last("MODEL ") == "MODEL gpt-6.2-sol", "the tester can hold it to one model"); brain.onlyModel = nil
+
+        // When the plan runs out, what they asked for isn't lost
+        var back = ""; brain.shortestRest = 1; brain.onRested = { back = $0 }; brain.startFresh(); brain.hear("RUN OUT now please"); await finish(); await pause(0.4)
+        expect(brain.phase == .trouble && brain.saying.contains("I'll remember what you asked") && brain.saved == "RUN OUT now please", "says when it will be back, and keeps what they asked")
+        for _ in 0..<60 where back.isEmpty { await pause(0.1) }
+        expect(back == "RUN OUT now please" && brain.saved == nil, "and brings it up again by itself once the plan fills")
 
         // Bringing over what ChatGPT knows: a list to pick from, never saved by itself
         brain.memory.remember("Goes by Ana", as: .about); var offered: [Brain.Offer] = []; brain.onOffer = { offered = $0 }
