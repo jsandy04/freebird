@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var desk: Desk!, panel: PillPanel!, item: NSStatusItem!
     let stage = Stage()
     private var lastPlace = Date.distantPast
-    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?, talk: NSWindow?
+    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?, talk: NSWindow?, report: NSWindow?
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
@@ -68,10 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desk.turnOn()
         if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
             let start = Date(); setvbuf(stdout, nil, _IOLBF, 0)
-            desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) }
+            if !CommandLine.arguments.contains("--send") { desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) } }       // only shows what it would send, unless told to
             if let k = CommandLine.arguments.firstIndex(of: "--keys"), k + 1 < CommandLine.arguments.count { desk.pretendToPress(CommandLine.arguments[k + 1].split(separator: ",").compactMap { Double($0) }) }
             desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         }
+        if Bundle.main.bundleIdentifier == nil, CommandLine.arguments.contains("--bring") { desk.brain.bringOver() }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count { desk.pretendToAnswer(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
         if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { let t = CommandLine.arguments[i + 1]; if CommandLine.arguments.contains("--answer") { desk.brain.hear(t) } else { desk.type(t) } }      // as if said out loud, or as if typed
         // Clicking in the box, or clicking away from it, counts too.
@@ -149,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(m, "Type to me", #selector(typeInstead)); add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
         add(m, "Wait until I say “I'm done”", #selector(toggleDone)).state = desk.waitForDone ? .on : .off
+        add(m, "Let ChatGPT hear my voice, so it gets me right", #selector(toggleHear)).state = desk.sendsVoice ? .on : .off
         add(m, "Use my apps without asking", #selector(toggleApps)).state = desk.brain.usesAnyApp ? .on : .off
         let voices = NSMenu(); fillVoices(voices)
         let vi = NSMenuItem(title: "My voice", action: nil, keyEquivalent: ""); vi.submenu = voices; m.addItem(vi)
@@ -159,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
         add(m, desk.update.map { "Update now to \($0)" } ?? "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
-        add(m, "Save a report for whoever helps me…", #selector(saveReport))
+        add(m, "Tell us how it's going…", #selector(openReport))
         m.addItem(.separator()); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
         m.addItem(.separator()); let v = NSMenuItem(title: keeper.line, action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(v)
     }
@@ -186,13 +188,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleVoice() { desk.talksBack.toggle() }
     @objc func checkNow() { desk.update == nil ? keeper.now() : keeper.updateNow() }
     @objc func toggleUpdates() { keeper.on.toggle() }
+    @objc func toggleHear() { desk.sendsVoice.toggle() }
     @objc func toggleKeepOn() { desk.keepsMacOn.toggle() }
     @objc func toggleDone() { desk.waitForDone.toggle() }
-    @objc func saveReport() {
-        do {
-            let u = try Report.save(desk.brain.memory, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
-            NSWorkspace.shared.activateFileViewerSelecting([u]); desk.shown = true; desk.note = "It's on your Desktop, called Freebird report. It has what you asked me lately, so look it over before you share it."
-        } catch { desk.note = "I couldn't save it to your Desktop." }
+    @objc func openReport() {
+        report?.close()
+        report = window("Tell us how it's going", ReportView(memory: desk.brain.memory, version: Keeper.version.isEmpty ? "dev" : Keeper.version, done: { [weak self] in self?.report?.close(); self?.report = nil }, saved: { [weak self] u in
+            NSWorkspace.shared.activateFileViewerSelecting([u]); self?.desk.shown = true; self?.desk.note = "It's on your Desktop, called Freebird report. Look it over before you share it."
+        }))
     }
     @objc func toggleApps() { desk.brain.usesAnyApp.toggle() }
     @objc func pickVoice(_ i: NSMenuItem) { if let v = i.representedObject as? String { desk.tryVoice(v) } }

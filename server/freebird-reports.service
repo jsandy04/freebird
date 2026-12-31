@@ -1,0 +1,27 @@
+[Unit]
+Description=Freebird reports (locked files in, nothing out)
+After=network.target
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/freebird/dropbox.py 3410
+DynamicUser=yes
+StateDirectory=freebird-reports
+StateDirectoryMode=0700
+Restart=always
+RestartSec=5
+MemoryMax=96M
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+[Install]
+WantedBy=multi-user.target

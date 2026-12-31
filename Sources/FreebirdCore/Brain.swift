@@ -93,6 +93,8 @@ public final class Brain: ObservableObject {
                   "view_image", "plugin_sharing", "remote_plugin", "pets", "code_mode_host", "model_catalog_lookup", "model_catalog_in_context",
                   "skill_mcp_dependency_install", "workspace_dependencies", "auth_elicitation"] { o["features.\(f)"] = false }
         overrides = o
+        let list = (try? await c.call("model/list", [:]))?["data"] as? [JSON] ?? []
+        canHear = (list.first { $0["id"] as? String == model }?["inputModalities"] as? [String] ?? []).contains("audio")
         await refreshAccount()
     }
     public func refreshAccount() async {
@@ -162,7 +164,10 @@ public final class Brain: ObservableObject {
     /// Everything she says or types comes through here.
     /// `names` are spellings from her notes that speech recognition may have got wrong.
     /// `began` is when they started talking, so words from before a question are never taken as its answer.
-    public func hear(_ raw: String, names: [String] = [], began: Date? = nil) {
+    public func hear(_ raw: String, names: [String] = [], began: Date? = nil, tape: URL? = nil) {
+        // Only a request that goes to ChatGPT needs the recording. Everything the app answers itself doesn't.
+        if let tape { if hearsAudio, !raw.isEmpty { waiting = tape } else { try? FileManager.default.removeItem(at: tape) } }
+        defer { if let w = waiting { waiting = nil; try? FileManager.default.removeItem(at: w) } }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if Safety.isStop(text), !busy, let j = studio.job { studio.cancel(); announce("Okay, I stopped making it.", about: j.title); return }
@@ -180,13 +185,52 @@ public final class Brain: ObservableObject {
         if let turn, let thread, let client {
             nudged = true; nudgedAt = steps.count; bill.spoke += 1
             let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
+            let sound: [JSON] = waiting.map { w in waiting = nil; Task { try? await Task.sleep(for: .seconds(30)); try? FileManager.default.removeItem(at: w) }; return [["type": "localAudio", "path": w.path]] } ?? []
             Task {
-                do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full]]]) }
+                do { try await client.call("turn/steer", ["threadId": thread, "expectedTurnId": turn, "input": [["type": "text", "text": full + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound]) }
                 catch { self.begin(full, shown: text) }
             }
         } else if starting { early = [early, full].compactMap { $0 }.joined(separator: "\n") }
         else { begin(full, shown: text) }
     }
+    // MARK: Hearing them for real
+    // The Mac's own speech recognition is quick, so it shows words as they talk. But it guesses, badly with names and numbers.
+    // ChatGPT gets the recording too, so it acts on what they said, and the words on the card are put right.
+
+    /// True when the model can listen to a recording. Older ChatGPT apps can't.
+    private var canHear = false
+    public var hearsAudio: Bool { canHear && mayHear }
+    /// Turned off by anyone who would rather send only words.
+    public var mayHear = true
+    private var waiting: URL?
+    private func takeWaiting() -> [JSON] { guard let w = waiting else { return [] }; waiting = nil; listenAgain(w, draft: asked); return [["type": "localAudio", "path": w.path]] }
+    static let aboutTheTape = "\n(What they said is attached as a recording. The words above are a rough draft from their Mac, which often mishears names, numbers and small words. Go by the recording.)"
+    /// Has it written down properly, on the side, so the card shows their real words within a second or two.
+    private func listenAgain(_ f: URL, draft: String) {
+        let mine = attempt, names = memory.vocabulary.prefix(60).joined(separator: ", ")
+        Task {
+            defer { Task { try? await Task.sleep(for: .seconds(20)); try? FileManager.default.removeItem(at: f) } }
+            guard let id = try? await newThread(model, "Write down what the person in the recording said, word for word, the way they meant it, with normal punctuation. If other people are talking in the background, leave them out. Reply with only the words." + (names.isEmpty ? "" : " Names and places they use: \(names)."), [], FileManager.default.temporaryDirectory) else { return }
+            var said = ""; let done = AsyncStream<Void>.makeStream()
+            helpers[id] = { m, p, r in
+                if let r { self.helperDecline(r, m); return }
+                if m == "item/completed", let i = p["item"] as? JSON, i["type"] as? String == "agentMessage", let s = i["text"] as? String { said = s }
+                if m == "turn/completed" { done.continuation.finish() }
+            }
+            let quit = Task { try? await Task.sleep(for: .seconds(15)); done.continuation.finish() }
+            if (try? await voiceCall("turn/start", ["threadId": id, "model": model, "effort": "low", "input": [["type": "text", "text": "The recording:"], ["type": "localAudio", "path": f.path]]])) != nil { for await _ in done.stream {} }
+            quit.cancel(); endHelper(id)
+            let better = Self.better(said, than: draft)
+            guard let better, mine == attempt, asked == draft else { return }
+            log?("HEARD again, \(better == draft ? "same" : "put right")"); asked = better
+        }
+    }
+    /// The corrected words, unless they are empty or look like an answer instead of what was said.
+    nonisolated public static func better(_ s: String, than draft: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines), a = t.split(whereSeparator: \.isWhitespace).count, b = draft.split(whereSeparator: \.isWhitespace).count
+        return t.isEmpty || a > b * 2 + 12 || b > 8 && a * 3 < b ? nil : t
+    }
+
     /// Something it was making is done. Goes on with the rest of what they asked, such as emailing it, or just tells them.
     public func finishedMaking(_ made: Studio.Made?, _ words: String, then: String) {
         guard !busy, question == nil else { return }
@@ -304,6 +348,7 @@ public final class Brain: ObservableObject {
         starting = true; early = nil; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
+        let sound = takeWaiting()
         starter = Task {
             await before?.value         // an earlier one that was stopped while starting gets called back first
             guard mine == attempt else { return }
@@ -318,7 +363,7 @@ public final class Brain: ObservableObject {
                 if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
                 guard mine == attempt, let thread, let client else { return }
                 bill.tokens = lastTokens; bill.energy = energy
-                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news()]]])
+                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news() + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
                     if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
@@ -329,15 +374,24 @@ public final class Brain: ObservableObject {
             } catch { guard mine == attempt else { return }; starting = false; turn = nil; thread = nil; trouble(plain(error)) }
         }
     }
+    /// A conversation with nothing in it but our own words and tools. The engine is made for programmers and normally adds its coding tools,
+    /// file rules and skills to every conversation: over 10,000 words' worth, paid for each time, and none of it any use here.
+    private var clean = true
+    private func newThread(_ m: String, _ base: String, _ tools: [JSON], _ cwd: URL) async throws -> String {
+        var p: JSON = ["model": m, "cwd": cwd.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user", "ephemeral": true, "baseInstructions": base, "dynamicTools": tools, "config": overrides]
+        if clean {
+            var c = p; c["isolatedDynamicTools"] = true; c["environments"] = [String](); c["developerInstructions"] = "Use only the tools you are given."
+            do { if let id = (try await voiceCall("thread/start", c)["thread"] as? JSON)?["id"] as? String { return id } }
+            catch let e as DeskError { guard case .server = e else { throw e }; clean = false; log?("ENGINE can't start clean, so it starts the usual way") }     // an older ChatGPT app
+        }
+        p["config"] = overrides
+        guard let id = (try await voiceCall("thread/start", p)["thread"] as? JSON)?["id"] as? String else { throw DeskError.server("I couldn't start a conversation.") }
+        return id
+    }
     private func openThread(_ m: String) async throws {
         let work = memory.folder.deletingLastPathComponent().appending(path: "Work")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        let r = try await client!.call("thread/start", [
-            "model": m, "cwd": work.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user",
-            "ephemeral": true, "baseInstructions": Prompt.instructions(memory: memory) + studio.briefing, "dynamicTools": Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" } + (bringing ? [Prompt.offerNotes] : []), "config": overrides,
-        ])
-        thread = (r["thread"] as? JSON)?["id"] as? String
-        guard thread != nil else { throw DeskError.server("I couldn't start a conversation.") }
+        thread = try await newThread(m, Prompt.instructions(memory: memory) + studio.briefing, Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" } + (bringing ? [Prompt.offerNotes] : []), work)
         contextTokens = 0; lastTokens = [:]
     }
 
@@ -591,10 +645,12 @@ public final class Brain: ObservableObject {
                         }
                         grant = nil
                     }
+                    let copying = bringing && s.kind == .click && (hands.item(s.on)?.label.lowercased().hasPrefix("copy") ?? false), clip = copying ? Clip() : nil
                     let place = try await hands.target(s)
                     if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
                     if stopped() { return (false, "They stopped this.") }
                     try await hands.perform(s)
+                    if let clip, let t = await clip.taken() { return (true, "Copied. All of its words:\n" + String(t.prefix(14_000))) }
                     if s.kind == .fill { typed = s.text } else if s.kind == .type { typed += s.text }
                     if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
@@ -639,6 +695,8 @@ public final class Brain: ObservableObject {
         log?("TOOL \(name) \(a)"); bill.did[name, default: 0] += 1
         switch name {
         case "ask_first":
+            // They clicked a button to ask ChatGPT this one question, so they aren't asked again.
+            if askOnce, Self.isTheQuestion(typed, app: hands.appID, host: hands.host) { done(true, "They already said yes to exactly this when they clicked the button. Send it now, as your next step."); return }
             let q = s("question"), b = s("button"); grant = nil
             if let autoAnswer { let ok = autoAnswer(q, nil); if ok { grant = (b, q) }; done(true, ok ? "They said yes. Go ahead with exactly that." : "They said no. Don't do it."); return }
             put(q, press: b) { [weak self] r, said in
@@ -688,8 +746,7 @@ public final class Brain: ObservableObject {
     func helperThread(instructions: String, tools: [JSON], cwd: URL, _ heard: @escaping (String, JSON, Any?) -> Void) async throws -> String {
         try await connect(); await refreshEnergy()
         if let e = energy, e.least == 0 { throw DeskError.server("usage limit") }
-        let r = try await voiceCall("thread/start", ["model": model, "cwd": cwd.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user", "ephemeral": true, "baseInstructions": instructions, "dynamicTools": tools, "config": overrides])
-        guard let id = (r["thread"] as? JSON)?["id"] as? String else { throw DeskError.stopped }
+        let id = try await newThread(model, instructions, tools, cwd)
         helpers[id] = heard; return id
     }
     func helperTurn(_ t: String, _ input: [JSON]) async throws { try await voiceCall("turn/start", ["threadId": t, "model": model, "effort": "medium", "input": input]) }
@@ -829,5 +886,18 @@ public extension Brain {
         self.lastJob = lastJob; putBackable = n; startedAt = since
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
         question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart) { _, _ in } }
+    }
+}
+
+/// Reads what a Copy button put on the clipboard, then puts back whatever they had there.
+@MainActor
+private struct Clip {
+    let was = NSPasteboard.general.changeCount
+    let old = NSPasteboard.general.pasteboardItems?.map { i in Dictionary(uniqueKeysWithValues: i.types.compactMap { t in i.data(forType: t).map { (t, $0) } }) } ?? []
+    func taken() async -> String? {
+        let pb = NSPasteboard.general
+        for _ in 0..<20 where pb.changeCount == was { try? await Task.sleep(for: .milliseconds(80)) }
+        guard pb.changeCount != was, let s = pb.string(forType: .string), !s.isEmpty else { return nil }
+        pb.clearContents(); pb.writeObjects(old.map { d in let i = NSPasteboardItem(); d.forEach { i.setData($1, forType: $0) }; return i }); return s
     }
 }
