@@ -26,7 +26,22 @@ final class Keeper {
     /// The button on the card and in the menu.
     func updateNow() { guard ready != nil else { now(); return }; desk.note = "I'll be right back, a little better."; desk.shown = true; Task { try? await Task.sleep(for: .seconds(1.2)); if !busy() { switchOver() } else { desk.note = "I'll do it as soon as we finish this."; asked = true } } }
 
+    /// Answers out loud, and goes ahead if there is one, since they asked.
+    private func answer(_ asking: String) {
+        desk.shown = true; desk.note = "Let me check."
+        Task {
+            if ready == nil { await look() }
+            desk.note = nil
+            guard let r = ready else { desk.brain.announce(Self.version.isEmpty ? "This is a test copy of me, so it doesn't update." : failed ? "I'm version \(Self.version). I couldn't check for a newer one just now." : "I'm version \(Self.version), and that's the newest.", about: asking); return }
+            desk.brain.announce("There's a newer version of me, \(r.version). I'll switch now and be right back.", about: asking)
+            try? await Task.sleep(for: .seconds(1)); let end = Date().addingTimeInterval(12)
+            while desk.speaker.isSpeaking, Date() < end { try? await Task.sleep(for: .milliseconds(200)) }
+            if !busy() { switchOver() } else { asked = true }
+        }
+    }
+
     func start() {
+        desk.brain.onVersion = { [weak self] in self?.answer($0) }
         desk.updateNow = { [weak self] in self?.updateNow() }
         Task.detached(priority: .background) {
             let fm = FileManager.default, app = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird"), desk = fm.urls(for: .desktopDirectory, in: .userDomainMask)[0]

@@ -183,6 +183,9 @@ Task { @MainActor in
         brain.keep(offered.filter { !$0.personal }); let after = Memory.Kind.allCases.flatMap { brain.memory.notes($0) }
         expect(after.count == 3 && after.contains("Likes short emails") && !after.contains { $0.contains("heart") }, "keeps only what they left checked")
 
+        var asking = ""; brain.onVersion = { asking = $0 }; let turns = seen("START"); brain.startFresh(); brain.hear("Are there any updates?"); await pause(0.4)
+        expect(asking == "Are there any updates?" && !brain.busy && seen("START") == turns, "asking about updates is answered by the app, without using the plan")
+
         // Voices: the one they picked, or none. Never a different one.
         @MainActor final class Pretend: NaturalVoice { var isReady = false, speaking = false, lines: [String] = []; func open() {}; func hush() {}; func say(_ t: String, done: @escaping (Bool) -> Void) { lines.append(t); done(false) } }
         let v = Pretend(), sp = Speaker(); sp.natural = v; var went = 0

@@ -5,6 +5,11 @@ public enum Quick {
     private static func plain(_ s: String) -> String {
         s.lowercased().replacingOccurrences(of: "’", with: "'").components(separatedBy: CharacterSet.letters.union(.init(charactersIn: "'")).inverted).filter { !$0.isEmpty && !["um", "uh", "hey", "okay", "ok", "so", "please", "freebird", "just"].contains($0) }.joined(separator: " ")
     }
+    /// "What version are you?", "are there any updates?", "update yourself". Not "any updates from Maria?" or "update the spreadsheet".
+    public static func asksVersion(_ s: String) -> Bool {
+        let t = s.lowercased().replacingOccurrences(of: "\u{2019}", with: "'").replacingOccurrences(of: #"[^a-z' ]"#, with: " ", options: .regularExpression).replacingOccurrences(of: #"\b(hey|hi|okay|ok|so|um|uh|please|can you|could you|just|freebird|now|today|right)\b"#, with: " ", options: .regularExpression).split(separator: " ").joined(separator: " ")
+        return t.range(of: #"^((what|which) version (are you|is this|do (you|i) have|am i on|are (you|we) on|of you.*)|(are|is|do you have|have you got) ?(there )?(any |an |a )?(new |newer )?(updates?|version)( for you| of you| available| ready)*|any (new )?updates( for you| available)?|(are|is) (you|this) (up to date|updated|the (newest|latest)( version)?)|(check for|look for|get|install|do) (any |an |a |the )?(new |newer |latest )?(updates?|version)( for you| of you)?|update (yourself|you)|do you need (an update|to update|updating))$"#, options: .regularExpression) != nil
+    }
     /// "Are you working on it?" must never stop the work.
     public static func asksIfWorking(_ s: String) -> Bool {
         let t = plain(s); guard t.split(separator: " ").count <= 12 else { return false }

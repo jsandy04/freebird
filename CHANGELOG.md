@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3 (December 30, 2026)
+
+- Ask "are there any updates?" or "what version are you?" and it checks and tells you, without using your plan. If there's a newer one, it switches right then.
+
 ## 0.2.2 (December 30, 2026)
 
 - The bottom of the menu says which version you have, whether it's the newest, and when it last checked.

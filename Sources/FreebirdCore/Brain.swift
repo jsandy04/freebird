@@ -42,6 +42,8 @@ public final class Brain: ObservableObject {
     public var onSay: ((String, Bool) -> Void)?
     /// They asked for the voice to go on or off.
     public var onVoiceSwitch: ((Bool) -> Void)?
+    /// They asked which version this is, or for an update. The app knows, so it answers without using the plan.
+    public var onVersion: ((String) -> Void)?
     /// They asked it to wait until they say they are done, or to go back to normal.
     public var onWaitForDone: ((Bool) -> Void)?
     public var log: ((String) -> Void)?
@@ -168,6 +170,7 @@ public final class Brain: ObservableObject {
         if Safety.isStop(text) { stop(); return }
         if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
         if busy, Quick.asksIfWorking(text) { reassure(); return }
+        if !busy, let onVersion, Quick.asksVersion(text) { log?("ASKED version"); onVersion(text); return }
         if !busy, putBackable > 0, Quick.wantsUndo(text) { putBack(); return }
         if !busy, let m = Quick.move(text), let a = hers, let id = a.bundleIdentifier, Hands.allowed, usesAnyApp || allowed.contains(id), !Safety.isOffLimits(id) {
             log?("QUICK \(m)"); hands.quick(m, in: a); return
