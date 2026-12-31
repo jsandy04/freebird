@@ -19,6 +19,8 @@ public final class Hands: @unchecked Sendable {
     public private(set) var appID = "", appName = ""
     private var pid: pid_t = 0
     private var items: [Int: Item] = [:]
+    /// Windows and sites already made comfortable. Once each: after that, any size is their own choice.
+    private var fitted: Set<String> = []
     /// When we last pressed Escape ourselves, so her own Escape key can mean "stop".
     public private(set) var lastEscape = Date.distantPast
 
@@ -213,6 +215,29 @@ public final class Hands: @unchecked Sendable {
     /// The one thing with this name. Nothing if there are two, since guessing could press the wrong one.
     public func only(_ name: String) -> Int? { let f = items.filter { Self.pressable.contains($0.value.role) && $0.value.label.caseInsensitiveCompare(name) == .orderedSame }; return f.count == 1 ? f.first?.key : nil }
     public func count(of name: String) -> Int { items.values.filter { $0.label.caseInsensitiveCompare(name) == .orderedSame }.count }
+    /// Makes a window easy to read the first time it shows up: on the screen, a sensible size, a document fitted to it, and larger if they asked for that.
+    public func makeComfortable() async {
+        guard !quiet, let w = window(), let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid else { return }
+        let reads = Comfort.readers.contains(appID), browses = Comfort.browsers.contains(appID); guard reads || browses else { return }
+        let here = "\(pid) \(browses ? pageHost() : str(w, kAXTitleAttribute))"; guard fitted.insert(here).inserted else { return }
+        let now = node(w).frame, top = NSScreen.screens.first?.frame.maxY ?? 0
+        func overlap(_ r: CGRect) -> CGFloat { let i = r.intersection(now); return i.isNull ? 0 : i.width * i.height }
+        // Whichever screen it is mostly on, measured from the top the way windows are.
+        let rooms = NSScreen.screens.map { CGRect(x: $0.visibleFrame.minX, y: top - $0.visibleFrame.maxY, width: $0.visibleFrame.width, height: $0.visibleFrame.height) }
+        if (get(w, "AXFullScreen") as? Bool) != true, let all = rooms.max(by: { overlap($0) < overlap($1) }) {
+            if now.width > 0, let f = Comfort.place(now, on: all, reading: reads) {
+                var o = f.origin, z = f.size
+                if let p = AXValueCreate(.cgPoint, &o), let q = AXValueCreate(.cgSize, &z) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, p); AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, q); AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, p) }
+                try? await Task.sleep(for: .milliseconds(180))
+            }
+        }
+        // Never while the cursor is in something, since these are keys.
+        guard cursor().map({ !["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains($0.role) }) ?? true else { return }
+        if reads { key("cmd+9") }       // Zoom to Fit
+        else if Comfort.size.steps > 0 { key("cmd+0"); for _ in 0..<Comfort.size.steps { try? await Task.sleep(for: .milliseconds(60)); key("cmd+=") } }
+        try? await Task.sleep(for: .milliseconds(150))
+    }
+    private func pageHost() -> String { host.isEmpty ? pageTitle : host }
     public var pageTitle: String { window().map { str($0, kAXTitleAttribute) } ?? "" }
     /// The place of the item that is selected, such as a file in Finder.
     public func selected() -> CGRect? { items.sorted { $0.key < $1.key }.first { ["row", "field", "file"].contains($0.value.role) && node($0.value.el).picked }?.value.frame }

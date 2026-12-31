@@ -344,6 +344,10 @@ Task { @MainActor in
             let s = try await l.transcribe(file: URL(fileURLWithPath: f), vocabulary: Array(args.dropFirst()))
             print(String(format: "%.2fs (first words %.2fs): ", Date().timeIntervalSince(t), first ?? -1) + s + (l.nameHints.isEmpty ? "" : "  [names: \(l.nameHints.joined(separator: ", "))]")); exit(0)
         } catch { print("failed:", error); exit(1) }
+    case "connections":     // bird connections tools.json   how the lock judges every ability in a saved list
+        let c = Connections(), all = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: args[0])))) as? JSON ?? [:]; c.take([["name": "codex_apps", "tools": all]])
+        for app in c.names { let g = Dictionary(grouping: c.apps[app]!) { a in "\(c.verdict(a, [:]))" }; print("\n\(app): " + ["free", "ask", "never"].map { "\($0) \(g[$0]?.count ?? 0)" }.joined(separator: ", ")); for k in ["free", "ask", "never"] { let n = (g[k] ?? []).filter { k != "free" || !$0.reads }.map(\.name); if !n.isEmpty { print("  \(k)\(k == "free" ? " though it changes something" : ""): " + n.joined(separator: ", ")) } } }
+        print("\nleft out entirely: \(Set(all.values.compactMap { (($0 as? JSON)?["_meta"] as? JSON)?["connector_name"] as? String }).subtracting(c.names).sorted().joined(separator: ", "))"); exit(0)
     case "report-key":      // makes the key that opens reports, once, and prints the public half
         func keychain(_ a: [String], _ input: String? = nil) -> String? {
             let p = Process(), o = Pipe(), i = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/security"); p.arguments = a; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = i

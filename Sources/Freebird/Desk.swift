@@ -97,6 +97,7 @@ final class Desk: ObservableObject {
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.onRested = { [weak self] in self?.rested($0) }; if given == nil { brain.watchForRest() }
+        brain.onShow = { [weak self] in self?.brain.show($0) }
         brain.studio.onDone = { [weak self] made, words, then in self?.finishedMaking(made, words, then) }
         listener.onWords = { [weak self] heard in guard let self else { return }; let w = Patience.real(heard); if w != self.words { self.lastWord = Date() }; self.words = w; if !w.isEmpty { self.reading = false; self.idea = nil } }
         listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level); if l > 0.42 { self.lastSound = Date() } }
@@ -239,7 +240,7 @@ final class Desk: ObservableObject {
         }
     }
     /// Replaced only by the tester.
-    var openFile: (String) -> Void = { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
+    lazy var openFile: (String) -> Void = { [weak self] in self?.brain.show(URL(fileURLWithPath: $0)) }
     /// Plays a recording through the real listening screen, for a Mac with no microphone.
     func pretendToHear(_ f: URL) { playing = f; handsFree = true; listen() }
     /// Uses a recording for the next answer, instead of the microphone.
