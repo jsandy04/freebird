@@ -60,14 +60,14 @@ final class Keeper {
             var next = Date.distantPast
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.on, self.ready == nil, Date() >= next { next = Date().addingTimeInterval(3600); await self.look() }
+                if self.on, self.ready == nil, Date() >= next { next = Date().addingTimeInterval(900); await self.look() }
                 if self.on, self.ready != nil, self.quiet { self.switchOver() }
                 try? await Task.sleep(for: .seconds(20))
             }
         }
     }
     /// Nothing going on, and nothing has been for a few minutes.
-    private var quiet: Bool { !busy() && Date().timeIntervalSince(desk.lastUsed) > (asked ? 2 : 240) }
+    private var quiet: Bool { !busy() && Date().timeIntervalSince(desk.lastUsed) > (asked ? 2 : 120) }
 
     private func look() async {
         do {

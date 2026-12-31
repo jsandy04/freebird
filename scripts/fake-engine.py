@@ -29,7 +29,7 @@ def errand(t, th, text):
     link(t, th, 'search_emails', {'query': 'newer_than:1d'})
     if 'SENDS' in text: link(t, th, 'send_email', LETTER); rec('ALONE ' + results[-1])
     if 'LOOKS A LOT' in text:
-        for _ in range(20): link(t, th, 'search_emails', {'query': 'x'})
+        for _ in range(44): link(t, th, 'search_emails', {'query': 'x'})
         rec('ENOUGH ' + results[-1])
     tool(t, th, 'finished', {'report': '' if 'NO NEWS' in text else 'Two showings today. Maria needs an answer.', 'anything_new': 'NO NEWS' not in text}); end(t, th)
 used = [10]; size = [0]; said = [w for w in os.environ.get('FAKE_HEARD', '').split('|') if w]      # what it makes of each recording, for trying the real app

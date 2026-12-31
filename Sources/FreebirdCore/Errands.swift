@@ -11,14 +11,17 @@ public final class Errands: ObservableObject {
     @Published public private(set) var going: [Job] = []
     /// (title, what to show, which routine it was, whether it worked)
     public var onDone: ((String, String, String?, Bool) -> Void)?
+    /// Shows them, and tells the conversation too, so it never says something is still going when it's finished.
+    private func give(_ title: String, _ text: String, _ routine: String?, _ ok: Bool) { if routine == nil { brain.sideJobDone(title, text, ok) }; onDone?(title, text, routine, ok) }
     private unowned let brain: Brain
-    static let most = 2, calls = 16
-    public var patience = 240.0
+    static let most = 2, calls = 40
+    public var patience = 600.0
     init(brain: Brain) { self.brain = brain }
 
     static let tools: [JSON] = [
         Prompt.tool("connection_help", "What a connected account can do, or how one of its abilities works.", ["app": Prompt.str("Such as Gmail."), "ability": Prompt.str("One of its abilities, or an empty string for the list.")], ["app", "ability"]),
         Prompt.tool("use_connection", "Look something up in a connected account, or leave a draft there.", ["app": Prompt.str("Such as Gmail."), "ability": Prompt.str("Exactly as connection_help lists it."), "details": Prompt.str("One JSON object as text.")], ["app", "ability", "details"]),
+        Prompt.tool("search_web", "Look one thing up on the web, with sources. For several things, call it once for each.", ["question": Prompt.str("One clear question with everything it needs: the place, the year, the exact name. Never a client's name or private details.")], ["question"]),
         Prompt.tool("check_website", "Go through a public website and list broken links and anything out of date.", ["address": Prompt.str("Such as https://example.com.")], ["address"]),
         Prompt.tool("find_files", "Find files on their Mac by name or kind.", ["name": Prompt.str("Words in the name, or an empty string."), "kind": Prompt.str("any, document, pdf, spreadsheet, picture or presentation."), "place": Prompt.str("anywhere, downloads, desktop or documents.")], ["name", "kind", "place"]),
         Prompt.tool("read_files", "Read what is inside files, by their paths.", ["files": ["type": "array", "items": ["type": "string"], "maxItems": 8] as JSON], ["files"]),
@@ -53,7 +56,7 @@ public final class Errands: ObservableObject {
     }
     public func stop(_ id: String) { if let j = going.first(where: { $0.id == id }) { end(j, "stopped") } }
     public func stopAll() { going.forEach { end($0, "stopped") } }
-    func engineLost() { for j in going { going.removeAll { $0.id == j.id }; onDone?(j.title, "I lost my connection while I was working on this. Ask me again and I'll do it.", j.routine, false) } }
+    func engineLost() { for j in going { going.removeAll { $0.id == j.id }; give(j.title, "I lost my connection while I was working on this. Ask me again and I'll do it.", j.routine, false) } }
 
     private func end(_ j: Job, _ how: String) {
         going.removeAll { $0.id == j.id }; brain.endHelper(j.thread)
@@ -65,7 +68,7 @@ public final class Errands: ObservableObject {
         Task { [weak self] in
             let until = Date().addingTimeInterval(self?.patience ?? 240)
             while let s = self, let j = s.going.first(where: { $0.id == id }) {
-                if Date() > until { s.end(j, "too slow"); s.onDone?(j.title, "This took too long, so I stopped. Ask me again and I'll do it with you.", j.routine, false); return }
+                if Date() > until { s.end(j, "too slow"); s.give(j.title, "This took too long, so I stopped. Ask me again and I'll do it with you.", j.routine, false); return }
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -79,7 +82,7 @@ public final class Errands: ObservableObject {
             let a = p["arguments"] as? JSON ?? [:], name = p["tool"] as? String ?? ""
             if name == "finished" {
                 brain.helperReply(id, true, "Thank you. You are done."); let r = (a["report"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                end(j, "done"); if !(j.onlyNews && a["anything_new"] as? Bool == false) { onDone?(j.title, r.isEmpty ? "There was nothing to report." : r, j.routine, true) } else { brain.log?("ERRAND had nothing new") ; onDone?(j.title, "", j.routine, true) }
+                end(j, "done"); if !(j.onlyNews && a["anything_new"] as? Bool == false) { give(j.title, r.isEmpty ? "There was nothing to report." : r, j.routine, true) } else { brain.log?("ERRAND had nothing new") ; give(j.title, "", j.routine, true) }
                 return
             }
             going[i].calls += 1
@@ -90,6 +93,7 @@ public final class Errands: ObservableObject {
                 case "connection_help": let app = a["app"] as? String ?? ""; r = (true, self.brain.connections.find(app, a["ability"] as? String ?? "").map { self.brain.connections.help($0) } ?? self.brain.connections.menu(app))
                 case "use_connection":
                     if let d = (a["details"] as? String).flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? JSON }) ?? a["details"] as? JSON { r = await self.brain.useConnection(a["app"] as? String ?? "", a["ability"] as? String ?? "", d, title: "", alone: true) } else { r = (false, "The details have to be one JSON object.") }
+                case "search_web": r = await self.brain.searchWeb(a["question"] as? String ?? "")
                 case "check_website":
                     let s = a["address"] as? String ?? ""; if let u = URL(string: s.contains("://") ? s : "https://" + s) { let c = await SiteCheck.run(u); r = (c.ok, c.text) } else { r = (false, "That isn't a web address.") }
                 case "find_files": let n = a["name"] as? String ?? "", k = a["kind"] as? String ?? "any", w = a["place"] as? String ?? "anywhere"; let f = await Task.detached { Files.find(name: n, kind: k, place: w) }.value; r = (true, f.isEmpty ? "Nothing found." : f.map(\.url.path).map(Tidy.short).joined(separator: "\n"))
@@ -102,7 +106,7 @@ public final class Errands: ObservableObject {
         else if m == "turn/completed" {
             let ok = (p["turn"] as? JSON)?["status"] as? String == "completed"; end(j, ok ? "done" : "failed")
             // It forgot to hand it over properly, but it did say something.
-            onDone?(j.title, ok && !j.said.isEmpty ? j.said : "This one didn't work out. Ask me again and I'll do it with you.", j.routine, ok && !j.said.isEmpty)
+            give(j.title, ok && !j.said.isEmpty ? j.said : "This one didn't work out. Ask me again and I'll do it with you.", j.routine, ok && !j.said.isEmpty)
         }
     }
 }

@@ -30,7 +30,7 @@ extension Desk {
     private func goodMoment(for a: Arrival) -> Bool {
         guard arrived == nil, !listening, !typing, !draftWaiting, brain.question == nil, !Awake.isLocked else { return false }
         if a.reminder { return true }
-        let still = Awake.idle; return !brain.busy && !speaker.isSpeaking && brain.studio.job == nil && !asksBack && still > 4 && still < 120
+        let still = Awake.idle; return !brain.busy && !speaker.isSpeaking && brain.studio.job == nil && (!asksBack || a.routine == nil) && still > 4 && still < 120
     }
     /// It comes with a soft sound and waits. It isn't read out loud by itself, since someone else may be in the room.
     private func show(_ a: Arrival) {

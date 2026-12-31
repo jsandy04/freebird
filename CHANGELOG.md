@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (December 31, 2026)
+
+- **It has the web.** Fees, prices, rules, dates: it looks them up, gives the source and its date, and says which ones it couldn't confirm. Side jobs have it too. It runs on your ChatGPT plan.
+- **Real Word documents.** Ask for a list, a table or a letter and you get a file you can change yourself, with real tables. Update it later, and the one before is kept.
+- It never says something is still being worked on when it isn't. When a side job ends, the conversation knows, and the answer comes up even if there's a question on the card. Someone was told twice that research was underway after it had already finished.
+- Updating a list no longer sends it off to collect logos and photos.
+- It looks for a new version every 15 minutes, and puts it in after two quiet minutes instead of four.
+
 ## 0.6.0 (December 31, 2026)
 
 ### Websites with no connection
