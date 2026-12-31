@@ -1,0 +1,5 @@
+# Only the drop box, and nothing else on the server.
+ingress:
+  - hostname: freebird.jsandy.uk
+    service: http://127.0.0.1:3410
+  - service: http_status:404
