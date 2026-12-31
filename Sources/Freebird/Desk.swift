@@ -21,7 +21,7 @@ final class Desk: ObservableObject {
     @Published private(set) var trying: String?     // the voice being tried out right now
     /// On screen or put away. The menu bar button and the talk key bring it back.
     @Published var shown = true
-    var openMenu: (() -> Void)?, openVoices: (() -> Void)?
+    var openMenu: (() -> Void)?, openVoices: (() -> Void)?, openSetup: (() -> Void)?
     /// The bird is sitting on the card. It leaves to work and comes home after.
     @Published var birdHome = true
     var caption: ((String) -> Void)?        // the chat bubble by the bird
@@ -32,9 +32,10 @@ final class Desk: ObservableObject {
     var updateNow: () -> Void = {}
     @Published var news: String?            // what changed, shown once after it updated itself
     /// When they last did anything with it, and whether there are words waiting in the box.
-    var lastUsed = Date.distantPast, draftWaiting = false
+    var lastUsed = Date.distantPast
+    @Published var draftWaiting = false
     @Published var pickUp: String?          // yesterday's work, offered once a day
-    @Published var keyChoice: HotKey.Choice { didSet { store.set(keyChoice.rawValue, forKey: "key"); if !key.use(keyChoice) { note = "Another app is using \(keyChoice.label). Pick a different one in the menu." } } }
+    @Published var keyChoice: HotKey.Choice { didSet { store.set(keyChoice.rawValue, forKey: "key"); if !key.use(keyChoice) { note = "Another app is already using \(keyChoice.label). Pick different ones in Settings." } } }
     @Published var talksBack: Bool { didSet { store.set(talksBack, forKey: "talksBack"); speaker.isOn = talksBack; if !talksBack { speaker.stop(); chatVoice?.close() } } }
 
     /// "mac", or the name of a ChatGPT voice.
@@ -53,6 +54,19 @@ final class Desk: ObservableObject {
     @Published private(set) var hearing = false
     /// It asked something and is listening for the answer, but they haven't said anything yet. They are probably reading, so the question stays put.
     @Published private(set) var reading = false
+    /// The size they picked. It starts out big: someone new needs to see the words and the steps, and that is what makes them trust it.
+    @Published var compact: Bool { didSet { if !solid { store.set(compact, forKey: "compact") } } }
+    /// What was on the card when they made it small even though it was asking. Only that one thing stays small. Anything new opens it again.
+    @Published private var tucked: String?
+    /// macOS is asking whether Freebird may use the microphone.
+    @Published private(set) var askingMac = false
+    /// They finished talking and the last words are still being worked out. Without this the card would jump back to how it was, as if nobody heard.
+    @Published private(set) var gotIt = false
+    /// One thing they could ask for, offered at a quiet moment.
+    @Published private(set) var idea: String?
+    @Published var offersIdeas: Bool { didSet { if !solid { store.set(offersIdeas, forKey: "offersIdeas") }; if !offersIdeas { idea = nil } } }
+    private let ideas = Ideas()
+    private var unsure: Task<Void, Never>?
     @Published var waitForDone: Bool { didSet { store.set(waitForDone, forKey: "waitForDone") } }
     /// For testing without using the plan: says what it would have sent, and doesn't send it.
     var rehearsal: ((String) -> Void)?
@@ -60,7 +74,7 @@ final class Desk: ObservableObject {
     private var lastWord = Date(), lastSound = Date(), letGo: Task<Void, Never>?, playing: URL?
     private var holding: Task<Void, Never>?, typedLast = Date.distantPast
     private var pressed = Date.distantPast, handsFree = false, began = Date.distantPast
-    private var quiet: Task<Void, Never>?, rest: Task<Void, Never>?
+    private var quiet: Task<Void, Never>?
     private var bag = Set<AnyCancellable>()
 
     init(brain given: Brain? = nil) {
@@ -71,17 +85,19 @@ final class Desk: ObservableObject {
         mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
         waitForDone = UserDefaults.standard.bool(forKey: "waitForDone")
         keepsMacOn = UserDefaults.standard.object(forKey: "keepsMacOn") as? Bool ?? true
+        compact = UserDefaults.standard.bool(forKey: "compact")
+        offersIdeas = UserDefaults.standard.object(forKey: "offersIdeas") as? Bool ?? true
         if given == nil, brain.memory.takeWaitRule() { waitForDone = true }
         speaker.isOn = talksBack
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.onDone = { [weak self] made, words, then in self?.finishedMaking(made, words, then) }
-        listener.onWords = { [weak self] heard in guard let self else { return }; let w = Patience.real(heard); if w != self.words { self.lastWord = Date() }; self.words = w; if !w.isEmpty { self.reading = false } }
+        listener.onWords = { [weak self] heard in guard let self else { return }; let w = Patience.real(heard); if w != self.words { self.lastWord = Date() }; self.words = w; if !w.isEmpty { self.reading = false; self.idea = nil } }
         listener.onLevel = { [weak self] l in guard let self else { return }; self.level = self.level * 0.6 + l * 0.4; self.wave.removeFirst(); self.wave.append(self.level); if l > 0.42 { self.lastSound = Date() } }
         listener.onReady = { [weak self] in
             guard let self else { return }
-            self.hearing = true; self.lastWord = Date(); Report.note("microphone on after \(String(format: "%.2f", Date().timeIntervalSince(self.began)))s")
+            self.hearing = true; self.askingMac = false; self.lastWord = Date(); Report.note("microphone on after \(String(format: "%.2f", Date().timeIntervalSince(self.began)))s")
             if let s = NSSound(named: "Tink") { s.volume = 0.25; s.play() }
         }
         brain.onWriting = { [weak self] in self?.speaker.getReady() }       // so the voice is there when the words are
@@ -101,6 +117,7 @@ final class Desk: ObservableObject {
         }
         offerToPickUp()
         Task { while true { stayOn(); try? await Task.sleep(for: .seconds(45)) } }
+        Task { while true { try? await Task.sleep(for: .seconds(20)); restingIdea() } }
         // Keeps the battery honest when the plan is used somewhere else, such as in ChatGPT itself.
         Task { while true { try? await Task.sleep(for: .seconds(300)); if shown, !brain.busy { await brain.refreshPlan() } } }
     }
@@ -152,17 +169,60 @@ final class Desk: ObservableObject {
     func startTyping() {
         shown = true; quiet?.cancel()
         micOff()
-        typing = true; focusAsk += 1
+        typing = true; tucked = nil; focusAsk += 1; helpIfUnsure()
     }
     /// Stops listening without taking anything they said as an answer.
     func micOff() { quiet?.cancel(); reading = false; if listening { listening = false; level = 0; Task { await listener.cancel() } } }
     /// One of the buttons under a question.
-    func press(_ a: String) { micOff(); speaker.stop(); note = nil; brain.answer(a) }
+    func press(_ a: String) { micOff(); speaker.stop(); note = nil; tucked = nil; brain.answer(a) }
+    /// A button that says something for them. The same as if they had said it.
+    func reply(_ t: String) { micOff(); speaker.stop(); clear(); lastUsed = Date(); speaker.getReady(); brain.hear(t) }
+    /// Takes the small things off the card, because something new is starting.
+    private func clear() { note = nil; news = nil; pickUp = nil; idea = nil; showPlan = false; typing = false; tucked = nil }
     private var askedSomething: Bool { brain.question != nil || brain.phase == .done && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
+
+    // MARK: Ideas
+
+    private var frontApp: String? { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+    /// They opened it and then didn't say or type anything. That is the moment a suggestion helps.
+    private func helpIfUnsure() {
+        unsure?.cancel(); guard offersIdeas, open, idea == nil else { return }
+        unsure = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, let self, self.idea == nil, !self.brain.busy, !self.askedSomething, !self.brain.gettingToKnow, self.brain.studio.job == nil, self.note == nil, self.pickUp == nil,
+                  self.typing && !self.draftWaiting || self.live && self.hearing && self.words.isEmpty else { return }
+            self.idea = self.ideas.next(for: self.frontApp)
+        }
+    }
+    private func restingIdea() {
+        guard offersIdeas, shown, !compact, idea == nil, brain.phase == .resting, !listening, !typing, note == nil, news == nil, pickUp == nil, update == nil, brain.studio.job == nil, (brain.energy?.least ?? 100) > 20,
+              Awake.idle < 30, !Awake.isLocked, !brain.memory.isNew, ideas.isGoodMoment(app: frontApp, lastUsed: lastUsed) else { return }
+        idea = ideas.next(for: frontApp)
+    }
+    func tryIdea() { guard let i = idea else { return }; ideas.liked(); reply(i) }
+    func dropIdea() { ideas.passed(); idea = nil }
+
+    // MARK: Pictures and testing
     var openTalk: (() -> Void)?
     func pretendReading() { listening = true; hearing = true; reading = true }
+    func pretendHolding(_ w: String) { pretendListening(w); holdingKey = true; fuse = 0 }
+    func pretendMacAsks() { listening = true; askingMac = true }
+    func pretendGotIt(_ w: String) { words = w; gotIt = true }
+    func pretendIdea(_ i: String) { idea = i }
     /// True when the box should have the keyboard. After a tap it listens and is ready for typing, whichever comes first.
-    var wantsKeyboard: Bool { typing || listening && handsFree }
+    var wantsKeyboard: Bool { typing || listening && handsFree && open }
+
+    // MARK: Big or small
+
+    /// It can't go on without them, or something went wrong. The small card opens for these by itself, and goes back after.
+    var needsThem: Bool { brain.question != nil || asksBack || brain.phase == .trouble || pickUp != nil || showPlan || askingMac || needsSetup }
+    private var need: String { brain.question.map { "\($0.shown.timeIntervalSinceReferenceDate)" } ?? pickUp ?? brain.saying }
+    var open: Bool { !compact || typing || draftWaiting && tucked == nil || needsThem && tucked != need }
+    /// The tab on top of the card.
+    func resize() {
+        if open { compact = true; tucked = needsThem || draftWaiting ? need : nil; typing = false; showPlan = false }
+        else if needsThem || draftWaiting, tucked != nil { tucked = nil } else { compact = false }
+    }
     /// Opens it in front of them once they aren't in the middle of something else.
     private func finishedMaking(_ made: Studio.Made?, _ words: String, _ then: String) {
         Task {
@@ -185,19 +245,19 @@ final class Desk: ObservableObject {
     }
     /// For pictures of the app only.
     func pretendTalking() { sounding = true }
-    func pretendListening(_ w: String) { listening = true; hearing = true; words = w; fuse = 0.35; wave = (0..<36).map { 0.25 + 0.6 * abs(sin(Double($0) * 0.55)) } }
+    func pretendListening(_ w: String, quiet: Double = 0) { listening = true; hearing = true; words = w; fuse = quiet; wave = (0..<36).map { 0.25 + 0.6 * abs(sin(Double($0) * 0.55)) } }
     func imDone() { if listening { finish("clicked done") } }
     func tapOrb() { if listening, reading { reading = false; lastWord = Date() } else if listening { finish("clicked the button") } else { handsFree = true; listen() } }
 
     private func listen() {
         guard !listening else { return }
         shown = true; lastUsed = Date(); news = nil
-        speaker.stop(); rest?.cancel(); note = nil; pickUp = nil; showPlan = false
+        speaker.stop(); note = nil; pickUp = nil; showPlan = false; gotIt = false
         guard playing != nil || Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
         typing = false; words = ""; reading = false; listening = true; began = Date(); lastWord = Date(); lastSound = Date(); fuse = 0; hearing = false; Report.note("listening, \(holdingKey ? "holding the key" : "hands free")"); wave = wave.map { _ in 0 }
-        speaker.getReady()
+        speaker.getReady(); if handsFree { helpIfUnsure() }
         Task {
-            let asking = playing == nil && !Listener.microphoneAllowed
+            let asking = playing == nil && !Listener.microphoneAllowed; askingMac = asking; defer { askingMac = false }
             do {
                 if try await listener.start(vocabulary: brain.memory.vocabulary, playing: playing) { if handsFree { waitForQuiet() } }
                 else if asking, Listener.microphoneAllowed { note = "Thank you! Now hold \(keyChoice.label) and talk." }      // they let go to click Allow
@@ -206,9 +266,10 @@ final class Desk: ObservableObject {
         }
     }
     private func finish(_ why: String) {
-        quiet?.cancel(); letGo?.cancel(); letGo = nil; reading = false; listening = false; level = 0; fuse = 0
+        quiet?.cancel(); letGo?.cancel(); letGo = nil; gotIt = !words.isEmpty; idea = nil; tucked = nil; reading = false; listening = false; level = 0; fuse = 0
         let since = began, knew = playing != nil || Listener.microphoneAllowed
         Task {
+            defer { gotIt = false }
             let all = Patience.real(await listener.finish()), t = Patience.finished(all, untilDone: waitForDone) ?? all
             Report.note("heard \(all.split(separator: " ").count) words in \(String(format: "%.1f", Date().timeIntervalSince(since)))s, ended because: \(why)")
             if !knew { return }         // still answering the Mac's own question about the microphone
@@ -217,7 +278,7 @@ final class Desk: ObservableObject {
             else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
             else if let rehearsal { rehearsal(t) }
             else { brain.hear(t, names: listener.nameHints, began: since) }
-            words = ""; settle()
+            words = ""
         }
     }
     /// Hands-free only. Waits a good while after the last word, longer when the thought sounds unfinished.
@@ -246,7 +307,7 @@ final class Desk: ObservableObject {
     }
     /// The button at the top of the screen: one click shows it, another puts it away. Work carries on either way.
     func toggle() { if shown { shown = false; typing = false; if listening { stop() }; if !brain.busy { speaker.stop() } } else { shown = true } }
-    func type(_ t: String) { lastUsed = Date(); news = nil; showPlan = false; note = nil; pickUp = nil; typing = false; typedLast = Date(); speaker.stop(); speaker.getReady(); rest?.cancel(); brain.hear(t) }
+    func type(_ t: String) { lastUsed = Date(); clear(); typedLast = Date(); speaker.stop(); speaker.getReady(); brain.hear(t) }
 
     private func say(_ t: String, _ final: Bool) {
         if !final {
@@ -273,20 +334,9 @@ final class Desk: ObservableObject {
             guard let self, expects, !theirs, !self.mostlyTypes, !self.listening, !self.typing, self.talksBack, self.playing != nil || Listener.hasMicrophone && Listener.microphoneAllowed else { return }
             self.handsFree = true; self.listen(); if self.listening { self.reading = true }
         }
-        settle()
     }
-    /// An answer stays up until the next chat, or until it is closed. Only small notes from the app fade by themselves.
-    func settle() {
-        rest?.cancel()
-        guard let note else { return }
-        let read = max(9, Patience.reading(note) + 3)
-        rest = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(read))
-            guard !Task.isCancelled, let self, !self.listening, !self.typing, !self.speaker.isSpeaking else { return }
-            self.note = nil
-        }
-    }
-    func stop() { if !brain.busy, let j = brain.studio.job { brain.studio.cancel(); brain.announce("Okay, I stopped making it.", about: j.title); return }; speaker.stop(); micOff(); brain.stop(); settle() }
+    // Nothing on the card fades by itself, not even a small note. It goes when they talk, type, click a button, or close it.
+    func stop() { if !brain.busy, let j = brain.studio.job { brain.studio.cancel(); brain.announce("Okay, I stopped making it.", about: j.title); return }; speaker.stop(); micOff(); brain.stop() }
 
     // MARK: Picking up where they left off
 

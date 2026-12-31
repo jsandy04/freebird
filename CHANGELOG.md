@@ -1,5 +1,23 @@
 # Changelog
 
+## Not released yet: whose turn is it
+
+From watching real use: people couldn't always tell if it was listening, thinking, talking, working or waiting for them, or what to do next.
+
+- One answer in every state, at the top of the card: a color, a few words, and the one thing to do. Teal is "I'm busy, sit back". Coral is "the microphone is on". Gold is "your turn". No color means nothing is going on. Coral waits until the microphone is really on.
+- The row to talk or type in is always in the same place at the bottom, and never moves. Talk turns into "I'm done". The slowly filling button is gone, because it felt like a timer. If you've been quiet a while, it says so in words.
+- After you finish talking it says "Got it" and shows your words. It used to jump back to how it was for a moment, as if nobody had heard.
+- Nothing fades by itself anymore, and a small message no longer covers an answer. Answers to other questions show up while a flyer is being made. They were hidden before.
+- Buttons say what they do: "Yes, press “Send”". Simple yes or no questions get buttons too. Nothing about asking before it sends, pays, posts or deletes has changed.
+- A "Smaller" tab on top of the card, in every state, and it remembers. The small one shows what it's doing and Stop. It opens by itself when it needs you or something went wrong, then goes back.
+- Clicking the bird still puts everything away. Now you see it fly up to its place by the clock, and the first few times it says where it is.
+- The menu went from about 18 things to 6. The rest is in a Settings window: talk or type, keys, voice, what it remembers, this Mac, updates and help. The keys are drawn the way they look on the keyboard.
+- Setup shows one thing at a time and moves on by itself, with the bird hopping along a wire so you can see how much is left. It shows what to look for in the Mac's list.
+- One idea at a quiet moment: when you've opened it and not said anything, or once in a while when you've been in an app it knows. Close two in a row and it leaves you alone for two weeks. Picked on the Mac, without the AI. There's a switch.
+- If it says "I didn't catch that", when it needs a rest, or when something was its own fault, the card says so plainly, with a button to try again.
+- Copy and paste work in the type box.
+- `--pictures` draws every new state, twice as sharp, and checks the rules for whose turn it is and when the small card opens.
+
 ## 0.2.4 (December 30, 2026)
 
 - Time to read. When it asks you something, the question stays on the card, full size, while it listens quietly. Before, the question disappeared as soon as the microphone came on, and if the voice couldn't play, that was right away.

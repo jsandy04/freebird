@@ -13,23 +13,28 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 ## What it's like
 
 - **You talk, or type.** "Did Maria write me back?" "Organize my downloads." "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
+- **You always know whose turn it is.** The top of the card says it in a few words and one color. Teal: it's busy, so sit back. Coral: it's listening, so talk. Gold: your turn, with the one thing to do. When it's finished, the color goes away.
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
 - **It makes things.** "Make a flyer for my open house Saturday." You watch it take shape, and it looks over its own work before it's done: nothing cut off, no missing photos, a QR code that really scans. Flyers, postcards, signs, letters and pictures for social media, saved in Documents, in a folder called Made by Freebird. Then say "make the date bigger."
 - **You can undo.** After it sorts your files, one button puts them all back. It can't delete or replace anything when it does that.
-- **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember**.
+- **It remembers.** How you like things, who people are, and where you left off. Say "forget that," or open **What I remember** in the menu.
 - **It talks back** in a natural voice, or not. You pick the voice by hearing each one, and the speaker button turns it off. The words always show on screen.
+- **Nothing disappears while you're reading.** Its words stay until you talk, type or close them. If it's quiet and you're not sure what to ask, it offers one idea.
+- **Big or small.** The tab on top of the card makes it smaller, and it opens up by itself when it needs you. Clicking the bird puts the whole thing away, and the bird by the clock brings it back.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
-**It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in the menu.
+**It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in Settings.
 
 **It keeps itself up to date.** You never have to install anything again. When a new version is ready you'll see an Update button. Click it, or leave it, and it switches by itself when you're not using it. The bottom of the menu says which version you have. It only accepts ones signed by the maker.
 
 **To reach it:** hold Control + Space and talk, or tap it and type. You can also click it in the Dock, or click the bird at the top of the screen.
-**It won't cut you off:** hold the keys as long as you like and pause all you want. Or click the round button and click "I'm done" when you are.
+**It won't cut you off:** hold the keys as long as you like and pause all you want. Or click **Talk**, and **I'm done** when you are.
 **To stop it:** say "stop," click **Stop**, or press Escape twice.
+
+**To change anything:** the three dots, then **Settings**. Talk or type, which keys, the voice, what it remembers, and updates are all there.
 
 ## What you need
 
@@ -62,12 +67,13 @@ swift build
 .build/debug/bird flow "$PWD/scripts/fake-engine.py"   # whole conversations with a stand-in engine, for free
 .build/debug/bird hear clip.aiff "Maria Lopez"   # speech recognition, from a recording
 .build/debug/Freebird --hear clip.aiff           # watch the listening screen, without a microphone
+.build/debug/Freebird --pictures DIR             # draws every state of the card and every window, light and dark, and checks the card's rules
 .build/debug/Freebird --log --ask "Work out 47 times 12 in Calculator"
 python3 -I scripts/practice.py 8932 record.txt   # pretend email, spreadsheet and social pages to practice on
 python3 -I scripts/lock-page.py 8931 sent.txt    # then: .build/debug/bird lock http://127.0.0.1:8931/ sent.txt
 scripts/package.sh                               # the app and the zip
 ```
 
-`Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Sources/Freebird` is what you see. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
+`Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Sources/Freebird` is what you see: `Turn` decides whose turn it is, `PillView` draws the card, and `Desk` joins it all together. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
 
 MIT license. Built by [Jacob Sandy](https://github.com/jsandy04) with Claude Code.

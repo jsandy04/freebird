@@ -9,12 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var desk: Desk!, panel: PillPanel!, item: NSStatusItem!
     let stage = Stage()
     private var lastPlace = Date.distantPast
-    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?, talk: NSWindow?
+    var setup: NSWindow?, settings: NSWindow?, offer: NSWindow?, talk: NSWindow?
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
     private var keeper: Keeper!
-    private var windowOpen: Bool { [setup, yours, notes].contains { $0?.isVisible == true } }
+    private var windowOpen: Bool { [setup, settings].contains { $0?.isVisible == true } }
     private var leaving = false, escapeWatch: Any?
     private var icon = "", escape = Date.distantPast
 
@@ -24,10 +24,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desk = Desk(); panel = PillPanel(desk)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Bird.menuIcon
-        item.button?.toolTip = "Show or hide your helper"
+        item.button?.toolTip = "Show Freebird, or put it away"
         item.button?.target = self; item.button?.action = #selector(pressIcon); item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         menu.delegate = self
         desk.openVoices = { [weak self] in guard let self else { return }; let m = NSMenu(); self.fillVoices(m); m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
+        desk.openSetup = { [weak self] in self?.openSetup() }
         desk.openMenu = { [weak self] in self?.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) }
         desk.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.refresh() }.store(in: &bag)
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -80,7 +81,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 MainActor.assumeIsolated { guard let d = self?.desk, !d.listening, d.typing != on else { return }; d.typing = on }
             }
         }
-        if !UserDefaults.standard.bool(forKey: "setUp") { openSetup() } else if !UserDefaults.standard.bool(forKey: "madeItYours") { openYours() }
+        NSApp.mainMenu = menuBar()
+        if !UserDefaults.standard.bool(forKey: "setUp") { openSetup() } else if !UserDefaults.standard.bool(forKey: "madeItYours") { UserDefaults.standard.set(true, forKey: "madeItYours"); openSettings(.talking) }
+    }
+    /// The words at the top of the screen when one of our windows is open. Without them, copy and paste don't work in the type box.
+    private func menuBar() -> NSMenu {
+        let bar = NSMenu()
+        func part(_ t: String, _ items: [(String, Selector, String)]) {
+            let m = NSMenu(title: t), i = NSMenuItem(); for (n, s, k) in items { let x = NSMenuItem(title: n, action: s, keyEquivalent: k); if responds(to: s) { x.target = self }; m.addItem(x) }; i.submenu = m; bar.addItem(i)
+        }
+        part("Freebird", [("Settings…", #selector(openSettingsWindow), ","), ("Quit Freebird", #selector(quit), "")])       // no shortcut for Quit: they'd mean the app behind the card
+        part("Edit", [("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
+        part("Window", [("Close", #selector(NSWindow.performClose(_:)), "w")])
+        return bar
     }
     private func watchEscape() {
         if let w = escapeWatch { NSEvent.removeMonitor(w) }
@@ -111,9 +124,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         await stage.go(to: r, saying: title, from: doorstep, quick: quick)
         lastPlace = Date()
     }
+    /// The first few times it also says where it is. After that, seeing it fly there is enough.
+    private func flyUp() {
+        guard !stage.isOn, let w = item.button?.window?.frame else { return }
+        let times = UserDefaults.standard.integer(forKey: "putAway"); UserDefaults.standard.set(times + 1, forKey: "putAway")
+        let from = CGPoint(x: panel.frame.maxX - 28 - 34 - 23, y: panel.frame.maxY - 38 - 5), to = CGPoint(x: w.midX, y: w.minY - 34)
+        Task { await stage.flyOff(from: from, to: to, saying: times < 3 ? "I'm up here by the clock. Click me when you want me back." : "") }
+    }
     private func refresh() {
-        if desk.shown != panel.isVisible { if desk.shown { panel.orderFrontRegardless() } else { panel.orderOut(nil) } }
-        let now = desk.listening ? "waveform" : desk.brain.busy ? "ellipsis.bubble.fill" : "bird"
+        if desk.shown != panel.isVisible { if desk.shown { if !stage.isOn { stage.show(nil) }; panel.orderFrontRegardless() } else { panel.orderOut(nil); flyUp() } }
+        let now = desk.live ? "waveform" : desk.brain.question != nil ? "arrow.down.circle.fill" : desk.brain.busy ? "ellipsis.bubble.fill" : "bird"
         if now != icon { icon = now; item.button?.image = now == "bird" ? Bird.menuIcon : NSImage(systemSymbolName: now, accessibilityDescription: "Freebird") }
         if desk.wantsKeyboard, desk.focusAsk != asked || desk.listening, !panel.isKeyWindow { panel.makeKeyAndOrderFront(nil) }
         asked = desk.focusAsk
@@ -141,67 +161,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Only what someone might want on an ordinary day. Everything that is set once and left alone is in Settings.
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        if let e = desk.brain.energy {
-            let i = NSMenuItem(title: "ChatGPT plan: \(e.left)% left right now, \(e.weekLeft)% this week", action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i); m.addItem(.separator())
-        }
-        add(m, "Type to me", #selector(typeInstead)); add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
+        if !Hands.allowed || CodexClient.locate() == nil || Listener.microphoneRefused && !desk.mostlyTypes { add(m, "Finish Setup…", #selector(openSetup)); m.addItem(.separator()) }
+        if let v = desk.update { add(m, "Update now to \(v)", #selector(checkNow)); m.addItem(.separator()) }
+        add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
-        add(m, "Wait until I say “I'm done”", #selector(toggleDone)).state = desk.waitForDone ? .on : .off
-        add(m, "Use my apps without asking", #selector(toggleApps)).state = desk.brain.usesAnyApp ? .on : .off
-        let voices = NSMenu(); fillVoices(voices)
-        let vi = NSMenuItem(title: "My voice", action: nil, keyEquivalent: ""); vi.submenu = voices; m.addItem(vi)
-        let keys = NSMenu()
-        for c in HotKey.Choice.allCases { let i = add(keys, c.label, #selector(pickKey(_:))); i.representedObject = c.rawValue; i.state = c == desk.keyChoice ? .on : .off }
-        let k = NSMenuItem(title: "Key to hold", action: nil, keyEquivalent: ""); k.submenu = keys; m.addItem(k)
-        add(m, "Keep this Mac on", #selector(toggleKeepOn)).state = desk.keepsMacOn ? .on : .off
-        add(m, "Open when my Mac starts", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
-        add(m, "Talk or type, and my voice…", #selector(openYours)); add(m, "Setup…", #selector(openSetup))
-        add(m, desk.update.map { "Update now to \($0)" } ?? "Check for a new version", #selector(checkNow)); add(m, "Update by itself", #selector(toggleUpdates)).state = keeper.on ? .on : .off
-        add(m, "Save a report for whoever helps me…", #selector(saveReport))
-        m.addItem(.separator()); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
+        add(m, "Settings…", #selector(openSettingsWindow)); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
         m.addItem(.separator()); let v = NSMenuItem(title: keeper.line, action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(v)
     }
-    /// Everything about the voice in one place: on or off, then which one.
+    /// The speaker button: on, off, or pick another by hearing it.
     private func fillVoices(_ m: NSMenu) {
-        m.autoenablesItems = false
-        add(m, desk.talksBack ? "Voice is on" : "Voice is off (words only)", #selector(toggleVoice)).state = desk.talksBack ? .on : .off
-        m.addItem(.separator())
-        for v in ChatVoice.voices + ["mac"] {
-            let i = add(m, v == "mac" ? "This Mac's voice (doesn't use your plan)" : v.capitalized, #selector(pickVoice(_:)))
-            i.representedObject = v; i.state = v == desk.voice ? .on : .off; i.isEnabled = desk.talksBack
-        }
-        m.addItem(.separator()); add(m, "Hear them all…", #selector(openYours))
+        add(m, "Talk out loud", #selector(voiceOn)).state = desk.talksBack ? .on : .off
+        add(m, "Just show me the words", #selector(voiceOff)).state = desk.talksBack ? .off : .on
+        m.addItem(.separator()); add(m, "Pick a voice…", #selector(openVoicePart))
     }
     @discardableResult private func add(_ m: NSMenu, _ t: String, _ s: Selector) -> NSMenuItem {
         let i = NSMenuItem(title: t, action: s, keyEquivalent: ""); i.target = self; m.addItem(i); return i
     }
-    @objc func typeInstead() { desk.startTyping() }
-    @objc func openYours() {
-        yours?.close()
-        yours = window("Make it yours", YoursView(desk: desk, button: "Done") { [weak self] in UserDefaults.standard.set(true, forKey: "madeItYours"); self?.yours?.close(); self?.yours = nil })
+    @objc func openSettingsWindow() { openSettings(.talking) }
+    @objc func openVoicePart() { openSettings(.voice) }
+    @objc func openNotes() { openSettings(.memory) }
+    private func openSettings(_ part: SettingsView.Part) {
+        settings?.close()
+        func leave() { settings?.close(); settings = nil; desk.shown = true }
+        let levers = SettingsView.Levers(version: { [weak self] in self?.keeper.line ?? "" },
+            updatesItself: Binding { [weak self] in self?.keeper.on ?? true } set: { [weak self] in self?.keeper.on = $0; self?.desk.objectWillChange.send() },
+            opensAtStart: Binding { SMAppService.mainApp.status == .enabled } set: { [weak self] in if $0 { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }; self?.desk.objectWillChange.send() },
+            // It never switches versions while a window is open, so this one goes first.
+            check: { [weak self] in leave(); self?.checkNow() }, report: { [weak self] in self?.saveReport() }, setup: { [weak self] in leave(); self?.openSetup() },
+            bring: { [weak self] in leave(); self?.desk.note = nil; self?.desk.brain.bringOver() })
+        settings = window("Freebird Settings", SettingsView(desk: desk, levers: levers, part: part))
+        settings?.setContentSize(NSSize(width: 820, height: 620)); settings?.center()
     }
     @objc func fresh() { desk.speaker.stop(); desk.brain.startFresh() }
-    @objc func toggleVoice() { desk.talksBack.toggle() }
+    @objc func voiceOn() { desk.talksBack = true }
+    @objc func voiceOff() { desk.wordsOnly() }
     @objc func checkNow() { desk.update == nil ? keeper.now() : keeper.updateNow() }
-    @objc func toggleUpdates() { keeper.on.toggle() }
-    @objc func toggleKeepOn() { desk.keepsMacOn.toggle() }
-    @objc func toggleDone() { desk.waitForDone.toggle() }
     @objc func saveReport() {
         do {
             let u = try Report.save(desk.brain.memory, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
             NSWorkspace.shared.activateFileViewerSelecting([u]); desk.shown = true; desk.note = "It's on your Desktop, called Freebird report. It has what you asked me lately, so look it over before you share it."
         } catch { desk.note = "I couldn't save it to your Desktop." }
     }
-    @objc func toggleApps() { desk.brain.usesAnyApp.toggle() }
-    @objc func pickVoice(_ i: NSMenuItem) { if let v = i.representedObject as? String { desk.tryVoice(v) } }
-    @objc func pickKey(_ i: NSMenuItem) { if let r = i.representedObject as? String, let c = HotKey.Choice(rawValue: r) { desk.keyChoice = c } }
-    @objc func toggleLogin() { if SMAppService.mainApp.status == .enabled { try? SMAppService.mainApp.unregister() } else { try? SMAppService.mainApp.register() } }
     @objc func pressToggle() { desk.toggle() }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func openTalk() { talk?.close(); talk = window("What we said", TalkView(lines: desk.brain.memory.talk())) }
-    @objc func openNotes() { notes?.close(); notes = window("What I remember", MemoryView(memory: desk.brain.memory) { [weak self] in guard let self else { return }; self.notes?.close(); self.desk.shown = true; self.desk.note = nil; self.desk.brain.bringOver() }) }
     private func showOffer(_ o: [Brain.Offer]) {
         offer?.close()
         offer = window("What ChatGPT knows about you", OfferView(offers: o) { [weak self] kept in
@@ -212,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func openSetup() {
         setup?.close()
-        setup = window("Setup", SetupView(desk: desk, done: { [weak self] in if !UserDefaults.standard.bool(forKey: "setUp") { try? SMAppService.mainApp.register() }; UserDefaults.standard.set(true, forKey: "setUp"); UserDefaults.standard.set(true, forKey: "madeItYours"); self?.setup?.close(); self?.setup = nil }))
+        setup = window("Setup", SetupView(desk: desk, done: { [weak self] in if !UserDefaults.standard.bool(forKey: "setUp") { try? SMAppService.mainApp.register() }; UserDefaults.standard.set(true, forKey: "setUp"); UserDefaults.standard.set(true, forKey: "madeItYours"); self?.setup?.close(); self?.setup = nil }, again: UserDefaults.standard.bool(forKey: "setUp")))
     }
     private func window<V: View>(_ title: String, _ v: V) -> NSWindow {
         let w = NSWindow(contentViewController: NSHostingController(rootView: v))
@@ -224,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 let app = NSApplication.shared
 if let i = CommandLine.arguments.firstIndex(of: "--pictures"), i + 1 < CommandLine.arguments.count {
     MainActor.assumeIsolated { _ = NSApplication.shared }
-    Task { @MainActor in await Pictures.make(CommandLine.arguments[i + 1]); exit(0) }
+    Task { @MainActor in await Pictures.make(CommandLine.arguments[i + 1]); exit(Pictures.rules() ? 0 : 1) }
     RunLoop.main.run()
     exit(0)
 }
