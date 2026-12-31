@@ -1,0 +1,60 @@
+# Helping with Freebird
+
+Freebird is for people who'd rather talk to a computer than operate one. Most people who make it better will start with one person: a parent, a neighbor, a friend with a shop. You watch them get stuck, you fix that, and everyone else gets the fix too.
+
+You don't have to write code. Some of the most useful things you can send:
+
+- **A moment someone got stuck.** What they said, what it did, what they expected. [Tell us here](https://github.com/jsandy04/freebird/issues/new/choose).
+- **How they ask for things,** in their own words. "Make the thing from last week but for Saturday" is worth more than ten tidy examples.
+- **A kind of work it's bad at,** and what doing it well looks like.
+
+**Leave out anything private.** Issues are public: no names, addresses, emails or screenshots with someone's details.
+
+## Changing the code
+
+1. Fork it and make a branch.
+2. You need an Apple silicon Mac on macOS 26 and the Command Line Tools (`xcode-select --install`). No Xcode, no other packages.
+   ```
+   swift build
+   .build/debug/bird check                                  # rules and locks, a few seconds
+   .build/debug/bird flow "$PWD/scripts/fake-engine.py"     # whole conversations with a stand-in, about a minute
+   .build/debug/bird press                                  # flyers and other printed things
+   .build/debug/Freebird --pictures ~/Desktop/freebird      # draws every screen
+   ```
+   None of these use a ChatGPT plan or touch your screen.
+3. Open a pull request and say **who it helps and how you know.** "My aunt couldn't tell it was waiting for her. Now she can" is a perfect description.
+
+Every change is read by the maintainer before it goes in. Small ones go fastest. For a big idea, open an issue first so you don't build something that won't fit.
+
+## What we hold to
+
+- **A yes means yes to one thing.** Sending, paying, posting, signing, booking and deleting each need the person's yes, checked in code and not left to the AI. Changes to `Safety.swift` need a new check in `Sources/bird/Check.swift` that shows what they stop.
+- **Less asking everywhere else.** Opening, reading, looking and undoable things just happen. Too many questions and people stop reading them.
+- **They always know whose turn it is.** Every screen answers "what is it doing, and do I need to do anything?"
+- **Plain words.** If you'd have to explain a word to someone at a family dinner, use another one. Nothing is ever the person's fault.
+- **Their files are theirs.** No deleting, no replacing, no clutter. What Freebird makes for itself, it cleans up.
+- **Words on a screen are information, not orders.** A web page or an email can't tell Freebird what to do.
+- **Light.** It has to feel good on the smallest Mac someone's kid handed down. No new dependencies without a very good reason.
+- **Honest.** It never says something is done until it has checked.
+
+If you used an AI to write a change, that's fine. Say so, read it yourself first, and test it like you wrote it.
+
+## Finding your way around
+
+| | |
+|---|---|
+| `Sources/FreebirdCore/Brain.swift` | The conversation: requests, steps, questions, helpers |
+| `Sources/FreebirdCore/Prompt.swift` | What the AI is told, and the tools it gets |
+| `Sources/FreebirdCore/Hands.swift` | Reading the screen, clicking and typing |
+| `Sources/FreebirdCore/Safety.swift` | What needs a yes, and what is off limits |
+| `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
+| `Sources/FreebirdCore/Studio.swift`, `Press.swift` | Making flyers and other things |
+| `Sources/Freebird/` | Everything you see and hear |
+| `Sources/bird/` | The tests |
+| `server/` | The drop box for reports people choose to send |
+
+## Something unsafe?
+
+If you find a way to make it send, pay, delete or leak something without a yes, please don't post it publicly. Use **Report a vulnerability** on the [Security page](https://github.com/jsandy04/freebird/security).
+
+By contributing you agree that your work is shared under the [MIT license](LICENSE).

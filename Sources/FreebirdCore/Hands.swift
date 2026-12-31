@@ -62,6 +62,7 @@ public final class Hands: @unchecked Sendable {
         else { r = try await NSWorkspace.shared.openApplication(at: a.url, configuration: c) }
         pid = r.processIdentifier; appID = a.id; appName = a.name; items = [:]; shot = nil
         let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)       // for everything inside it: something that is gone never answers, and the usual wait is six seconds each time
         AXUIElementSetMessagingTimeout(app, 3)
         // Chrome and Electron apps only describe their pages when asked.
         if a.id != "com.apple.Safari" { AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
@@ -338,8 +339,10 @@ public final class Hands: @unchecked Sendable {
             }
             guard !focusIsSecret() else { throw Failure("The cursor is in a password box. Ask them to type it themselves.") }
             if s.kind == .fill { key("cmd+a"); try? await Task.sleep(for: .milliseconds(60)) }
-            let box = item(s.on)?.el ?? focused()
+            var box = item(s.on)?.el ?? focused()
             await write(s.text)
+            // Some apps throw the old box away as soon as something is pasted into it. Asking that one gets no answer at all.
+            if let b = box, node(b).role.isEmpty { box = focused() }
             // Check the words really arrived as written, since a slip here ends up in an email.
             if let box, !s.text.isEmpty, ["AXTextField", "AXTextArea", "AXComboBox"].contains(node(box).role), !node(box).value.isEmpty, !(await arrived(box, s.text, whole: s.kind == .fill)) {
                 throw Failure("The words didn't go in as written. The box now says: \"\(node(box).value.prefix(400))\". Use fill to put it right, then read it back.")
@@ -411,12 +414,14 @@ public final class Hands: @unchecked Sendable {
     }
     private func arrived(_ e: AXUIElement, _ want: String, whole: Bool) async -> Bool {
         func plain(_ t: String) -> String { t.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"").filter { !$0.isWhitespace && $0 != "\u{FFFC}" }.lowercased() }
-        let w = plain(want)
-        for _ in 0..<8 {
-            let v = plain(node(e).value)
+        let w = plain(want), end = Date().addingTimeInterval(1.8); var e = e
+        repeat {
+            var n = node(e)
+            if n.role.isEmpty, let f = focused() { e = f; n = node(f) }     // the app built a new box around the words
+            let v = plain(n.value)
             if whole ? v == w : v.contains(w) { return true }
             try? await Task.sleep(for: .milliseconds(110))
-        }
+        } while Date() < end
         return false
     }
     private func focused() -> AXUIElement? { get(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute).map { $0 as! AXUIElement } }
