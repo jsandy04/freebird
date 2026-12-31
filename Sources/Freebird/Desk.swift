@@ -36,6 +36,27 @@ final class Desk: ObservableObject {
     @Published var draftWaiting = false
     /// Pictures and files they are giving it.
     let hand = Handing()
+    /// They muted the microphone in the middle of their turn. Nothing ends until they come back.
+    @Published private var micMuted = false
+    var muted: Bool { listening && micMuted }
+    func muteMic() {
+        guard listening else { return }
+        if byItself { micOff(); return }        // they'd rather it didn't listen at all
+        let on = !muted
+        guard listener.mute(on) else { finish("the microphone didn't come back"); return }
+        micMuted = on; level = 0; wave = wave.map { _ in 0 }; lastWord = Date(); lastSound = Date(); fuse = 0; Report.note(on ? "microphone muted" : "microphone unmuted")
+    }
+    /// Its voice, on or off, at any moment. It stops in the middle of a word, and stays off until they turn it back on.
+    func muteVoice() { if talksBack { hush(); talksBack = false } else { talksBack = true } }
+    /// Opens the folder with the last thing it filed picked out.
+    func showWhere() { if let u = brain.filing.latest.flatMap(brain.filing.place) { Filing.reveal(u) } else { note = "It isn't there anymore. You may have moved it or put it in the Trash." } }
+    /// Something it made is on its way to their Canva.
+    @Published private(set) var toCanva = false
+    func editInCanva(_ m: Studio.Made) {
+        guard !toCanva else { return }
+        toCanva = true; note = nil
+        Task { let r = await brain.studio.toCanva(m.title); toCanva = false; if let u = r.place { if !brain.busy { brain.announce(r.say, about: m.title) }; brain.show(u) } else { note = r.say } }
+    }
     /// The window for picking a file is open.
     var choosing = false
     /// Adding a picture takes a moment, so the wait for them to go on starts over.
@@ -184,6 +205,7 @@ final class Desk: ObservableObject {
         // Let go for a second and pressed again: still the same thought.
         if let l = letGo { l.cancel(); letGo = nil; holdingKey = true; return }
         // It was already listening, so holding the key just means "wait for me".
+        if muted { muteMic() }
         if listening && handsFree { theyTookOver(); reading = false; handsFree = false; holdingKey = true; fuse = 0; quiet?.cancel(); pressed = Date(); return }
         pressed = Date(); handsFree = false
         guard mostlyTypes else { holdingKey = true; listen(); return }
@@ -295,7 +317,7 @@ final class Desk: ObservableObject {
         shown = true; lastUsed = Date(); news = nil; settled()
         speaker.stop(); note = nil; pickUp = nil; showPlan = false; gotIt = false
         guard playing != nil || Listener.hasMicrophone else { startTyping(); note = ListenError.noMicrophone.errorDescription; return }
-        typing = false; words = ""; reading = false; listening = true; began = Date(); lastWord = Date(); lastSound = Date(); fuse = 0; hearing = false; Report.note("listening, \(holdingKey ? "holding the key" : "hands free")"); wave = wave.map { _ in 0 }
+        typing = false; words = ""; reading = false; micMuted = false; listening = true; began = Date(); lastWord = Date(); lastSound = Date(); fuse = 0; hearing = false; Report.note("listening, \(holdingKey ? "holding the key" : "hands free")"); wave = wave.map { _ in 0 }
         speaker.getReady(); if handsFree, !byItself { helpIfUnsure() }
         let recording = playing
         Task {
@@ -392,6 +414,7 @@ final class Desk: ObservableObject {
             while true {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, let self, self.listening, self.handsFree else { return }
+                if self.muted { self.lastWord = Date(); self.lastSound = Date(); if self.fuse != 0 { self.fuse = 0 }; continue }
                 // A voice counts as well as words, since words show up late. A noisy room can only add a few seconds.
                 let last = max(self.lastWord, min(self.lastSound, self.lastWord.addingTimeInterval(5))), gone = Date().timeIntervalSince(last)
                 var wait = Patience.seconds(heard: self.words, yesNo: self.brain.question != nil, gettingToKnow: self.brain.gettingToKnow, untilDone: self.waitForDone)

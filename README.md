@@ -29,6 +29,9 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
 - **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.
 - **Things open at a size you can read.** A PDF fits the window, and nothing hangs off the edge of the screen. If you like things bigger, say so once in Settings.
+- **You always know where things are.** Each project gets one folder. It says where it put something and has a button that shows you, and "where is this file?" gets an answer right away.
+- **Edit it yourself, in Canva.** Connect Canva, and one click turns a finished design into one where you can change every word and photo.
+- **Mute it, or yourself.** One button quiets its voice. Another stops it from hearing you while you take a call, and keeps what you'd already said.
 - **Hand it a picture.** Click the paperclip, paste one, drag one in, or copy one and say "put this picture on my flyer." It works while you're talking.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 

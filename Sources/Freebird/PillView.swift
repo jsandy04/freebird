@@ -164,7 +164,7 @@ struct PillView: View {
                 }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 HStack(spacing: 7) {
-                    if desk.live && !desk.askingMac { corner("I'm done", "checkmark", t) { desk.imDone() } }
+                    if desk.live && !desk.askingMac { micMute(t, words: false); corner("I'm done", "checkmark", t) { desk.imDone() } }
                     else if desk.needsThem { corner("Open", "arrow.up.left.and.arrow.down.right", t) { desk.resize() } }
                     else if !desk.gotIt {
                         if t.side == .nobody || desk.missed || desk.reading { Button { desk.tapOrb() } label: { Image(systemName: "mic.fill").font(.system(size: 16, weight: .bold)).foregroundStyle(Look.night).frame(width: 38, height: 38).background(Look.mic, in: Circle()).overlay(Circle().strokeBorder(Look.night.opacity(t.side == .nobody ? 0 : 0.35), lineWidth: 1.5)).contentShape(Circle()) }.buttonStyle(.plain).help("Talk").accessibilityLabel("Talk") }
@@ -225,13 +225,15 @@ struct PillView: View {
     /// One thing in the corner: quiet while it talks, stop while it works, close when it's done.
     @ViewBuilder private func control(_ t: Turn) -> some View {
         let busy = brain.busy || [.thinking, .working, .asking].contains(brain.phase) || desk.making
-        if desk.sounding {
-            if busy { corner(nil, "speaker.slash.fill", t) { desk.hush() }.help("Stop reading this out loud").accessibilityLabel("Quiet") }
-            else { corner("Quiet", "speaker.slash.fill", t) { desk.hush() }.help("Stop reading this out loud").accessibilityLabel("Quiet") }
-        }
+        // Its voice, whenever it's the bird's turn. The picture shows how it is now.
+        if desk.sounding || busy { corner(desk.sounding && !busy ? "Mute" : nil, desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill", t) { desk.muteVoice() }.help(desk.talksBack ? "Mute my voice" : "Turn my voice back on").accessibilityLabel(desk.talksBack ? "Mute my voice" : "Turn my voice back on") }
         if busy { corner("Stop", "stop.fill", t) { desk.stop() } }
-        else if desk.live { corner(nil, "xmark", t) { desk.micOff() }.help("Never mind").accessibilityLabel("Never mind, stop listening") }
+        else if desk.live { micMute(t, words: true); corner(nil, "xmark", t) { desk.micOff() }.help("Never mind").accessibilityLabel("Never mind, stop listening") }
         else if !desk.sounding, !desk.gotIt { corner(nil, "xmark", t, close).help("Close").accessibilityLabel("Close") }
+    }
+    /// Mutes them in the middle of their turn, for a phone call or someone at the door. Not while they hold the keys, since letting go already does it.
+    @ViewBuilder private func micMute(_ t: Turn, words: Bool) -> some View {
+        if desk.hearing, !desk.holdingKey, !desk.askingMac { corner(words || desk.muted ? (desk.muted ? "Unmute" : "Mute") : nil, desk.muted ? "mic.fill" : "mic.slash.fill", t) { desk.muteMic() }.help(desk.muted ? "Go on talking" : "Stop hearing me for a moment").accessibilityLabel(desk.muted ? "Unmute" : "Mute the microphone") }
     }
     private func corner(_ word: String?, _ icon: String, _ t: Turn, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {
@@ -282,7 +284,10 @@ struct PillView: View {
                 say(brain.saying)
                 if desk.wantsYesOrNo { pair("Yes", "No", .filled(Look.yours, Look.night)) { desk.reply($0 ? "Yes, please." : "No, thank you.") } }
                 if brain.phase == .trouble, !desk.allUsedUp, !desk.needsSetup, !brain.asked.isEmpty { Big("Try that again") { desk.reply(brain.asked) } }
-                if brain.putBackable > 0 { Big("Put it all back", .outline) { brain.putBack() } }
+                let filed = brain.studio.ready == nil && brain.studio.job == nil && brain.filing.latest != nil
+                if brain.putBackable > 0, filed { pair("Show me where", "Put it all back", .outline) { $0 ? desk.showWhere() : brain.putBack() } }
+                else if brain.putBackable > 0 { Big("Put it all back", .outline) { brain.putBack() } }
+                else if filed { Big("Show me where", .outline) { desk.showWhere() } }
                 if let k = desk.suggested, brain.phase == .done {
                     aside("I can do this much faster if you connect \(k.name).")
                     pair("Connect \(k.name)", "Not now", .filled(Look.calm, Look.onAccent)) { if $0 { desk.connect(k) } else { desk.suggested = nil } }
@@ -421,6 +426,10 @@ struct PillView: View {
         }
         if j == nil, let r, brain.phase == .done {
             pair("Open it", "Change something", .filled(Look.calm, Look.onAccent)) { if $0 { desk.openFile(r.made.file) } else if desk.mostlyTypes { desk.startTyping() } else { desk.tapOrb() } }
+            if let u = brain.filing.latest.flatMap(brain.filing.place) { Label("In \(Filing.trail(u))", systemImage: "folder.fill").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
+            if desk.toCanva { HStack(spacing: 11) { ProgressView().controlSize(.small); Text("Putting it in your Canva. About 20 seconds.").font(.system(size: 15)).foregroundStyle(Look.soft) } }
+            else if brain.connections.names.contains("Canva") { pair("Show me where it is", "Edit it in Canva", .outline) { $0 ? desk.showWhere() : desk.editInCanva(r.made) } }
+            else { Big("Show me where it is", .outline) { desk.showWhere() } }
         }
     }
 
@@ -484,9 +493,9 @@ struct PillView: View {
             if !writing, idle || t.side == .nobody && !desk.live {
                 HStack(spacing: 2) {
                     battery
-                    Button { desk.openVoices?() } label: {
+                    Button { desk.muteVoice() } label: {
                         Image(systemName: desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 15)).foregroundStyle(desk.talksBack ? Look.calm : Look.soft).frame(width: 32, height: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("My voice").accessibilityLabel(desk.talksBack ? "Voice is on" : "Voice is off")
+                    }.buttonStyle(.plain).help(desk.talksBack ? "Mute my voice" : "Turn my voice back on").accessibilityLabel(desk.talksBack ? "Mute my voice" : "Turn my voice back on")
                     Button { desk.openMenu?() } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.soft).frame(width: 30, height: 44).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Settings and more").accessibilityLabel("Settings and more")
                 }

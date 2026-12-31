@@ -21,6 +21,23 @@ public enum Quick {
         if last.range(of: #"^(okay,? |sure,? |go on\b|go ahead\b|keep going\b|[ ,.])*i'm (ready|listening)( when you are)?\W*$"#, options: .regularExpression) != nil { return true }
         return last.range(of: #"^(so |then |and |now |okay,? |first,? )*(please |just |go ahead and )*(tell|give|show|send|read|remind) me\b|\b(please|just) (tell|give|show|send|type|say|pick|choose|sign|enter|click|turn|open|check|share|plug|connect|let)\b|\blet me know (which|what|when|who|where|how|whether|if)\b|\bi (still )?need (you to|your|to know|the|her|his|their|a|an)\b"#, options: .regularExpression) != nil
     }
+    public enum Where { case open, yours }
+    /// "Where is this file saved?" is about the one in front of them. "Where did you put it?" is about the last thing it filed.
+    public static func asksWhere(_ s: String) -> Where? {
+        let t = plain(s); guard t.split(separator: " ").count <= 11 else { return nil }
+        let thing = "(file|document|doc|pdf|picture|photo|image|flyer|letter|spreadsheet|page|one)"
+        let it = "(this|the)( (\\w+ )?\(thing))?", about = "( i have open| that's open| i'm looking at)?( (saved|stored|located|kept|at|in))?( (on|in) my (mac|computer|laptop))?"
+        if t.range(of: "^(can you |could you |please )*((tell|show) me )?((where('s| is| are)|(what|which) folder is) \(it)|(where|(what|which) folder) \(it) is)\(about)$", options: .regularExpression) != nil, t.contains("this") || t.contains("open") || t.contains("looking at") { return .open }
+        if t.range(of: "^(and |so |ok |okay |but )*(can you |could you |please )*((tell|show) me )?where (did|have) you (put|save|saved|move|moved|store|stored|file|filed) (it|that|them|those|this|the \(thing)s?|my \(thing)s?)( to)?$|^(can you |please )*show me where (it|that|they|the \(thing)) (is|are|went)$|^where did (it|that|they|the \(thing)s?) go$", options: .regularExpression) != nil { return .yours }
+        return nil
+    }
+    /// "Mute", "be quiet", "you can talk again". True turns its voice on, false turns it off. "Mute the video" is about something else.
+    public static func voice(_ s: String) -> Bool? {
+        let t = plain(s); guard t.split(separator: " ").count <= 9 else { return nil }
+        if t.range(of: #"^(please |can you |could you |just )*(un ?mute( yourself| your voice| you)?|(turn|switch|put) (your |the )?(voice|sound|talking) back on|(turn|switch) (your |the )?voice on|(turn|switch) on your voice|you can talk( to me)?( again| now)?|(start )?talk(ing)? to me again|read (it |them |things )?(out loud|to me) again)( please)?$"#, options: .regularExpression) != nil { return true }
+        if t.range(of: #"^(please |can you |could you |just )*(mute( yourself| your voice| you)?|(be|go) (quiet|silent)|(sh+|hush)( up)?|quiet( please)?|(stop|quit) (talking|speaking|reading( it| that| this| them| everything)?( out loud| aloud| to me)?)( to me)?|(don't|do not) (talk|read( it| that| this)? (out loud|aloud))|(turn|switch) (your |the )?voice off|(turn|switch) off your voice)( please| now)?$"#, options: .regularExpression) != nil { return false }
+        return nil
+    }
     /// "Are you working on it?" must never stop the work.
     public static func asksIfWorking(_ s: String) -> Bool {
         let t = plain(s); guard t.split(separator: " ").count <= 12 else { return false }

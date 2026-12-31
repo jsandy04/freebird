@@ -6,10 +6,13 @@ import PDFKit
 /// designing while the first one stays free to talk. It has only three tools, so all it can do is draw a page and look at it.
 @MainActor
 public final class Studio: ObservableObject {
-    public struct Order { public var title: String, what: String, facts: String, size: String, files: [String], link: String, change: String, then: String
-        public init(title: String, what: String, facts: String, size: String, files: [String] = [], link: String = "", change: String = "", then: String = "") { self.title = title; self.what = what; self.facts = facts; self.size = size; self.files = files; self.link = link; self.change = change; self.then = then } }
-    public struct Made: Codable, Equatable { public let id: String, title: String, size: String, file: String, link: String, touched: Date }
-    public struct Job { public let id: String, title: String; public var stage: String, preview: NSImage?; let size: Press.Size, folder: URL, link: String, old: Made?, thread: String; public internal(set) var draft = 0; var refused = 0, nudged = false, clean = false, last: Press.Proof?, then = "", tokens: JSON = [:], began = Date(), energy: Brain.Energy? }
+    public struct Order { public var title: String, what: String, facts: String, size: String, files: [String], link: String, change: String, then: String, project = ""
+        public init(title: String, what: String, facts: String, size: String, files: [String] = [], link: String = "", change: String = "", then: String = "", project: String = "") { self.title = title; self.what = what; self.facts = facts; self.size = size; self.files = files; self.link = link; self.change = change; self.then = then; self.project = project } }
+    public struct Made: Codable, Equatable { public let id: String, title: String, size: String, file: String, link: String, touched: Date
+        /// Its copy in their Canva, and when that was made.
+        public var canva: String?, sent: Date?
+    }
+    public struct Job { public let id: String, title: String; public var stage: String, preview: NSImage?; let size: Press.Size, folder: URL, link: String, old: Made?, thread: String; public internal(set) var draft = 0; var refused = 0, nudged = false, clean = false, last: Press.Proof?, then = "", project = "", tokens: JSON = [:], began = Date(), energy: Brain.Energy? }
     @Published public private(set) var job: Job?
     @Published public private(set) var ready: (made: Made, preview: NSImage?)?
     /// (what was made, a sentence to say, what they wanted done with it next). Nothing made means it didn't work out.
@@ -57,7 +60,7 @@ public final class Studio: ObservableObject {
         do {
             let thread = try await brain.helperThread(instructions: Self.designer, tools: Self.tools, cwd: folder) { [weak self] m, p, id in self?.heard(m, p, id) }
             job = Job(id: id, title: old?.title ?? o.title, stage: old == nil ? "Picking the look" : "Making your change", preview: old.flatMap { Press.picture(file: $0.file, width: 700) }, size: size, folder: folder, link: link, old: old, thread: thread)
-            job?.then = o.then; job?.energy = brain.energy; ready = nil; awake.set(true); watch(id)
+            job?.then = o.then; job?.project = o.project; job?.energy = brain.energy; ready = nil; awake.set(true); watch(id)
             var t = "Make: \(o.what)\nSize: \(size.about). The page is exactly \(size.w) by \(size.h) px\(size.name == "letter" ? " and may run onto more pages of the same size" : "").\n\nFACTS (use only these; leave out anything that isn't here):\n\(o.facts)\n"
             if !notes.isEmpty { t += "\nPICTURES you may use, shown below in order:\n" + notes.joined(separator: "\n") + "\n" }
             if !link.isEmpty { t += "\nA QR code that opens \(link) is in qr1.png. Show it at least 110 px wide, on plain white, with a few words saying what it opens.\n" }
@@ -139,25 +142,55 @@ public final class Studio: ObservableObject {
 
     private func save(_ note: String = "") {
         guard let j = job, let l = j.last else { return }
-        try? fm.createDirectory(at: out, withIntermediateDirectories: true)
+        // Everything for one project together, so it never turns into a pile.
+        let home = Filing.folder(j.project, in: out); try? fm.createDirectory(at: home, withIntermediateDirectories: true)
         let ext = j.size.print == nil ? "png" : "pdf", clean = j.title.replacingOccurrences(of: #"[/:\\]+"#, with: "-", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-        var to = out.appending(path: "\(clean.isEmpty ? "Untitled" : String(clean.prefix(90))).\(ext)"), n = 2
+        var to = home.appending(path: "\(clean.isEmpty ? "Untitled" : String(clean.prefix(90))).\(ext)"), n = 2
         // A change updates the same file. Anything else with that name is left alone.
         if let o = j.old, (o.file as NSString).pathExtension == ext { to = URL(fileURLWithPath: o.file); try? fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true) }
-        else { while fm.fileExists(atPath: to.path) { to = out.appending(path: "\(clean.prefix(90)) \(n).\(ext)"); n += 1 } }
+        else { while fm.fileExists(atPath: to.path) { to = home.appending(path: "\(clean.prefix(90)) \(n).\(ext)"); n += 1 } }
         let ok: Bool
         if ext == "pdf" { ok = l.pdf.write(to: to) } else { ok = l.pdf.page(at: 0).flatMap { Press.picture($0, width: j.size.w) }.flatMap { Press.data($0, png: true) }.map { (try? $0.write(to: to, options: .atomic)) != nil } ?? false }
         guard ok else { fail("I made it, but I wasn't allowed to save it in your Documents folder. If a box asks, click Allow, and ask me again."); return }
         let made = Made(id: j.id, title: j.title, size: j.size.name, file: to.path, link: j.link, touched: Date())
-        let list = [made] + all.filter { $0.id != j.id }; if let d = try? JSONEncoder().encode(Array(list.prefix(25))) { try? d.write(to: work.appending(path: "made.json"), options: .atomic) }
-        for x in list.dropFirst(25) { try? fm.removeItem(at: work.appending(path: x.id)) }        // only the working copies, never what was saved
+        let list = [made] + all.filter { $0.id != j.id }; if let d = try? JSONEncoder().encode(Array(list.prefix(30))) { try? d.write(to: work.appending(path: "made.json"), options: .atomic) }
+        for x in list.dropFirst(30) { try? fm.removeItem(at: work.appending(path: x.id)) }        // only the working copies, never what was saved
         // What a later change starts from. A change that goes wrong never replaces it.
         let good = j.folder.appending(path: "good.html"); try? fm.removeItem(at: good); try? fm.copyItem(at: j.folder.appending(path: "page.html"), to: good)
-        ready = (made, l.picture); tally(j, "done"); brain.endHelper(j.thread); job = nil; awake.set(false); brain.log?("STUDIO saved after \(j.draft) drafts")
+        brain.filing.add(.made, j.title, at: to); ready = (made, l.picture); tally(j, "done"); brain.endHelper(j.thread); job = nil; awake.set(false); brain.log?("STUDIO saved after \(j.draft) drafts")
         onDone?(made, j.old == nil ? "Your \(Self.word(j.size.name)) is ready! Want anything changed?" : "Changed! Is that what you had in mind?", j.then)
     }
     private static func word(_ s: String) -> String { ["flyer": "flyer", "flyer_wide": "flyer", "half_sheet": "half sheet", "postcard": "postcard", "sign": "sign", "letter": "letter", "email": "email", "square_post": "post", "story": "story", "wide_post": "picture"][s] ?? "page" }
     private func fail(_ s: String) { if let j = job { tally(j, "failed"); brain.endHelper(j.thread); if j.old == nil { try? fm.removeItem(at: j.folder) } }; job = nil; awake.set(false); brain.log?("STUDIO failed"); onDone?(nil, s, "") }
+
+    // MARK: Their Canva
+
+    /// Puts something it made into their Canva, where every word, photo and color can be changed. The finished file stays as it is.
+    /// `text` is for the AI, `say` is for them.
+    public func toCanva(_ title: String) async -> (ok: Bool, text: String, say: String, place: URL?) {
+        func no(_ t: String, _ s: String) -> (Bool, String, String, URL?) { (false, t, s, nil) }
+        func key(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let k = key(title), list = all
+        guard let m = list.first(where: { key($0.title) == k }) ?? list.first(where: { !k.isEmpty && (key($0.title).contains(k) || k.contains(key($0.title))) }) ?? (k.isEmpty ? list.first : nil) else { return no("There is nothing called \"\(title)\" that can go to Canva. These can: \(list.isEmpty ? "none" : list.prefix(8).map(\.title).joined(separator: ", "))", "I couldn't find that one anymore.") }
+        await brain.lookForConnections()
+        guard let a = brain.connections.find("Canva", "import-design-from-url") else { return no("Canva isn't connected. Tell them they can connect it in Settings, under Connections, and then it can be edited there.", "Connect Canva first, in Settings, under Connections.") }
+        func done(_ id: String) -> (Bool, String, String, URL?) { (true, "It's in their Canva as \"\(m.title)\", design_id \(id). Every word, photo and color in it can be changed. The app opens it on their screen when you finish. Say so in one short sentence.", "It's in your Canva now. Click any words or photo to change them.", URL(string: "https://www.canva.com/design/\(id)/edit")) }
+        if let id = m.canva, let s = m.sent, s >= m.touched { return done(id) }       // already there, so no second copy
+        let folder = work.appending(path: m.id), pack = folder.appending(path: "canva"), zip = folder.appending(path: "canva.zip"); defer { try? fm.removeItem(at: pack); try? fm.removeItem(at: zip); try? fm.removeItem(at: folder.appending(path: "canva.html")) }
+        guard let size = Press.sizes[m.size], let p = try? await Press().pieces(folder, size: size), p.off < 0.12 else { brain.log?("CANVA couldn't take it apart"); return no("This design has an effect that can't be taken apart, so it can't be edited in Canva. Offer to change it yourself, or to make a simpler one.", "This one can't be taken apart for Canva. Tell me what to change and I'll do it.") }
+        try? fm.removeItem(at: pack); try? fm.removeItem(at: zip); try? fm.createDirectory(at: pack, withIntermediateDirectories: true)
+        try? p.html.write(to: pack.appending(path: "index.html"), atomically: true, encoding: .utf8)
+        for f in ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []) where p.html.contains("src=\"\(f)\"") { try? fm.copyItem(at: folder.appending(path: f), to: pack.appending(path: f)) }
+        let z = Process(); z.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); z.arguments = ["-c", "-k", "--norsrc", pack.path, zip.path]
+        guard (try? z.run()) != nil else { return no("It couldn't be packed up. Try again.", "That didn't work. Try again in a moment.") }
+        await Task.detached { z.waitUntilExit() }.value
+        let r = await brain.handOver(zip, to: a, as: "design_file", ["name": String(m.title.prefix(100)), "user_intent": "Make an editable copy of a finished design"])
+        guard r.0, let f = r.1.range(of: #""id":"DA[A-Za-z0-9_-]{6,30}""#, options: .regularExpression), let id = r.1[f].split(separator: "\"").last.map(String.init) else { brain.log?("CANVA didn't take it"); return no("Canva didn't take it this time. Offer to try once more.", "Canva didn't take it this time. Try again in a minute.") }
+        var now = all; if let i = now.firstIndex(where: { $0.id == m.id }) { now[i].canva = id; now[i].sent = Date(); if let d = try? JSONEncoder().encode(now) { try? d.write(to: work.appending(path: "made.json"), options: .atomic) } }
+        brain.log?("CANVA has it\(p.off < 0.035 ? "" : ", a little different")"); return done(id)
+    }
+    /// Whether this design in Canva is one it made for them.
+    func isMine(_ canva: String) -> Bool { all.contains { $0.canva == canva } }
 
     // MARK: The designer
 
@@ -177,7 +210,7 @@ public final class Studio: ObservableObject {
     1. The one picture that stops people. Look at every picture you were given. Pick the one with a clear subject and a sense of place, sharp and well lit, over a plain close-up. It is the star: at least twice the size of any other picture, never one of two equal halves.
     2. The colors: one dark, one light and one accent, taken from that picture or the logo.
     3. One direction, and commit to it all the way:
-       - Whole-page photo. The picture fills the page edge to edge. Words sit only on its calm part, or on a soft fade to one dark color at the top or bottom.
+       - Whole-page photo. The picture fills the page edge to edge. Words sit only on its calm part, or on a soft fade to one dark color at the top or bottom, made with a linear-gradient and never with a shadow.
        - Photo over paper. The picture fills the top 55 to 65 percent, edge to edge. Below it, a warm plain color, one very large headline, a short text and a quiet line of details.
        - Evening. A near-black page, one dramatic picture, a thin light serif, one warm accent. Good for restaurants, celebrations and anything meant to feel classy.
        - Gallery. One large picture and two or three small ones on a tight grid with equal gaps, and the words in a cell of their own. Good when there are several strong pictures.

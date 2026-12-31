@@ -95,6 +95,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? await Task.sleep(for: .seconds(1)); desk.brain.log?("AFTER has \(desk.hand.items.count), listening \(desk.listening)"); b.releaseGlobally()
             }
         }
+        // Muting in the middle of a recording, for testing: --mutes 3,6
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--mutes"), i + 1 < CommandLine.arguments.count {
+            for s in CommandLine.arguments[i + 1].split(separator: ",").compactMap({ Double($0) }) { Task { @MainActor in try? await Task.sleep(for: .seconds(s)); desk.brain.log?("BEFORE \(desk.muted) \(desk.words.count)"); desk.muteMic(); try? await Task.sleep(for: .seconds(1.5)); desk.brain.log?("MUTED \(desk.muted) \(desk.words.count) letters: \(desk.turn.title)") } }
+        }
         // Real key presses in our own card, for testing: --type "words", with | for Shift + Return
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--type"), i + 1 < CommandLine.arguments.count {
             let s = CommandLine.arguments[i + 1]; Task { @MainActor in
@@ -207,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let v = desk.update { add(m, "Update now to \(v)", #selector(checkNow)); m.addItem(.separator()) }
         add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
-        add(m, "Tell us how it's going…", #selector(openReport)); add(m, "Settings…", #selector(openSettingsWindow)); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
+        add(m, "Tell us how it's going…", #selector(openReport)); add(m, "Where are my files?", #selector(openFiles)); add(m, "Settings…", #selector(openSettingsWindow)); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
         m.addItem(.separator()); let v = NSMenuItem(title: keeper.line, action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(v)
     }
     /// The speaker button: on, off, or pick another by hearing it.
@@ -222,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func openSettingsWindow() { openSettings(.talking) }
     @objc func openVoicePart() { openSettings(.voice) }
     @objc func openNotes() { openSettings(.memory) }
+    @objc func openFiles() { openSettings(.files) }
     private func openSettings(_ part: SettingsView.Part) {
         settings?.close()
         func leave() { settings?.close(); settings = nil; desk.shown = true }

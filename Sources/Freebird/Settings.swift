@@ -6,9 +6,9 @@ import FreebirdCore
 /// Everything that can be changed, in one window, a little at a time. The bird sits on whichever part is open.
 struct SettingsView: View {
     enum Part: String, CaseIterable, Identifiable {
-        case talking = "Talk or type", voice = "My voice", accounts = "Connections", schedule = "On a schedule", memory = "What I remember", mac = "On this Mac", help = "Updates and help"
+        case talking = "Talk or type", voice = "My voice", accounts = "Connections", schedule = "On a schedule", files = "Where things are", memory = "What I remember", mac = "On this Mac", help = "Updates and help"
         var id: String { rawValue }
-        var icon: String { switch self { case .talking: return "bubble.left.fill"; case .voice: return "speaker.wave.2.fill"; case .accounts: return "link"; case .schedule: return "clock.fill"; case .memory: return "heart.text.square.fill"; case .mac: return "macbook"; case .help: return "lifepreserver.fill" } }
+        var icon: String { switch self { case .talking: return "bubble.left.fill"; case .voice: return "speaker.wave.2.fill"; case .accounts: return "link"; case .schedule: return "clock.fill"; case .files: return "folder.fill"; case .memory: return "heart.text.square.fill"; case .mac: return "macbook"; case .help: return "lifepreserver.fill" } }
     }
     /// What the window can do that isn't the desk's business.
     struct Levers {
@@ -75,6 +75,7 @@ struct SettingsView: View {
         case .memory: EmptyView()
         case .accounts: ConnectionsPage(desk: desk, links: desk.brain.connections)
         case .schedule: SchedulePage(desk: desk, list: desk.brain.routines)
+        case .files: FilesPage(desk: desk, filing: desk.brain.filing)
         case .mac:
             title("On this Mac", "What I do without being asked.")
             VStack(alignment: .leading, spacing: 0) {

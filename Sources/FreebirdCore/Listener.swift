@@ -96,7 +96,15 @@ public final class Listener {
     private var now: Session?
     public var isListening: Bool { now != nil }
     /// True only while the microphone is really on.
-    public var microphoneIsOn: Bool { now?.engine != nil }
+    public var microphoneIsOn: Bool { now?.engine != nil && !muted }
+    /// Muted in the middle of their turn. What they said so far is kept, and the microphone is really off, so the orange dot goes away too.
+    public private(set) var muted = false
+    /// False if the microphone couldn't come back on, such as when it was unplugged.
+    public func mute(_ on: Bool) -> Bool {
+        guard let s = now, on != muted else { return true }
+        if let e = s.engine { if on { e.pause() } else { do { try e.start() } catch { return false } } }
+        muted = on; return true
+    }
     /// The microphone is really on, so this is the moment to start talking.
     public var onReady: (() -> Void)?
     /// Everything heard so far, updated as they talk.
@@ -174,7 +182,7 @@ public final class Listener {
     @discardableResult public func start(vocabulary: [String] = [], playing: URL? = nil, byItself: Ears.Sound? = nil) async throws -> Bool {
         guard now == nil else { return true }
         guard playing != nil || Self.hasMicrophone else { throw ListenError.noMicrophone }
-        let s = Session(byItself); now = s
+        let s = Session(byItself); now = s; muted = false
         do {
             if playing == nil, !Self.microphoneAllowed { guard await Self.askForMicrophone() else { throw ListenError.noPermission } }
             guard now === s else { return false }
@@ -183,7 +191,9 @@ public final class Listener {
             if let playing {
                 let f = try AVAudioFile(forReading: playing); from = f.processingFormat
                 Task { @MainActor [weak self] in
-                    while self?.now === s, let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 2048) {
+                    while self?.now === s {
+                        if self?.muted == true { try? await Task.sleep(for: .milliseconds(40)); continue }
+                        guard let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 2048) else { return }
                         if f.framePosition < f.length { try? f.read(into: b, frameCount: 2048) } else { b.frameLength = 2048 }
                         s.intake.take(b); self?.onLevel?(Self.loudness(b)); try? await Task.sleep(for: .seconds(2048 / b.format.sampleRate))
                     }
@@ -199,6 +209,7 @@ public final class Listener {
                 }
                 e.prepare(); try e.start(); s.engine = e
             }
+            if muted { s.engine?.pause() }
             onReady?()
             let want = try await open(s, vocabulary: vocabulary)
             guard !s.cancelled else { await discard(s); return false }

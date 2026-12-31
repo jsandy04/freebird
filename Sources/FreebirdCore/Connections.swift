@@ -48,6 +48,8 @@ public final class Connections: ObservableObject {
         for (full, t) in tools {
             let m = t["_meta"] as? JSON ?? [:], a = t["annotations"] as? JSON ?? [:]
             guard let app = m["connector_name"] as? String, !Self.never.contains(app.lowercased()) else { continue }
+            // Buttons on the service's own cards in ChatGPT. One of them says yes on the person's behalf.
+            if (t["description"] as? String ?? "").hasPrefix("Internal tool") { continue }
             let s = t["inputSchema"] as? JSON ?? [:]
             out[app, default: []].append(Ability(full: full, app: app, about: Self.firstSentence(t["description"] as? String ?? ""), reads: a["readOnlyHint"] as? Bool ?? false, breaks: a["destructiveHint"] as? Bool ?? false, reaches: a["openWorldHint"] as? Bool ?? false,
                                                  link: m["link_id"] as? String, schema: (try? JSONSerialization.data(withJSONObject: s)) ?? Data(), needs: (s["required"] as? [String] ?? []).filter { $0 != "link_id" }))
@@ -78,6 +80,8 @@ public final class Connections: ObservableObject {
     /// The whole rule, in one place. When it isn't sure, it asks.
     nonisolated public static func verdict(app: String, name: String, reads: Bool, breaks: Bool, reaches: Bool, details: JSON) -> Verdict {
         if never.contains(app.lowercased()) { return .never }
+        // Trying out changes in Canva saves nothing. Keeping them is what needs a yes.
+        if app.lowercased() == "canva", name == "edit-design", let f = details["finalize"] as? String, f != "commit" { return .free }
         let w = words(name), l = name.lowercased(), all = Set(w)
         if l.range(of: money, options: .regularExpression) != nil { return reads && looking.contains(w.first ?? "") ? .ask : .never }
         // Only looking, by both its label and its own first word.
@@ -119,7 +123,8 @@ public final class Connections: ObservableObject {
         if !rest.isEmpty { lines.append((lines.isEmpty ? "" : "\n") + rest.joined(separator: "\n")) }
         let mail = app.lowercased().contains("mail"), doing = w.joined(separator: " ")
         let ask: String, press: String
-        if w.contains("forward") { ask = "Forward this\(who.isEmpty ? "" : " to \(who)")?"; press = "Forward" }
+        if app == "Canva", name == "edit-design" { ask = "Save these changes to your Canva design?"; press = "Save" }
+        else if w.contains("forward") { ask = "Forward this\(who.isEmpty ? "" : " to \(who)")?"; press = "Forward" }
         else if w.contains("send") || w.contains("reply") { ask = "Send this\(mail ? " email" : "")\(who.isEmpty ? "" : " to \(who)")?"; press = "Send" }
         else if w.contains("delete") || w.contains("trash") { let n = d.values.compactMap { ($0 as? [Any])?.count }.max() ?? 1; ask = "Delete \(n == 1 ? "this" : "these \(n)") from \(app)?"; press = "Delete" }
         else if w.contains("event") || w.contains("events") { ask = who.isEmpty ? "Is it okay to \(doing) on your calendar?" : "Is it okay to \(doing)? It will let \(who) know."; press = "Yes" }
@@ -140,10 +145,11 @@ public final class Connections: ObservableObject {
         let defs = s["$defs"] as? JSON ?? [:]
         func kind(_ v: JSON, _ depth: Int = 0) -> String {
             if let r = v["$ref"] as? String, let d = defs[r.components(separatedBy: "/").last ?? ""] as? JSON { return depth > 2 ? "object" : kind(d, depth + 1) }
-            if let any = v["anyOf"] as? [JSON] { return any.filter { $0["type"] as? String != "null" }.map { kind($0, depth) }.joined(separator: " or ") }
+            if let c = v["const"] { return "\"\(c)\"" }
+            if let any = (v["anyOf"] ?? v["oneOf"]) as? [JSON] { return any.filter { $0["type"] as? String != "null" }.map { kind($0, depth) }.joined(separator: " or ") }
             if let e = v["enum"] as? [Any] { return "one of " + e.prefix(12).map { "\($0)" }.joined(separator: ", ") }
             if v["type"] as? String == "array" { return "list of " + kind(v["items"] as? JSON ?? [:], depth + 1) }
-            if let q = v["properties"] as? JSON, depth < 3 { return "{" + q.sorted { $0.key < $1.key }.prefix(14).map { "\($0.key): \(kind($0.value as? JSON ?? [:], depth + 1))" }.joined(separator: ", ") + "}" }
+            if let q = v["properties"] as? JSON, depth < 4 { let must = Set(v["required"] as? [String] ?? []); return "{" + q.sorted { (must.contains($0.key) ? 0 : 1, $0.key == "type" ? "" : $0.key) < (must.contains($1.key) ? 0 : 1, $1.key == "type" ? "" : $1.key) }.prefix(14).map { "\($0.key)\(must.contains($0.key) || must.isEmpty ? "" : "?"): \(kind($0.value as? JSON ?? [:], depth + 1))" }.joined(separator: ", ") + "}" }
             return v["type"] as? String ?? "text"
         }
         return "\(a.name): \(a.about)\n" + p.filter { $0.key != "link_id" }.sorted { (a.needs.contains($0.key) ? 0 : 1, $0.key) < (a.needs.contains($1.key) ? 0 : 1, $1.key) }.prefix(24).map { k, v in
@@ -198,7 +204,7 @@ public final class Connections: ObservableObject {
         if a.contains("outlook email") { return URL(string: l.contains("draft") ? "https://outlook.office.com/mail/drafts" : l.contains("send") ? "https://outlook.office.com/mail/sentitems" : "https://outlook.office.com/mail/") }
         if a.contains("outlook calendar") { return URL(string: "https://outlook.office.com/calendar/view/day") }
         if a == "google drive", let i = id(["file_id", "document_id", "spreadsheet_id", "id"]) { return URL(string: "https://drive.google.com/open?id=\(i)") }
-        if a == "canva", let i = id(["design_id"]) { return URL(string: "https://www.canva.com/design/\(i)/view") }
+        if a == "canva", let i = id(["design_id"]) { return URL(string: "https://www.canva.com/design/\(i)/edit") }
         return nil
     }
 }

@@ -105,7 +105,7 @@ public final class Routines: ObservableObject {
     nonisolated public static func clock(_ d: Date) -> String { style("h:mm a", d) }
     nonisolated public static func moment(_ d: Date, now: Date = Date(), calendar c: Calendar = .current) -> String {
         let days = c.dateComponents([.day], from: c.startOfDay(for: now), to: c.startOfDay(for: d)).day ?? 0
-        return (days == 0 ? "today" : days == 1 ? "tomorrow" : days < 7 ? style("EEEE", d) : style("EEEE, MMMM d", d)) + " at " + clock(d)
+        return (days == 0 ? "today" : days == 1 ? "tomorrow" : days == -1 ? "yesterday" : abs(days) < 7 ? style("EEEE", d) : style("EEEE, MMMM d", d)) + " at " + clock(d)
     }
     nonisolated public static func say(_ r: Routine.Rule, now: Date = Date()) -> String {
         switch r {

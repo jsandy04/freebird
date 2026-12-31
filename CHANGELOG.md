@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0 (December 31, 2026)
+
+### Where things are
+
+- **One project, one folder.** The finished piece, its pictures and what you gave it for the job stay together. The final version is right there, and older ones go in a folder inside it.
+- Every finished piece says where it was saved, with a button that shows you. After it moves files, there's a button for that too.
+- "Where is this file?" about the one you have open, and "where did you put it?" are answered right away, with the folder opened for you. They don't use your plan.
+- A new page in Settings, **Where things are**, lists everything it made, saved or put away. It still finds a file after you rename or move it. It's in the menu by the clock as well.
+- When you say where something goes, it puts it there without asking if it should.
+- The working copy of a design is kept a little over a year, so last year's can be done again.
+
+### Edit it in Canva
+
+- If you've connected Canva, a finished design has an **Edit it in Canva** button. It arrives in about 20 seconds, looking the same, with every line of text, photo and color as its own piece.
+- "In my Canva one, change the headline" works too. It can save changes to something it made for you. For any other design of yours, it asks first.
+- If Canva wants you to sign in, it says so and tells you which account to use.
+- For developers: Canva can only take a file from a ChatGPT conversation, so the app starts a small one that may make that single call. The app compares the call with what it asked for, piece by piece, and refuses anything else.
+
+### Mute
+
+- **Its voice:** the speaker button mutes and unmutes it at any moment, even in the middle of a word. Or say "mute" and "unmute." It doesn't stop the work.
+- **Your microphone:** while you're talking, **Mute** stops it from hearing you, for a phone call or someone at the door. It keeps what you said, waits as long as you like, and goes on when you click Unmute. The microphone is really off, so the orange dot goes away too.
+
+### Fixed
+
+- A report saved to the Desktop is cleaned up after a week again. A change in 0.4.0 had stopped that.
+- The AI sees exactly how to fill in the more complicated requests to a connected account. It had to guess before, and some failed.
+
 ## 0.4.0 (December 30, 2026)
 
 ### Pictures, and a better place to type

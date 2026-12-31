@@ -53,6 +53,7 @@ extension Desk {
             // Coral only once the microphone is really on, so the color is the sign to start.
             if askingMac { return Turn(.you, "Your Mac is asking", "Click Allow, so I can hear you.", .symbol("mic.fill")) }
             guard hearing else { return Turn(.nobody, "One second…", "Getting my ears on.", .symbol("ear")) }
+            if muted { return Turn(.you, "You're muted", words.isEmpty ? "I can't hear you. Click Unmute when you're ready." : "I kept what you said. Click Unmute to go on.", .symbol("mic.slash.fill")) }
             let line = holdingKey ? "Keep holding. Let go when you're done." : waitForDone ? "I'll wait until you say “I'm done.”"
                 : !words.isEmpty && fuse > 0.5 ? "Finished? I'll get going. Or just keep talking." : "Take your time. Pausing is fine."
             return Turn(.hearing, "I'm listening", line, .symbol("mic.fill"))

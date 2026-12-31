@@ -165,6 +165,7 @@ enum Pictures {
     private static func fill(_ d: Desk) {
         func one(_ app: String) -> JSON { ["description": "x", "annotations": ["readOnlyHint": true], "inputSchema": [:] as JSON, "_meta": ["connector_name": app]] }
         d.brain.connections.take([["name": "codex_apps", "tools": ["gmail.a": one("Gmail"), "canva.a": one("Canva"), "slack.a": one("Slack")]]]); d.connecting = "Google Calendar"
+        if d.brain.filing.all.isEmpty { d.brain.filing.pose() }
         let r = d.brain.routines; r.all.forEach { r.remove($0.id) }; let c = Calendar.current
         _ = r.add(title: "Morning brief", what: "x", kind: .job, rule: .daily(hour: 8, minute: 0, days: [2, 3, 4, 5, 6])); _ = r.add(title: "Call Tom about the signature page", what: "", kind: .remind, rule: .once(c.date(byAdding: .day, value: 1, to: c.date(bySettingHour: 11, minute: 0, second: 0, of: Date())!)!)); _ = r.add(title: "Check for a reply from the title company", what: "x", kind: .job, rule: .every(hours: 3), onlyNews: true)
     }

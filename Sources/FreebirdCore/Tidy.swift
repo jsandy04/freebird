@@ -47,8 +47,8 @@ public enum Tidy {
     }
 
     /// Moves what it safely can, and says plainly what it left alone.
-    public static func move(_ want: [Move]) -> (report: String, places: [(folder: String, count: Int)], moved: Int) {
-        var batch = Batch(moves: [], folders: []), left: [String] = [], places: [(String, Int)] = []
+    public static func move(_ want: [Move]) -> (report: String, places: [(folder: String, count: Int)], moved: Int, into: [String: Int]) {
+        var batch = Batch(moves: [], folders: []), left: [String] = [], places: [(String, Int)] = [], into: [String: Int] = [:]
         for m in want.prefix(1000) {
             let name = (m.from as NSString).lastPathComponent
             guard let a = full(m.from), var b = full(m.to), !short(a).isEmpty, !["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music", "Library", "Applications", "Public"].contains(short(a)) else { left.append("\(name) (off limits)"); continue }
@@ -69,13 +69,13 @@ public enum Tidy {
                     while fm.fileExists(atPath: b) { b = "\(stem) \(n)" + (ext.isEmpty ? "" : "." + ext); n += 1 }
                 }
                 try fm.moveItem(atPath: a, toPath: b); batch.moves.append(.init(from: a, to: b))
-                let f = (parent as NSString).lastPathComponent
+                let f = (parent as NSString).lastPathComponent; into[parent, default: 0] += 1
                 if let i = places.firstIndex(where: { $0.0 == f }) { places[i].1 += 1 } else { places.append((f, 1)) }
             } catch { left.append("\(name) (\(error.localizedDescription))") }
         }
         if !batch.moves.isEmpty || !batch.folders.isEmpty { save(load() + [batch]) }
         let r = "Moved \(batch.moves.count)." + (batch.folders.isEmpty ? "" : " Made \(batch.folders.count) folders.") + (left.isEmpty ? " Nothing was left out." : " Left alone: " + left.prefix(40).joined(separator: "; ") + ".") + " They can say undo to put it all back."
-        return (r, places, batch.moves.count)
+        return (r, places, batch.moves.count, into)
     }
     private static func load() -> [Batch] { (try? Data(contentsOf: record)).flatMap { try? JSONDecoder().decode([Batch].self, from: $0) } ?? [] }
     private static func save(_ b: [Batch]) {

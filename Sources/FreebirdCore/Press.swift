@@ -43,7 +43,7 @@ public final class Press: NSObject, WKNavigationDelegate {
         // It needs a window to be drawn, so it gets an invisible one.
         let w = NSWindow(contentRect: .init(x: -30_000, y: -30_000, width: size.w, height: size.h), styleMask: .borderless, backing: .buffered, defer: false); w.isReleasedWhenClosed = false; w.contentView = v
         web = v; window = w; defer { web = nil; window = nil; w.close() }
-        try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in loaded = k; v.loadFileURL(page, allowingReadAccessTo: folder) }
+        try await load(v, page, folder)
         try? await Task.sleep(for: .milliseconds(250))
         let long = size.name == "letter"
         let found = try await v.evaluateJavaScript(Self.inspect(size, long: long)) as? [String: Any] ?? [:]
@@ -60,6 +60,7 @@ public final class Press: NSObject, WKNavigationDelegate {
         if let q = expectQR, !Self.codes(pic).contains(q) { problems.append("The QR code can't be scanned from the finished page. Make it bigger (at least 1 inch), pure black on white, with white space around it, and nothing on top.") }
         return Proof(pdf: doc, picture: pic, problems: Array(problems.prefix(14)))
     }
+    func load(_ v: WKWebView, _ page: URL, _ folder: URL) async throws { try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in loaded = k; v.loadFileURL(page, allowingReadAccessTo: folder) } }
     public struct Failure: LocalizedError { public let errorDescription: String?; init(_ s: String) { errorDescription = s } }
 
     private static func fit(_ p: PDFPage, _ inches: CGSize) -> PDFPage? {

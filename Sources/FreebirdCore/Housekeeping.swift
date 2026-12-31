@@ -16,9 +16,9 @@ public enum Housekeeping {
         for f in ((try? fm.contentsOfDirectory(atPath: j.path)) ?? []) where f.range(of: #"^\d{4}-\d{2}-\d{2}\.md$"#, options: .regularExpression) != nil { let u = j.appending(path: f); if old(u, 180) { drop(u) } }
         // A report is for sending once. It goes away after a week, if it is still the one Freebird made.
         let r = desktop.appending(path: "Freebird report.txt")
-        if old(r, 7), (try? String(contentsOf: r, encoding: .utf8))?.hasPrefix("Freebird report, version ") == true { drop(r) }
-        // Drafts from things it made. The finished files in Documents are theirs and stay.
-        for f in ((try? fm.contentsOfDirectory(atPath: app.appending(path: "Making").path)) ?? []) where UUID(uuidString: f) != nil { let u = app.appending(path: "Making/" + f); if old(u, 120) { drop(u) } }
+        if old(r, 7), let t = try? String(contentsOf: r, encoding: .utf8), t.hasPrefix("Freebird report, version ") || t.hasPrefix("From: ") && t.prefix(400).contains("\nFreebird ") { drop(r) }
+        // The working copies of things it made, kept a little over a year so last year's can be done again. The finished files in Documents are theirs and stay.
+        for f in ((try? fm.contentsOfDirectory(atPath: app.appending(path: "Making").path)) ?? []) where UUID(uuidString: f) != nil { let u = app.appending(path: "Making/" + f); if old(u, 400) { drop(u) } }
         // The working folder is only for the engine. Nothing in it is theirs.
         for f in ((try? fm.contentsOfDirectory(atPath: app.appending(path: "Work").path)) ?? []) { let u = app.appending(path: "Work/" + f); if old(u, 2) { drop(u) } }
         return gone
