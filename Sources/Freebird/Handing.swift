@@ -11,6 +11,9 @@ final class Handing: ObservableObject {
     /// They copied one and haven't added it. Only its kind is known. Nothing on the clipboard is read until they add it.
     @Published private(set) var offer: Handed.Kind?
     @Published private(set) var sorry: String?
+    /// What was on the clipboard when they started talking. Words count only if they were copied since then, so an old copy never slips in.
+    var talkingSince: Int?
+    var copiedWords: Bool { talkingSince.map { board.changeCount != $0 && board.changeCount != done } == true && Handed.waiting(board) == nil && board.types?.contains(.string) == true }
     @Published var dragging = false
     var board = NSPasteboard.general
     /// How often the clipboard had changed when it was last looked at, when that was, and the one that has been dealt with.
@@ -25,16 +28,17 @@ final class Handing: ObservableObject {
     func notice() {
         let n = board.changeCount
         if n != seen { seen = n; at = Date(); if sorry != nil { sorry = nil } }
-        let kind = n != done && Date().timeIntervalSince(at) < 600 ? Handed.waiting(board) : nil
+        let kind = copiedWords ? .words : n != done && Date().timeIntervalSince(at) < 600 ? Handed.waiting(board) : nil
         if kind != offer { offer = kind }
     }
-    func add() { notice(); guard Handed.waiting(board) != nil else { return }; done = board.changeCount; offer = nil; put(Handed.paste(board)) }
+    func add() { notice(); if copiedWords { addWords(); return }; guard Handed.waiting(board) != nil else { return }; done = board.changeCount; offer = nil; put(Handed.paste(board)) }
+    func addWords() { done = board.changeCount; offer = nil; if let h = board.string(forType: .string).flatMap(Handed.words) { put(([h], nil)) } }
     func take(_ files: [URL]) { put(Handed.take(files)) }
     func take(_ picture: Data) { put(Handed.picture(picture).map { ([$0], nil) } ?? ([], "I couldn't read that picture.")) }
     private func put(_ r: (got: [Handed], sorry: String?)) {
         let room = Handed.most - items.count; r.got.dropFirst(max(0, room)).forEach { $0.putBack() }
         items += r.got.prefix(max(0, room)); sorry = r.got.count > room ? "I can take \(Handed.most) at a time." : r.sorry
-        if let last = r.got.last, r.got.count <= room { AccessibilityNotification.Announcement("\(last.kind == .picture ? "Picture" : "File") added").post() }
+        if let last = r.got.last, r.got.count <= room { AccessibilityNotification.Announcement("\(last.kind == .picture ? "Picture" : last.kind == .words ? "Words" : "File") added").post() }
     }
     func remove(_ h: Handed) { items.removeAll { $0 == h }; h.putBack() }
     func clear() { items.forEach { $0.putBack() }; items = []; sorry = nil; done = board.changeCount; offer = nil }
@@ -79,15 +83,15 @@ struct HandRow: View {
                             }
                         }
                         if hand.items.count == 1, let h = hand.items.first {
-                            Text(h.kind == .picture ? talking ? "I have your picture." : "I have your picture. Now tell me what to do with it." : h.name).font(.system(size: 15)).foregroundStyle(Look.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.leading, 6)
+                            Text(h.kind == .picture ? talking ? "I have your picture." : "I have your picture. Now tell me what to do with it." : h.kind == .words ? "“\(h.name)\(h.text.count > 70 ? "…" : "")”" : h.name).font(.system(size: 15)).foregroundStyle(Look.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true).padding(.leading, 6)
                         }
                     }.padding(.top, 6)
                 }
                 if offers, let k = hand.offer {
                     Button { hand.add() } label: {
                         HStack(spacing: 9) {
-                            Image(systemName: k == .picture ? "photo.badge.plus" : "doc.badge.plus").font(.system(size: 18, weight: .medium))
-                            Text(k == .picture ? "Add the picture you copied" : "Add the file you copied").font(.round(16)).fixedSize()
+                            Image(systemName: k == .picture ? "photo.badge.plus" : k == .words ? "text.badge.plus" : "doc.badge.plus").font(.system(size: 18, weight: .medium))
+                            Text(k == .picture ? "Add the picture you copied" : k == .words ? "Add the words you copied" : "Add the file you copied").font(.round(16)).fixedSize()
                         }.foregroundStyle(Look.ink).padding(.horizontal, 15).frame(height: 42).overlay(RoundedRectangle(cornerRadius: 21, style: .circular).strokeBorder(Look.calm, lineWidth: 2)).contentShape(Rectangle())
                     }.buttonStyle(.plain).focusEffectDisabled()
                 }
@@ -103,7 +107,7 @@ struct Thumb: View {
     var body: some View {
         Group {
             if let t = h.thumb { Image(decorative: t, scale: 2).resizable().scaledToFill() }
-            else { Image(systemName: "doc.fill").font(.system(size: side * 0.42)).foregroundStyle(Look.calm).frame(width: side, height: side).background(Look.line.opacity(0.6)) }
+            else { Image(systemName: h.kind == .words ? "text.quote" : "doc.fill").font(.system(size: side * 0.42)).foregroundStyle(Look.calm).frame(width: side, height: side).background(Look.line.opacity(0.6)) }
         }
         .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous).strokeBorder(Look.line, lineWidth: 1)).accessibilityLabel(h.name)
@@ -139,11 +143,16 @@ extension Desk {
         key.onPaste = { [weak self] in self?.hand.add() }
         // While they talk, the keyboard belongs to whatever app they're in. So for those few seconds a copied picture pastes here instead.
         $listening.removeDuplicates().sink { [weak self, weak key] on in
-            guard on else { key?.catchPaste(false); return }
+            guard on else { key?.catchPaste(false); self?.hand.talkingSince = nil; return }
+            self?.hand.talkingSince = self?.hand.board.changeCount
             Task { @MainActor in
+                var front = NSWorkspace.shared.frontmostApplication?.processIdentifier, copied = self?.hand.board.changeCount
                 while let self, self.listening {
+                    // Off to find or copy something. That isn't being finished, however quiet it gets.
+                    let f = NSWorkspace.shared.frontmostApplication?.processIdentifier, c = self.hand.board.changeCount
+                    if f != front || c != copied { front = f; copied = c; self.busyUntil = Date().addingTimeInterval(12) }
                     self.hand.notice(); if self.choosing { self.gaveTime() }
-                    key?.catchPaste(!self.reading && !self.byItself && (!self.brain.busy || self.brain.question != nil) && Handed.waiting(self.hand.board) != nil)       // never while the bird itself may be pasting
+                    key?.catchPaste(!self.reading && !self.byItself && (!self.brain.busy || self.brain.question != nil) && (self.hand.copiedWords || Handed.waiting(self.hand.board) != nil))       // never while the bird itself may be pasting
                     try? await Task.sleep(for: .milliseconds(350))
                 }
                 key?.catchPaste(false)

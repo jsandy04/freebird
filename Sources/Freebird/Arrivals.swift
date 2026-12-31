@@ -48,14 +48,25 @@ extension Desk {
 
     /// Opens the one page where it gets connected, and notices by itself when it is done.
     func connect(_ k: Connections.Known) {
-        connecting = k.name; suggested = nil; brain.show(k.page); shown = true
-        brain.guide(to: "Connect", say: "Click Connect on that page, then pick your account. If ChatGPT asks you to sign in, use the same account as always. I'll notice when it's done.")
+        connecting = k.name; suggested = nil; brain.connectingLately = Date(); brain.show(k.page); shown = true
+        brain.guide(to: "Connect", say: k.steps ?? "Click Connect on that page, then pick your account. If ChatGPT asks you to sign in, use the same account as always. I'll notice when it's done.")
+        brain.onGuided = { [weak self] in guard let self, self.connecting == k.name else { return }; self.note = "Checking with ChatGPT…"; self.watchFor(k, hurry: true) }
+        watchFor(k, hurry: false)
+    }
+    /// Looks every couple of seconds at first, then less and less, for a quarter of an hour. Someone may have to find a password.
+    private func watchFor(_ k: Connections.Known, hurry: Bool) {
         connectWatch?.cancel()
         connectWatch = Task { [weak self] in
-            for _ in 0..<40 {
-                try? await Task.sleep(for: .seconds(8)); guard let s = self, !Task.isCancelled, s.connecting == k.name else { return }
-                await s.brain.lookForConnections(again: true)
-                if s.brain.connections.names.contains(k.name) { s.connecting = nil; s.brain.doneGuiding(); s.shown = true; s.brain.announce("\(k.name) is connected. " + Self.tryAsking(k.name), about: "Connect \(k.name)"); NSSound(named: "Glass")?.play(); return }
+            let start = Date(); if !hurry { try? await Task.sleep(for: .seconds(4)) }
+            while Date().timeIntervalSince(start) < 900 {
+                guard let s = self, !Task.isCancelled, s.connecting == k.name else { return }
+                if await s.brain.isConnected(k) {
+                    guard !Task.isCancelled else { return }
+                    s.brain.log?("CONNECTED \(k.name), noticed after \(Int(Date().timeIntervalSince(start)))s"); s.connecting = nil; s.note = nil; s.brain.doneGuiding(); s.shown = true; s.brain.announce("\(k.name) is connected. " + Self.tryAsking(k.name), about: "Connect \(k.name)"); NSSound(named: "Glass")?.play(); return
+                }
+                let t = Date().timeIntervalSince(start)
+                if hurry, t > 8, s.note == "Checking with ChatGPT…" { s.note = "ChatGPT says \(k.name) isn't connected yet. If the page still shows Connect, click it. I'll keep looking and tell you." }
+                try? await Task.sleep(for: .seconds(t < 120 ? 2 : t < 300 ? 5 : 15))
             }
             self?.connecting = nil
         }
@@ -63,7 +74,7 @@ extension Desk {
     static func tryAsking(_ n: String) -> String { n.contains("Calendar") ? "Try asking: “What's on my calendar tomorrow?”" : n.contains("mail") || n.contains("Email") ? "Try asking: “Did anyone write me who needs an answer?”" : n.contains("Drive") ? "Try asking: “Find the spreadsheet with this year's closings.”" : "Just ask me the way you always do." }
     /// After doing something the slow way in a website that could be connected. At most once a week, and never again after three.
     func maybeSuggest() {
-        guard brain.connections.looked, let k = brain.couldConnect, !brain.connections.names.contains(k.name) else { return }
+        guard brain.connections.looked, let k = brain.couldConnect, !brain.connections.has(k) else { return }
         let d = UserDefaults.standard, last = d.double(forKey: "suggestedAt"), n = d.integer(forKey: "suggestedTimes")
         guard n < 3, Date().timeIntervalSince1970 - last > 7 * 86400 else { return }
         d.set(Date().timeIntervalSince1970, forKey: "suggestedAt"); d.set(n + 1, forKey: "suggestedTimes"); suggested = k
@@ -101,16 +112,19 @@ struct ConnectionsPage: View {
     @ObservedObject var desk: Desk
     @ObservedObject var links: Connections
     var body: some View {
-        let have = Connections.known.filter { links.names.contains($0.name) }, rest = Connections.known.filter { !links.names.contains($0.name) }, others = links.names.filter { n in !Connections.known.contains { $0.name == n } }
+let have = Connections.known.filter(links.has), rest = Connections.known.filter { !links.has($0) }, others = links.others
         VStack(alignment: .leading, spacing: 6) {
             Text("Connections").font(.round(28, .bold)).foregroundStyle(Look.ink)
             Text("Accounts I can go straight to, instead of clicking through a website. You still see what I find.").font(.system(size: 17)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
         }
         if !have.isEmpty { VStack(alignment: .leading, spacing: 0) { ForEach(have) { row($0, on: true) } } }
         if !others.isEmpty { Text("Also connected: \(others.joined(separator: ", ")).").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
-        VStack(alignment: .leading, spacing: 0) { ForEach(rest) { row($0, on: false) } }
+        ForEach(Connections.Known.Group.allCases, id: \.self) { g in
+            let some = rest.filter { $0.group == g }
+            if !some.isEmpty { VStack(alignment: .leading, spacing: 2) { Text(g.rawValue).font(.round(16)).foregroundStyle(Look.soft).padding(.top, 8); ForEach(some) { row($0, on: false) } } }
+        }
         Text("Connect opens ChatGPT in your browser. Click Connect there, and pick your account. I never see your password, and I still ask before I send, share or delete anything. You can disconnect any time in ChatGPT.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
-            .task { await desk.brain.lookForConnections(again: true) }
+            .task { desk.brain.connectingLately = Date(); while !Task.isCancelled { await desk.brain.noticeAccounts(every: 2); if !desk.brain.connections.looked { await desk.brain.lookForConnections() }; try? await Task.sleep(for: .seconds(3)) } }
     }
     private func row(_ k: Connections.Known, on: Bool) -> some View {
         HStack(spacing: 14) {

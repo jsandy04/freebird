@@ -10,6 +10,8 @@ struct TypeBox: NSViewRepresentable {
     let onClick: () -> Void, onSend: () -> Void, onEscape: () -> Void
     /// Whether the clipboard holds a picture or file, and taking it.
     let hasPicture: () -> Bool, addPicture: () -> Void
+    /// Words pasted while they are talking go beside what they say, so the talking isn't cut off. False if this is ordinary typing.
+    var pasteWords: () -> Bool = { false }
     static let font = NSFont.systemFont(ofSize: 17), most = 14, edge: CGFloat = 12.5
 
     static func tooLong(_ s: String, width: CGFloat) -> Bool { !s.isEmpty && lines(s, width: width) > most }
@@ -39,7 +41,11 @@ struct TypeBox: NSViewRepresentable {
         guard let v = s.documentView as? Words else { return }
         let k = context.coordinator, before = k.it; k.it = self
         s.hasVerticalScroller = Self.tooLong(text, width: s.contentSize.width); v.box = self; v.setAccessibilityPlaceholderValue(hint)
-        if v.string != text { v.string = text; v.undoManager?.removeAllActions(withTarget: v) }
+        if v.string != text {
+            // Their words moved in front of what they're typing, or were put right. The cursor stays where they are.
+            let fromEnd = max(0, (v.string as NSString).length - NSMaxRange(v.selectedRange())), n = (text as NSString).length
+            v.string = text; v.undoManager?.removeAllActions(withTarget: v); v.setSelectedRange(NSRange(location: max(0, n - min(n, fromEnd)), length: 0))
+        }
         if !k.started || before.wants != wants || before.ask != ask {
             k.started = true; v.focusSoon = wants
             // After this pass, because taking the keyboard changes the card again.
@@ -69,7 +75,7 @@ struct TypeBox: NSViewRepresentable {
         override func keyDown(with e: NSEvent) { shift = e.modifierFlags.contains(.shift); super.keyDown(with: e) }
         override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if focusSoon, let window { focusSoon = false; window.makeFirstResponder(self) } }
         override func mouseDown(with e: NSEvent) { if box?.wants == false { box?.onClick() }; super.mouseDown(with: e) }
-        override func paste(_ s: Any?) { if box?.hasPicture() == true { box?.addPicture() } else { pasteAsPlainText(s) } }
+        override func paste(_ s: Any?) { if box?.hasPicture() == true { box?.addPicture() } else if box?.pasteWords() == true {} else { pasteAsPlainText(s) } }
         // Without this, Paste is grayed out in the right-click menu when a picture is all there is.
         override func validateUserInterfaceItem(_ i: any NSValidatedUserInterfaceItem) -> Bool { i.action == #selector(paste(_:)) && box?.hasPicture() == true || super.validateUserInterfaceItem(i) }
         override func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(paste(_:)) && box?.hasPicture() == true || super.validateMenuItem(i) }

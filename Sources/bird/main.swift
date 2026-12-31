@@ -309,6 +309,7 @@ Task { @MainActor in
         v.isReady = true; sp.say("Now it does.") { went += 1 }; await pause(0.4); expect(went == 2 && v.lines == ["Now it does."] && sp.usedMacVoice == 0, "even if a line fails halfway")
         sp.rest(minutes: 1); sp.say("Resting.") { went += 1 }; await pause(0.3); expect(went == 3 && v.lines.count == 1 && sp.usedMacVoice == 0, "and rests without swapping")
         }
+        brain.stayHome = true
         if only.isEmpty || only == "later" {
         func text() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
         func last(_ k: String) -> String { text().components(separatedBy: "\n").last { $0.hasPrefix(k) } ?? "" }
@@ -324,10 +325,20 @@ Task { @MainActor in
         brain.startFresh(); brain.hear("SEND MAIL"); for _ in 0..<60 where brain.question == nil { await pause(0.1) }; brain.answer("yes"); await finish(); expect(seen("CALLED gmail.send_email") == 1, "one yes sends exactly one")
         brain.startFresh(); brain.hear("USE WALLET"); await finish(); expect(seen("CALLED wallet") == 0 && last("WALLET ").contains("isn't connected"), "the wallet can't be reached at all")
 
+        // An account connected in ChatGPT while it's running
+        let cal = Connections.known.first { $0.name == "Google Calendar" }!, full = seen("FULL"); let before = await brain.isConnected(cal), mark = record.path + ".calendar"
+        expect(!before && seen("FULL") == full && seen("LIGHT") > 0, "asks about one account without fetching everything")
+        FileManager.default.createFile(atPath: mark, contents: nil); let after = await brain.isConnected(cal); expect(after && brain.connections.names.contains("Google Calendar"), "notices it the moment it's connected")
+        try? FileManager.default.removeItem(atPath: mark); await brain.noticeAccounts(every: 0); let off = brain.connections.names.contains("Google Calendar"); FileManager.default.createFile(atPath: mark, contents: nil); await brain.noticeAccounts(every: 0)
+        expect(!off && brain.connections.names.contains("Google Calendar"), "and notices by itself when one is added or removed in ChatGPT: \(off) \(brain.connections.names)"); try? FileManager.default.removeItem(atPath: mark); await brain.noticeAccounts(every: 0)
+        FileManager.default.createFile(atPath: mark, contents: nil); brain.connectingLately = Date(); await pause(1.1)
+        brain.startFresh(); brain.hear("VISIT CALENDAR"); await finish()
+        expect(last("VISITED ").contains("Google Calendar is connected, so use the connection") && last("START ").contains("Google Calendar"), "connected a moment ago, so it goes straight there instead of to a sign-in page: \(last("VISITED ").prefix(260)) / \(last("START ").suffix(160))"); try? FileManager.default.removeItem(atPath: mark); await brain.noticeAccounts(every: 0)
         // Muting it, in the middle of things
         var flips: [Bool] = []; brain.onVoiceSwitch = { flips.append($0) }; let starts = seen("START "), stops = seen("INTERRUPT")
         brain.startFresh(); brain.hear("Sort my folder"); await pause(1); brain.hear("mute"); await pause(0.3); expect(brain.busy && flips == [false] && seen("INTERRUPT") == stops, "\"mute\" quiets it without stopping the work")
         brain.hear("unmute"); await pause(0.2); expect(flips == [false, true] && brain.busy && seen("STEER") == seen("STEER"), "and \"unmute\" brings it back"); brain.stop(); await finish(); expect(seen("START ") == starts + 1, "neither one uses the plan")
+        expect(brain.stoppedJob == "Sort my folder", "after a stop it still knows what it was doing, in case that was an accident"); brain.letItStop(); expect(brain.stoppedJob == nil && brain.phase == .resting, "and lets go of it if it wasn't")
         // Pictures they paste
         let keepIn = Handed.folder; Handed.folder = dir.appending(path: "given")
         let r2 = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!, dot = r2.representation(using: .png, properties: [:])!

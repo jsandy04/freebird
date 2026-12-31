@@ -65,6 +65,8 @@ enum Pictures {
             ("43-answer", desk { $0.brain.pose(.done, asked: "What do I have this week?", saying: "Three showings and a closing. The first is Tuesday at ten, on Saguaro Lane.", energy: full) }),
             ("17-tidied", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "All sorted. Your listing photos, contracts and receipts each have their own folder now, and I left four things I wasn't sure about.", steps: sent, app: "com.apple.finder", energy: full, putBackable: 1) }),
             ("24-made", making("Saturday open house flyer", "", 2, page, done: true)),
+            ("47-long-ask", desk { $0.brain.pose(.working, asked: String(repeating: "Make sure our website is current, all the links are working, and the seminar campaign goes out every month. ", count: 9), saying: "I'm checking every link on your website first.", steps: [Brain.Step(id: "1", text: "Opening your website", finished: true, app: "com.apple.Safari"), Brain.Step(id: "2", text: "Checking the links", finished: false, app: "com.apple.Safari")]) }),
+            ("48-mixed", desk { $0.pretendListening("and then tell him I said"); $0.draft = "Send Tom the gate code, it's 4419" }),
             ("44-picture", desk { $0.typing = true; $0.hand.pose(Self.sample(), offer: nil) }),
             ("45-copied-one", desk { $0.pretendListening("Can you put this on the"); $0.hand.pose([], offer: .picture) }),
             ("46-with-picture", desk { $0.brain.pose(.done, asked: "Who is this from?", saying: "It's from Saguaro Title. They want your signature on page 3.", given: Self.sample()) }),

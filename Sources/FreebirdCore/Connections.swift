@@ -9,7 +9,14 @@ import Foundation
 @MainActor
 public final class Connections: ObservableObject {
     public struct Known: Identifiable, Sendable {
-        public let name: String, id: String, slug: String, about: String, icon: String
+        public enum Group: String, CaseIterable, Sendable { case everyday = "Email, calendar and files", work = "Customers and work", papers = "Papers and signing", mail = "Emails to your whole list", design = "Design" }
+        public let name: String, id: String, slug: String, about: String, icon: String, group: Group
+        init(name: String, id: String, slug: String, about: String, icon: String, group: Group = .everyday) { self.name = name; self.id = id; self.slug = slug; self.about = about; self.icon = icon; self.group = group }
+        /// Anything unusual about connecting this one, said on the card while they do it.
+        public var steps: String? {
+            guard name.hasPrefix("iCloud") else { return nil }
+            return "Click Connect. Apple wants a separate password just for this, called an app-specific password, so your real one stays private. Click Continue in Apple Account and sign in. In the box that says Bill Pay, type any name, such as ChatGPT, and click Create. Copy the password it shows, go back to the ChatGPT page, and paste it there. You may have to scroll down to see the box."
+        }
         /// The page where it gets connected. They click one button there and pick their account.
         public var page: URL { URL(string: "https://chatgpt.com/apps/\(slug)/\(id)")! }
     }
@@ -22,10 +29,32 @@ public final class Connections: ObservableObject {
         .init(name: "Microsoft Outlook Email", id: "connector_4aaab2856305417b993eca9a216aaf6e", slug: "microsoft-outlook-email", about: "The same as Gmail, for Outlook.", icon: "envelope.fill"),
         .init(name: "Microsoft Outlook Calendar", id: "connector_e6a7394682e24467ac68c60696f275a4", slug: "microsoft-outlook-calendar", about: "Your Outlook calendar.", icon: "calendar"),
         .init(name: "iCloud Calendar", id: "connector_6a99cb684648819088fe4d6a0e373614", slug: "icloud-calendar", about: "The calendar on your iPhone.", icon: "calendar"),
-        .init(name: "Canva", id: "connector_68df33b1a2d081918778431a9cfca8ba", slug: "canva", about: "Find and make your Canva designs.", icon: "paintbrush.fill"),
-        .init(name: "Adobe", id: "connector_69312da8e4dc81919370cb86fd172b6c", slug: "adobe", about: "Fix up photos and make designs.", icon: "photo.fill"),
-        .init(name: "Adobe Acrobat", id: "connector_6938a7d323f48191aeabaf579802bf45", slug: "adobe-acrobat", about: "Combine, fill in and tidy up PDFs.", icon: "doc.fill"),
+        .init(name: "monday.com", id: "connector_690aabb71bf481918b8d5b614ed3fd4c", slug: "monday-com", about: "Your boards, tasks and contacts.", icon: "square.stack.3d.up.fill", group: .work),
+        .init(name: "monday CRM", id: "asdk_app_6af0ad8c21a88191ba6c3c8d07a164d0", slug: "monday-crm", about: "Your leads and deals in monday.", icon: "person.crop.rectangle.stack.fill", group: .work),
+        .init(name: "Follow Up Boss", id: "asdk_app_6aecf5792cf48191b788d39e9924766e", slug: "follow-up-boss", about: "Your real estate leads and follow-ups.", icon: "person.2.wave.2.fill", group: .work),
+        .init(name: "Lofty", id: "asdk_app_6aa1121df1b08191b5d69ef142b9ee42", slug: "lofty", about: "Your real estate leads and transactions.", icon: "house.fill", group: .work),
+        .init(name: "BoldTrail", id: "asdk_app_6adaaf1b8c288191a0e51f02b4440cac", slug: "boldtrail", about: "Your real estate leads and campaigns.", icon: "house.fill", group: .work),
+        .init(name: "Cloze", id: "asdk_app_6ae50cc77a088191b57d13ed73b698ca", slug: "cloze", about: "Your contacts and follow-ups.", icon: "person.2.wave.2.fill", group: .work),
+        .init(name: "HubSpot", id: "asdk_app_697acb8e53d88191bf7a79e62012ae14", slug: "hubspot", about: "Your customers and deals.", icon: "person.crop.rectangle.stack.fill", group: .work),
+        .init(name: "Pipedrive", id: "asdk_app_6ad0b95f0a5481919d299d60b62ece32", slug: "pipedrive", about: "Your deals and what's next on each.", icon: "person.crop.rectangle.stack.fill", group: .work),
+        .init(name: "Zoho CRM", id: "asdk_app_6a193ef5e804819197c25f88d92d6bf7", slug: "zoho-crm", about: "Your leads and customers.", icon: "person.crop.rectangle.stack.fill", group: .work),
+        .init(name: "Docusign", id: "asdk_app_69fcc3b7582c81918df4ffae40cb7204", slug: "docusign", about: "See what's signed and what's waiting.", icon: "signature", group: .papers),
+        .init(name: "Dropbox", id: "asdk_app_69b31dc2110c8191b8b47dc98fe5a052", slug: "dropbox", about: "Find and share your files.", icon: "shippingbox.fill", group: .papers),
+        .init(name: "Constant Contact", id: "asdk_app_69dff98d3f78819180890780108a737d", slug: "constant-contact", about: "Emails to your whole list.", icon: "megaphone.fill", group: .mail),
+        .init(name: "Intuit Mailchimp", id: "asdk_app_693b20fccbac8191bdc178bb493de3e5", slug: "intuit-mailchimp", about: "Emails to your whole list.", icon: "megaphone.fill", group: .mail),
+        .init(name: "MailerLite", id: "asdk_app_6a6b2a7035c08191914a7c6ead20af80", slug: "mailerlite", about: "Emails to your whole list.", icon: "megaphone.fill", group: .mail),
+        .init(name: "iCloud Mail", id: "connector_6a99cb6846448190875813bf1e8e5504", slug: "icloud-mail", about: "The same as Gmail, for iCloud.", icon: "envelope.fill"),
+        .init(name: "Canva", id: "connector_68df33b1a2d081918778431a9cfca8ba", slug: "canva", about: "Find and make your Canva designs.", icon: "paintbrush.fill", group: .design),
+        .init(name: "Adobe", id: "connector_69312da8e4dc81919370cb86fd172b6c", slug: "adobe", about: "Fix up photos and make designs.", icon: "photo.fill", group: .design),
+        .init(name: "Adobe Acrobat", id: "connector_6938a7d323f48191aeabaf579802bf45", slug: "adobe-acrobat", about: "Combine, fill in and tidy up PDFs.", icon: "doc.fill", group: .papers),
     ]
+    /// The account behind a website, so nobody has to click through a page, or sign in to it, for something that is already connected.
+    nonisolated public static func behind(_ u: URL) -> Known? {
+        let h = u.host?.lowercased() ?? "", p = u.path.lowercased()
+        if h.hasSuffix("icloud.com") { return known.first { $0.name == (p.hasPrefix("/mail") ? "iCloud Mail" : p.hasPrefix("/calendar") ? "iCloud Calendar" : "") } }
+        let hosts = [("mail.google.com", "Gmail"), ("calendar.google.com", "Google Calendar"), ("drive.google.com", "Google Drive"), ("contacts.google.com", "Google Contacts"), ("outlook.live.com", "Microsoft Outlook Email"), ("outlook.office.com", "Microsoft Outlook Email"), ("canva.com", "Canva"), ("monday.com", "monday.com"), ("followupboss.com", "Follow Up Boss"), ("lofty.com", "Lofty"), ("boldtrail.com", "BoldTrail"), ("cloze.com", "Cloze"), ("hubspot.com", "HubSpot"), ("pipedrive.com", "Pipedrive"), ("crm.zoho.com", "Zoho CRM"), ("docusign.com", "Docusign"), ("docusign.net", "Docusign"), ("dropbox.com", "Dropbox"), ("constantcontact.com", "Constant Contact"), ("mailchimp.com", "Intuit Mailchimp"), ("mailerlite.com", "MailerLite")]
+        return hosts.first { h == $0.0 || h.hasSuffix("." + $0.0) }.flatMap { m in known.first { $0.name == m.1 } }
+    }
     /// Money, safety and ChatGPT's own insides. Not even with a yes.
     nonisolated static let never = Set(["wallet", "finances", "safety settings", "plugin management", "pets", "chatgpt space", "automations", "codex document control", "hotline", "sound", "video understanding", "sites"])
 
@@ -38,18 +67,24 @@ public final class Connections: ObservableObject {
     }
     @Published public private(set) var apps: [String: [Ability]] = [:]
     @Published public private(set) var looked = false
+    /// Each account's own number at ChatGPT. Names can differ a little, numbers can't.
+    private var ids: [String: String] = [:]
+    public func has(_ k: Known) -> Bool { apps[k.name] != nil || ids.values.contains(k.id) }
+    /// Connected ones that aren't among the few it knows.
+    public var others: [String] { names.filter { n in !Self.known.contains { $0.name == n || $0.id == ids[n] } } }
     public var names: [String] { apps.keys.sorted() }
     public init() {}
 
     /// Takes the engine's list. Leaves out anything on the never list.
     public func take(_ servers: [JSON]) {
-        var out: [String: [Ability]] = [:]
+        var out: [String: [Ability]] = [:]; ids = [:]
         let tools = servers.first { $0["name"] as? String == "codex_apps" }?["tools"] as? [String: JSON] ?? [:]
         for (full, t) in tools {
             let m = t["_meta"] as? JSON ?? [:], a = t["annotations"] as? JSON ?? [:]
             guard let app = m["connector_name"] as? String, !Self.never.contains(app.lowercased()) else { continue }
             // Buttons on the service's own cards in ChatGPT. One of them says yes on the person's behalf.
             if (t["description"] as? String ?? "").hasPrefix("Internal tool") { continue }
+            if let i = m["connector_id"] as? String { ids[app] = i }
             let s = t["inputSchema"] as? JSON ?? [:]
             out[app, default: []].append(Ability(full: full, app: app, about: Self.firstSentence(t["description"] as? String ?? ""), reads: a["readOnlyHint"] as? Bool ?? false, breaks: a["destructiveHint"] as? Bool ?? false, reaches: a["openWorldHint"] as? Bool ?? false,
                                                  link: m["link_id"] as? String, schema: (try? JSONSerialization.data(withJSONObject: s)) ?? Data(), needs: (s["required"] as? [String] ?? []).filter { $0 != "link_id" }))

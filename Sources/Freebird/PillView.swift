@@ -77,8 +77,10 @@ struct Waveform: View {
 
 struct PillView: View {
     @ObservedObject var desk: Desk
-    @State private var draft = ""
+    private var draft: String { get { desk.draft } nonmutating set { desk.draft = newValue } }
     @State private var dropping = false
+    /// A long request shows two lines until they ask for all of it, so the card never grows past the screen.
+    @State private var wholeAsk = ""
     @Environment(\.accessibilityReduceMotion) private var still
     private var brain: Brain { desk.brain }
 
@@ -226,8 +228,9 @@ struct PillView: View {
     @ViewBuilder private func control(_ t: Turn) -> some View {
         let busy = brain.busy || [.thinking, .working, .asking].contains(brain.phase) || desk.making
         // Its voice, whenever it's the bird's turn. The picture shows how it is now.
-        if desk.sounding || busy { corner(desk.sounding && !busy ? "Mute" : nil, desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill", t) { desk.muteVoice() }.help(desk.talksBack ? "Mute my voice" : "Turn my voice back on").accessibilityLabel(desk.talksBack ? "Mute my voice" : "Turn my voice back on") }
-        if busy { corner("Stop", "stop.fill", t) { desk.stop() } }
+        if (desk.sounding || busy), !desk.live { corner(desk.sounding && !busy ? "Mute" : nil, desk.talksBack ? "speaker.wave.2.fill" : "speaker.slash.fill", t) { desk.muteVoice() }.help(desk.talksBack ? "Mute my voice" : "Turn my voice back on").accessibilityLabel(desk.talksBack ? "Mute my voice" : "Turn my voice back on") }
+        // While they talk, the only things here are about their microphone. A Stop button there reads as "stop listening", and it stopped the whole job.
+        if busy, !desk.live { corner("Stop", "stop.fill", t) { desk.stop() } }
         else if desk.live { micMute(t, words: true); corner(nil, "xmark", t) { desk.micOff() }.help("Never mind").accessibilityLabel("Never mind, stop listening") }
         else if !desk.sounding, !desk.gotIt { corner(nil, "xmark", t, close).help("Close").accessibilityLabel("Close") }
     }
@@ -288,6 +291,7 @@ struct PillView: View {
                 if brain.putBackable > 0, filed { pair("Show me where", "Put it all back", .outline) { $0 ? desk.showWhere() : brain.putBack() } }
                 else if brain.putBackable > 0 { Big("Put it all back", .outline) { brain.putBack() } }
                 else if filed { Big("Show me where", .outline) { desk.showWhere() } }
+                if let s = brain.stoppedJob, brain.phase == .done { pair("Keep going", "That's all", .filled(Look.calm, Look.onAccent)) { if $0 { desk.reply("Keep going. I didn't mean to stop you. Carry on with what I asked: " + s) } else { brain.letItStop() } } }
                 if let k = desk.suggested, brain.phase == .done {
                     aside("I can do this much faster if you connect \(k.name).")
                     pair("Connect \(k.name)", "Not now", .filled(Look.calm, Look.onAccent)) { if $0 { desk.connect(k) } else { desk.suggested = nil } }
@@ -332,7 +336,7 @@ struct PillView: View {
     private func youSaid(_ s: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("You said").font(.round(15)).foregroundStyle(Look.soft)
-            Text("“\(s)”").font(.system(size: s.count > 200 ? 16 : 19)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+            if s.count > 420 { Page(text: s, size: 16, most: 190) } else { Text("“\(s)”").font(.system(size: s.count > 200 ? 16 : 19)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     /// A small message from the app. It never takes the place of an answer or a question.
@@ -343,7 +347,10 @@ struct PillView: View {
         if !brain.asked.isEmpty, over || brain.question != nil || [.thinking, .working].contains(brain.phase) && started {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 if !brain.given.isEmpty { HStack(spacing: 6) { ForEach(brain.given) { Thumb(h: $0, side: 40) } }.accessibilityElement(children: .combine).accessibilityLabel("With what you gave me") }
-                Text("You asked: “\(brain.asked)”").font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("You asked: “\(brain.asked)”").font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).lineLimit(wholeAsk == brain.asked ? 12 : 2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+                    if brain.asked.count > 130 { Button(wholeAsk == brain.asked ? "Less" : "All of it") { wholeAsk = wholeAsk == brain.asked ? "" : brain.asked }.buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(Look.calm) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if over { Button { desk.openTalk?() } label: { Text("Earlier").font(.round(15)).foregroundStyle(Look.calm).contentShape(Rectangle()) }.buttonStyle(.plain).help("Read back what we said").accessibilityLabel("Read back what we said") }
             }
         }
@@ -411,7 +418,7 @@ struct PillView: View {
                 Text(j.title).font(.round(18)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .firstTextBaseline, spacing: 11) {
                     ProgressView().controlSize(.small).frame(width: 16, height: 12)
-                    Text("\(j.stage). It takes a minute or two. You can ask me other things.").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+                    Text("\(j.stage). It takes a minute or two. " + (brain.busy ? "I'm doing both at once." : "Ask me for anything else. It won't stop this.")).font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -518,8 +525,8 @@ struct PillView: View {
         HStack(alignment: .bottom, spacing: 8) {
             Button { desk.chooseFiles() } label: { Image(systemName: "paperclip").font(.system(size: 19, weight: .medium)).foregroundStyle(Look.calm).frame(width: 34, height: 46).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("Attach a picture or file").accessibilityLabel("Attach a picture or file")
-            TypeBox(text: $draft, wants: desk.wantsKeyboard, ask: desk.focusAsk, hint: hint, onClick: desk.startTyping, onSend: send,
-                    onEscape: { desk.typing = false; if !brain.busy, draft.isEmpty { close() } }, hasPicture: { Handed.waiting(desk.hand.board) != nil }, addPicture: desk.hand.add)
+            TypeBox(text: $desk.draft, wants: desk.wantsKeyboard, ask: desk.focusAsk, hint: hint, onClick: desk.startTyping, onSend: send,
+                    onEscape: { desk.typing = false; if !brain.busy, draft.isEmpty { close() } }, hasPicture: { Handed.waiting(desk.hand.board) != nil }, addPicture: desk.hand.add, pasteWords: { guard desk.listening, !desk.muted else { return false }; desk.hand.addWords(); return true })
                 .overlay(alignment: .topLeading) { if draft.isEmpty, !invites { Text(hint).font(.system(size: 17)).foregroundStyle(Look.soft).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 12.5).allowsHitTesting(false).accessibilityHidden(true) } }
             if writing || !idle {
                 Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 28)).foregroundStyle(empty ? Look.soft.opacity(0.4) : Look.calm) }
@@ -539,7 +546,7 @@ struct PillView: View {
         .overlay(RoundedRectangle(cornerRadius: 23, style: .circular).strokeBorder(desk.wantsKeyboard ? Look.calm : .clear, lineWidth: 2))
         .contentShape(Rectangle()).onTapGesture { desk.startTyping() }
         .onChange(of: desk.hand.items) { desk.draftWaiting = !empty }
-        .onChange(of: draft) { _, d in desk.draftWaiting = !empty; desk.hand.heard(d); if desk.listening, !d.isEmpty { desk.startTyping() } }      // started typing instead of talking
+        .onChange(of: desk.draft) { was, d in if desk.listening, d.count > was.count { desk.typeInstead() }; desk.draftWaiting = !empty; desk.hand.heard(d) }      // started typing instead of talking
     }
     /// From the first moment they are typing the box is as wide as it gets, so it never changes under their words.
     private var writing: Bool { desk.wantsKeyboard || !empty }
@@ -547,10 +554,10 @@ struct PillView: View {
     private func send() { let t = draft; guard !empty else { return }; draft = ""; desk.type(t) }
     private var hint: String {
         if desk.live { return "or start typing" }
-        if desk.gotIt { return "Add something, or type stop" }
+        if desk.gotIt { return "Add or ask. I'll keep going." }
         switch brain.phase {
         case .asking: return "or type your answer"
-        case .working, .thinking: return "Add something, or type stop"
+        case .working, .thinking: return "Add or ask. I'll keep going."
         case .done, .trouble: return brain.studio.ready != nil ? "Tell me what to change" : desk.asksBack ? "or type your answer" : "What's next?"
         case .resting: return "What can I do for you?"
         }

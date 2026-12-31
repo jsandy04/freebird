@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let how = CommandLine.arguments[i + 2], b = NSPasteboard(name: .init("freebird-test-\(ProcessInfo.processInfo.processIdentifier)")), number = panel.windowNumber; desk.hand.board = b
             Task { @MainActor in
                 if how == "keys" { try? await Task.sleep(for: .seconds(2)); desk.startTyping() }
-                try? await Task.sleep(for: .seconds(1)); b.clearContents(); b.setData(d, forType: .png); try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(1)); b.clearContents(); if CommandLine.arguments[i + 1].hasSuffix(".txt") { b.setString(String(decoding: d, as: UTF8.self), forType: .string) } else { b.setData(d, forType: .png) }; try? await Task.sleep(for: .seconds(1))
                 desk.brain.log?("BEFORE offers \(desk.hand.offer != nil), has \(desk.hand.items.count), listening \(desk.listening)")
                 func mouse(_ t: NSEvent.EventType, _ p: NSPoint) { NSEvent.mouseEvent(with: t, location: p, modifierFlags: .control, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map { NSApp.postEvent($0, atStart: false) } }
                 switch how {
@@ -92,7 +92,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case "click": let p = NSPoint(x: 28 + 22 + 90, y: 28 + 66 + 21); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p)
                 default: break
                 }
-                try? await Task.sleep(for: .seconds(1)); desk.brain.log?("AFTER has \(desk.hand.items.count), listening \(desk.listening)"); b.releaseGlobally()
+                try? await Task.sleep(for: .seconds(1)); desk.brain.log?("AFTER has \(desk.hand.items.count) \(desk.hand.items.first?.name ?? ""), listening \(desk.listening)"); b.releaseGlobally()
+            }
+        }
+        // Talking, typing, then talking again, for testing: --hear A --mix "typed words" B
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--mix"), i + 2 < CommandLine.arguments.count {
+            let typed = CommandLine.arguments[i + 1], next = URL(fileURLWithPath: CommandLine.arguments[i + 2]); let d = desk!; d.rehearsal = { d.brain.log?("ONE MESSAGE: \($0)") }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8)); desk.brain.log?("SAID SO FAR: \(desk.words)")
+                for c in typed { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, characters: String(c), charactersIgnoringModifiers: String(c), isARepeat: false, keyCode: 0) { panel.sendEvent(e) }; try? await Task.sleep(for: .milliseconds(25)) }
+                try? await Task.sleep(for: .seconds(3)); desk.brain.log?("IN THE BOX: \(desk.draft) | listening \(desk.listening)"); desk.pretendToHear(next)
+                try? await Task.sleep(for: .seconds(7)); desk.brain.log?("TALKING AGAIN: \(desk.words)"); desk.imDone()
             }
         }
         // Muting in the middle of a recording, for testing: --mutes 3,6

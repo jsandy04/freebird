@@ -91,12 +91,14 @@ struct MemoryView: View {
 
 /// What was said lately, so nothing is gone just because the card moved on.
 struct TalkView: View {
+    /// Newest first, so the last thing said is right there without scrolling.
     let lines: [Memory.Line]
+    init(lines: [Memory.Line]) { self.lines = lines.reversed() }
     var body: some View {
-        ScrollViewReader { r in
+        VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text("What we said").font(.round(28, .bold)).foregroundStyle(Look.ink)
+                    VStack(alignment: .leading, spacing: 4) { Text("What we said").font(.round(28, .bold)).foregroundStyle(Look.ink); Text("Newest first.").font(.system(size: 15)).foregroundStyle(Look.soft) }
                     if lines.isEmpty { Text("Nothing yet.").font(.system(size: 17)).foregroundStyle(Look.ink) }
                     ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
                         if i == 0 || lines[i - 1].day != l.day { Text(l.day).font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.calm) }
@@ -107,7 +109,7 @@ struct TalkView: View {
                         }.textSelection(.enabled).id(l.id)
                     }
                 }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
-            }.onAppear { if let l = lines.last { r.scrollTo(l.id, anchor: .bottom) } }
+            }
         }.background(Look.paper).frame(minWidth: 480, minHeight: 460)
     }
 }

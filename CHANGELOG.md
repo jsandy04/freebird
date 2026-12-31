@@ -1,6 +1,35 @@
 # Changelog
 
-## 0.5.0 (December 31, 2026)
+## 0.5.1 (December 31, 2026)
+
+### It listens before it makes
+
+- Someone told it about their work, and it ran off and made a document nobody asked for. Now, when you're thinking out loud, setting rules or finding out what it can do, it has the conversation. It makes something only when you ask for something made.
+- "You're my assistant" is taken as a job, not a document. It says back what it will look after, what stays with you, and offers up to three regular things to put on a schedule.
+
+### Talk, type and paste in one message
+
+- Start typing in the middle of talking, for something you'd rather not say out loud, and what you said moves into the box. Click Talk to go on. It all goes together, in order. Before, typing threw away what you'd said.
+- Paste words while you're talking and they go along too, without cutting you off. If you go to another app to copy something, it waits for you.
+- The card says plainly that asking for something else doesn't stop what it's making.
+- A long request shows two lines on the card, with a button for the rest. It used to fill the whole screen.
+- **What we said** shows the newest first.
+
+### Stopping by accident
+
+- After a stop there's a **Keep going** button. It picks the job up again, and asks for any yes again.
+- While you're talking, the top of the card only has buttons for your microphone. Stop used to be there, and people pressed it to stop the listening.
+
+### Connections
+
+- A new connection shows up within a few seconds. It used to look every eight seconds, and fetched the full list of everything each time. Now it asks one small question every two seconds, and keeps looking for 15 minutes instead of five.
+- "I did it" checks right then. If ChatGPT says it isn't connected yet, it tells you that, and what to click.
+- If you connect or remove an account in ChatGPT itself, Freebird notices the next time you ask for something. It used to need Settings opened, or a restart.
+- If an account is connected, it uses that instead of opening the website. Someone connected their iCloud calendar, asked about their week, and got a sign-in page. Now it checks again right before opening a site that has an account behind it.
+- Connecting iCloud explains Apple's app-specific password, step by step. It had told someone they didn't need one. And if the connection isn't answering, it uses the Calendar or Mail app on the Mac.
+- More to connect: monday.com, monday CRM, Follow Up Boss, Lofty, BoldTrail, Cloze, HubSpot, Pipedrive, Zoho CRM, Docusign, Dropbox, Constant Contact, Mailchimp, MailerLite and iCloud Mail. They're grouped by what they're for.
+
+## 0.5.0 (December 30, 2026)
 
 ### Where things are
 

@@ -34,6 +34,10 @@ final class Desk: ObservableObject {
     /// When they last did anything with it, and whether there are words waiting in the box.
     var lastUsed = Date.distantPast
     @Published var draftWaiting = false
+    /// What is in the box. It can hold what they typed, and what they said before they started typing, in order. Talking again adds to it.
+    @Published var draft = ""
+    /// They went to look something up or copy it, so quiet doesn't mean finished until then.
+    var busyUntil = Date.distantPast
     /// Pictures and files they are giving it.
     let hand = Handing()
     /// They muted the microphone in the middle of their turn. Nothing ends until they come back.
@@ -223,8 +227,23 @@ final class Desk: ObservableObject {
         } else { handsFree = true; waitForQuiet() }
     }
     /// Puts the cursor in the type box, from anywhere.
+    /// They started typing in the middle of talking, maybe something they'd rather not say out loud. What they said goes into the box first,
+    /// and the microphone goes off until they click Talk again. Nothing is sent yet, and nothing is lost.
+    func typeInstead() {
+        guard listening else { return }
+        let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !byItself, !said.isEmpty else { micOff(); typing = true; tucked = nil; return }
+        quiet?.cancel(); letGo?.cancel(); letGo = nil; reading = false; listening = false; level = 0; fuse = 0; words = ""; typing = true; tucked = nil
+        draft = draft.isEmpty ? said : said + " " + draft; Report.note("typing in the middle of talking")
+        func swap(_ a: String, _ b: String) { if a != b, !b.isEmpty, let r = draft.range(of: a) { draft.replaceSubrange(r, with: b) } }
+        Task {
+            let all = Patience.real(await listener.finish()), best = all.isEmpty ? said : all; swap(said, best)
+            if let b = await brain.hearAgain(best, listener.takeTape()) { swap(best, b) }
+        }
+    }
     func startTyping() {
         shown = true; quiet?.cancel()
+        if listening, !words.isEmpty, !byItself { typeInstead(); focusAsk += 1; return }
         micOff()
         typing = true; tucked = nil; focusAsk += 1; helpIfUnsure()
     }
@@ -344,6 +363,12 @@ final class Desk: ObservableObject {
                 inARow += 1; talkedAt = Date()
             } else if !t.isEmpty { inARow = 0; talkedAt = Date(); usual = Ears.learn(usual, listener.sound) }
             if !alone { hand.heard(t) }        // the TV can't add a picture
+            // Part of it was typed, so what they just said goes after that, and it is all one message.
+            let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !typed.isEmpty, !alone {
+                let tape = listener.takeTape(), said = await brain.hearAgain(t, tape) ?? t, whole = said.isEmpty ? typed : typed + " " + said
+                draft = ""; words = ""; if let rehearsal { rehearsal(whole) } else { brain.hear(whole, names: listener.nameHints, began: since, gave: hand.send()) }; return
+            }
             if t.isEmpty, !all.isEmpty, brain.question?.theirPart == true { brain.hear("done") }        // "I'm done" is the answer here
             else if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
             else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
@@ -414,7 +439,7 @@ final class Desk: ObservableObject {
             while true {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled, let self, self.listening, self.handsFree else { return }
-                if self.muted { self.lastWord = Date(); self.lastSound = Date(); if self.fuse != 0 { self.fuse = 0 }; continue }
+                if self.muted || Date() < self.busyUntil && !self.words.isEmpty { self.lastWord = Date(); self.lastSound = Date(); if self.fuse != 0 { self.fuse = 0 }; continue }
                 // A voice counts as well as words, since words show up late. A noisy room can only add a few seconds.
                 let last = max(self.lastWord, min(self.lastSound, self.lastWord.addingTimeInterval(5))), gone = Date().timeIntervalSince(last)
                 var wait = Patience.seconds(heard: self.words, yesNo: self.brain.question != nil, gettingToKnow: self.brain.gettingToKnow, untilDone: self.waitForDone)
