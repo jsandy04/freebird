@@ -5,7 +5,7 @@ import FreebirdCore
 /// Whose turn it is. Every state says it the same way, at the top of the card: a color, a few words, and the one thing to do now.
 ///   teal    the bird is busy, so sit back
 ///   coral   the microphone is on, so talk whenever you like
-///   gold    it is waiting for you, and the microphone is off
+///   gold    it is waiting for you, and the microphone is off, so click something
 ///   plain   nothing is going on
 /// The words always say it too, so nobody has to tell the colors apart.
 struct Turn: Equatable {
@@ -64,11 +64,16 @@ extension Desk {
             if sounding { return Turn(.bird, "I'm reading it to you", "It's all written here too.", .symbol("waveform")) }
             return a.reminder ? Turn(.you, "It's time", "Click Got it once you've seen this.", .symbol("bell.fill")) : Turn(.nobody, a.title, "Read it whenever you like.", .symbol(a.title.lowercased().contains("morning") ? "sun.horizon.fill" : "tray.full.fill"))
         }
+        // The microphone came on by itself and is off again. The question is still right there.
+        let clickable = brain.question != nil || wantsYesOrNo
+        if doubt == .needsClick, clickable { return Turn(.you, "This one needs a click", "So I know it's really you. Click Yes or No.", .symbol("arrow.down")) }
+        // Never worded as a question: "Was that you?" above a Yes button would get the wrong yes.
+        if doubt == .cantTell, clickable || asksBack { return Turn(.you, "I couldn't tell who that was", clickable ? "If it was you, click Yes or No, or click Talk." : "If it was you, click Talk and tell me again.", .symbol("arrow.down")) }
+        let yours = cameBack ? "Welcome back. Your turn" : "Your turn"
         if let q = brain.question {
-            if reading { return Turn(.hearing, "Your turn, I'm listening", "No hurry. Read it, then click or just talk.", .symbol("mic.fill")) }
             if sounding { return Turn(.bird, "I'm talking", "Then it's your turn. No hurry.", .symbol("waveform")) }
-            if q.theirPart { return Turn(.you, "Your turn", "One small thing, then click “I did it.”", .symbol("arrow.down")) }
-            return Turn(.you, "Your turn", mostlyTypes ? "Click yes or no, or type it." : "Click yes or no, or click Talk.", .symbol("arrow.down"))
+            if q.theirPart { return Turn(.you, yours, "One small thing, then click “I did it.”", .symbol("arrow.down")) }
+            return Turn(.you, yours, mostlyTypes ? "Click Yes or No, or type it." : "Click Yes or No, or click Talk.", .symbol("arrow.down"))
         }
         if lapsed, !brain.busy { return Turn(.nobody, "Whenever you're ready", "Click Talk, or hold \(keyChoice.label).", .symbol("mic.fill")) }
         switch brain.phase {
@@ -81,7 +86,7 @@ extension Desk {
             let ready = brain.studio.ready != nil
             if reading { return Turn(.hearing, ready ? "It's ready. I'm listening" : "Your turn, I'm listening", ready ? "Look it over, then tell me what to change." : wantsYesOrNo ? "No hurry. Read it, then click or just talk." : "No hurry. Read it, then just talk.", .symbol("mic.fill")) }
             if sounding { return Turn(.bird, "I'm talking", asksBack ? "Then it's your turn. No hurry." : "It's all written here too.", .symbol("waveform")) }
-            if asksBack { return Turn(.you, "Your turn", wantsYesOrNo ? "Click yes or no, or tell me more." : mostlyTypes ? "Type your answer below." : "Click Talk to answer, or type it.", .symbol("arrow.down")) }
+            if asksBack { return Turn(.you, yours, wantsYesOrNo ? "Click Yes or No, or tell me more." : mostlyTypes ? "No hurry. Type your answer below." : "No hurry. Click Talk to answer, or type it.", .symbol("arrow.down")) }
             if ready { return Turn(.nobody, "It's ready", "Saved in Documents, in Made by Freebird.", .symbol("checkmark")) }
             if making { return Turn(.bird, "I'm making it", sitBack, .symbol("paintbrush.pointed.fill")) }
             if brain.saying.hasPrefix("Okay, stopped") || brain.saying.hasPrefix("Okay, I stopped") { return Turn(.nobody, "Stopped", "Nothing more will happen.", .symbol("hand.raised.fill")) }

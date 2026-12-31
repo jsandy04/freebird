@@ -108,6 +108,12 @@ public enum Safety {
         return .other
     }
 
+    /// The one rule for every yes. It counts only if they did something to give it, after seeing the question: a click, typing, holding the key, or clicking Talk.
+    /// A microphone that came on by itself may have heard the TV, so its yes never lets anything through. A no counts from anywhere.
+    public static func counts(_ a: Answer, early: Bool = false, byItself: Bool = false) -> Bool { a == .no || !early && !byItself }
+    /// Words about something that can't be taken back, in what it said to them.
+    public static func commitsTo(_ said: String) -> Bool { has(#"\b(send|resend|submit|post|publish|pay|buy|purchase|place (?:the|your|an) order|check ?out|donate|book|reserve|schedule|rsvp|transfer|delete|erase|remove|trash|unsubscribe|sign(?! ?in)|share|accept|decline|confirm|cancel|quit|close (?:it|them|those|the|your|these|all|some)|restart|shut ?down|log ?out|text (?:her|him|them)|email (?:her|him|them|it)|reply to|forward)\b"#, said) }
+
     // MARK: The lock. A step that reaches other people, costs money or can't be undone needs her yes.
 
     private static func has(_ p: String, _ s: String) -> Bool { s.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }

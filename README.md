@@ -14,6 +14,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 - **You talk, or type.** "Did Maria write me back?" "Organize my downloads." "Fill in the commissions on this sheet." "Which of these emails are junk?" "Why is my computer so slow?"
 - **You always know whose turn it is.** The top of the card says it in a few words and one color. Teal: it's busy, so sit back. Coral: it's listening, so talk. Gold: your turn, with the one thing to do. When it's finished, the color goes away.
+- **It won't take the TV for you.** In the middle of talking, it listens for your answer for a few seconds, and only to someone as close as you were. If you've walked off, the question waits, and one soft sound lets you know when you're back. A yes to sending, paying, posting or deleting always takes a click, typing it, holding the keys, or clicking Talk. "No" and "stop" always work.
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at.** Say "answer this one" and it reads the window in front of you.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
@@ -67,7 +68,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 ## What leaves your Mac
 
 - What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
-- **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
+- **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. If the microphone came on because it had asked you something, and it wasn't clearly you talking, nothing is saved or sent. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
 - **Reports, only when you click Send.** "Tell us how it's going" shows you everything first. It's locked on your Mac before it leaves, and only the maker of Freebird has the key. The server in between can't read it. Unopened reports are deleted after 60 days.
 - Pictures and files you add to the card go to OpenAI. The location a phone hides in a photo is taken out first. Your clipboard isn't read until you add what's on it, or say something like "this picture" right after copying one.
 - If you connect accounts such as Gmail, what it looks up in them goes to OpenAI too, the same as when you use them in ChatGPT. Nothing is read until you ask, or until something you scheduled comes due.
@@ -77,8 +78,9 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 ## Limits worth knowing
 
 - It shares your ChatGPT plan's limits. A little battery shows what's left, and clicking it shows when it fills up again. When you run low it says so, and when you run out it tells you when it'll be back and holds on to what you asked. The natural voice uses a little of the plan while it's talking.
-- These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button. It keeps passwords, codes and account numbers out of its memory.
+- These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button, and a microphone that came on by itself can never give one. It keeps passwords, codes and account numbers out of its memory.
 - That lock goes by the words on the button. A misleading name could get past it, so watch when it matters.
+- It tells you from the TV by how loud you are. A TV right next to the Mac, or someone talking as close to it as you, can still be taken for your answer to a small question. You can turn off **Listen for my answer when we're talking** in Settings.
 - It's new, it can make mistakes, and it isn't made by OpenAI or Apple.
 
 ## For developers
@@ -90,6 +92,7 @@ swift build
 .build/debug/bird check                          # rules for the lock, stop, yes and no, secrets, memory
 .build/debug/bird flow "$PWD/scripts/fake-engine.py"   # whole conversations with a stand-in engine, for free (add talk, make or more for one part)
 .build/debug/bird hear clip.aiff "Maria Lopez"   # speech recognition, from a recording
+.build/debug/bird ears                           # who it listens to when the microphone comes on by itself, in made-up rooms with a TV. Two minutes, no microphone
 .build/debug/Freebird --hear clip.aiff           # watch the listening screen, without a microphone
 .build/debug/Freebird --pictures DIR             # draws every state of the card and every window, light and dark, and checks the card's rules
 .build/debug/Freebird --log --ask "Work out 47 times 12 in Calculator"
@@ -98,7 +101,7 @@ python3 -I scripts/lock-page.py 8931 sent.txt    # then: .build/debug/bird lock 
 scripts/package.sh                               # the app and the zip
 ```
 
-`Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Sources/Freebird` is what you see: `Turn` decides whose turn it is, `PillView` draws the card, and `Desk` joins it all together. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
+`Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Ears` decides when the microphone may come on by itself, and whether it was them. `Sources/Freebird` is what you see: `Turn` decides whose turn it is, `PillView` draws the card, and `Desk` joins it all together. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
 
 ## Help make it better
 

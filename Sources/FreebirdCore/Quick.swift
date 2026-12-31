@@ -17,6 +17,8 @@ public enum Quick {
         if t.hasSuffix("?") { return true }
         var last = ""; t.enumerateSubstrings(in: t.startIndex..., options: .bySentences) { p, _, _, _ in if let p, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { last = p.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) } }
         if last.range(of: #"anything else|if you (need|want|have|change|run)|whenever|any time|anytime|next time|if (something|anything)"#, options: .regularExpression) != nil { return false }
+        // "Go on, I'm ready." The turn is theirs, so the card and the microphone have to agree with it.
+        if last.range(of: #"^(okay,? |sure,? |go on\b|go ahead\b|keep going\b|[ ,.])*i'm (ready|listening)( when you are)?\W*$"#, options: .regularExpression) != nil { return true }
         return last.range(of: #"^(so |then |and |now |okay,? |first,? )*(please |just |go ahead and )*(tell|give|show|send|read|remind) me\b|\b(please|just) (tell|give|show|send|type|say|pick|choose|sign|enter|click|turn|open|check|share|plug|connect|let)\b|\blet me know (which|what|when|who|where|how|whether|if)\b|\bi (still )?need (you to|your|to know|the|her|his|their|a|an)\b"#, options: .regularExpression) != nil
     }
     /// "Are you working on it?" must never stop the work.

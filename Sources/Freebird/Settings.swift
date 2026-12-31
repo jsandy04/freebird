@@ -67,6 +67,7 @@ struct SettingsView: View {
                 }
             }
             toggle("Wait until I say “I'm done”", "I won't answer until you say it or click it, however long you pause.", $desk.waitForDone)
+            toggle("Listen for my answer when we're talking", "When I ask you something, I listen for a few seconds. Never for sending, paying or deleting: those wait for a click. When this is off, the microphone is only on when you turn it on.", $desk.listensForAnswers)
             if let v = levers.sendsVoice { toggle("Let ChatGPT hear my voice, so it gets me right", "It hears a recording of what you ask, and this Mac deletes it right after. When this is off, your voice never leaves this Mac, but I'll get more names wrong.", v) }
         case .voice:
             title("My voice", "Click one to hear it.")

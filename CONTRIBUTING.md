@@ -18,6 +18,7 @@ You don't have to write code. Some of the most useful things you can send:
    swift build
    .build/debug/bird check                                  # rules and locks, a few seconds
    .build/debug/bird flow "$PWD/scripts/fake-engine.py"     # whole conversations with a stand-in, about a minute
+   .build/debug/bird ears                                   # who it listens to, with a TV on or nobody there
    .build/debug/bird press                                  # flyers and other printed things
    .build/debug/Freebird --pictures ~/Desktop/freebird      # draws every screen
    ```
@@ -28,7 +29,7 @@ Every change is read by the maintainer before it goes in. Small ones go fastest.
 
 ## What we hold to
 
-- **A yes means yes to one thing.** Sending, paying, posting, signing, booking and deleting each need the person's yes, checked in code and not left to the AI. Changes to `Safety.swift` need a new check in `Sources/bird/Check.swift` that shows what they stop.
+- **A yes means yes to one thing.** Sending, paying, posting, signing, booking and deleting each need the person's yes, checked in code and not left to the AI. They have to do something to give it: click, type, hold the key or click Talk. Changes to `Safety.swift` need a new check in `Sources/bird/Check.swift` that shows what they stop.
 - **Work nobody is watching can only look.** Reminders, briefs and side jobs never send, buy, change or delete, and never set up more of themselves. A connected account goes through `Connections.verdict`, which doesn't believe what an ability says about itself.
 - **Less asking everywhere else.** Opening, reading, looking and undoable things just happen. Too many questions and people stop reading them.
 - **They always know whose turn it is.** Every screen answers "what is it doing, and do I need to do anything?"
@@ -48,6 +49,7 @@ If you used an AI to write a change, that's fine. Say so, read it yourself first
 | `Sources/FreebirdCore/Prompt.swift` | What the AI is told, and the tools it gets |
 | `Sources/FreebirdCore/Hands.swift` | Reading the screen, clicking and typing |
 | `Sources/FreebirdCore/Safety.swift` | What needs a yes, and what is off limits |
+| `Sources/FreebirdCore/Ears.swift` | When the microphone may come on by itself, and whose voice counts |
 | `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
 | `Sources/FreebirdCore/Connections.swift` | Connected accounts, and what each may do |
 | `Sources/FreebirdCore/Routines.swift`, `Errands.swift` | Reminders, briefs and side jobs |

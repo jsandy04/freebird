@@ -158,8 +158,8 @@ import FreebirdCore
     expect((try? Courier.open(locked!, with: .init())) == nil && (try? Courier.open(locked!.dropLast() + [7], with: mineKey)) == nil && (try? Courier.seal("x"))?.isEmpty == false, "not with another key, and not if it was changed")
     expect(Brain.sorted("Open my calendar.\nCLEAR") == .init(words: "Open my calendar.", clear: true) && Brain.sorted("Should I take this offer?\n\nthink\n").clear == false && Brain.sorted("CLEAR") == .init(words: nil, clear: false) && Brain.sorted("Sure, I can help! CLEAR") == .init(words: nil, clear: false), "only a clean answer sends a job to the lighter model")
     expect(Brain.better("Call Siobhan.", than: "Call Chevron") == "Call Siobhan." && Brain.better(" ", than: "Call") == nil && Brain.better(String(repeating: "word ", count: 80), than: "What time is it") == nil && Brain.better("Yes.", than: "I need you to find the email from last week about the house") == nil, "a correction has to look like what was said")
-    for s in ["Which day works?", "I've written the reply, but her address isn't shown. Please tell me her full email address.", "I found two. Tell me which one you want.", "It's ready. Let me know which photo to use.", "To go on, I need your password in the box.", "Please sign in to the MLS, then click I did it."] { expect(Quick.asks(s), "is waiting for them: \(s)") }
-    for s in ["Sent. Maria knows Thursday at two works.", "All sorted. Let me know if you need anything else.", "It's done. Just ask whenever you want it changed.", "I told Tom you'd call him.", "You need to be there at ten.", "I sent her the photos and she can show me hers later."] { expect(!Quick.asks(s), "isn't waiting for them: \(s)") }
+    for s in ["Which day works?", "I've written the reply, but her address isn't shown. Please tell me her full email address.", "I found two. Tell me which one you want.", "It's ready. Let me know which photo to use.", "To go on, I need your password in the box.", "Please sign in to the MLS, then click I did it.", "Go on, I'm ready.", "I'm ready when you are.", "Go ahead, I'm ready."] { expect(Quick.asks(s), "is waiting for them: \(s)") }
+    for s in ["Sent. Maria knows Thursday at two works.", "All sorted. Let me know if you need anything else.", "It's done. Just ask whenever you want it changed.", "I told Tom you'd call him.", "You need to be there at ten.", "I sent her the photos and she can show me hers later.", "I'm ready to send it once it's Friday."] { expect(!Quick.asks(s), "isn't waiting for them: \(s)") }
     expect(Speaker.gist("I've written the reply, but her address isn't shown. I left it open. Please tell me her full email address.").contains("Please tell me"), "says out loud what it needs from them")
     // Timers, reminders and briefs
     var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
@@ -278,6 +278,56 @@ import FreebirdCore
     }
     for s in ["Remind me when I'm done", "The kitchen is done", "tell Tom the paperwork is done", "I'm done with that client, archive her folder"] { expect(Patience.finished(s, untilDone: false) == nil, "done is part of it: \(s)") }
     expect(Patience.finished("Move the photos into the listing folder. Done.", untilDone: true) == "Move the photos into the listing folder" && Patience.finished("The kitchen is done", untilDone: true) == nil, "plain done, once they asked for it")
+
+    // Whose yes counts. This is the only rule for it, and Brain.answer is the only place it is used.
+    expect(Safety.counts(.yes) && !Safety.counts(.yes, byItself: true) && !Safety.counts(.yes, early: true), "a yes has to be given on purpose, after the question: never by a microphone that came on by itself")
+    expect(!Safety.counts(.other, byItself: true) && Safety.counts(.no) && Safety.counts(.no, early: true) && Safety.counts(.no, byItself: true), "a no counts from anywhere")
+    for s in ["Your reply is ready. Want me to send it to Maria?", "Should I delete the extra copies?", "I can pay it now. Is that okay?", "Do you want me to post this?", "I'd close Safari and Mail. I can quit both. Sound good?", "Ready for me to submit it?", "Should I share it with Tom?", "Do you want me to restart it?"] { expect(Ears.needsThem(s), "waits for a click: \(s)") }
+    for s in ["Which day works better, Thursday or Friday?", "Which Maria should I send it to?", "What would you like it to say?", "They're all sorted. Which house do the four photos belong to?", "Does that sound right?", "Want me to open it?", "Sent. Maria knows Thursday at two works."] { expect(!Ears.needsThem(s), "may listen for the answer: \(s)") }
+
+    // When the microphone may come on by itself
+    typealias M = Ears.Moment
+    let clear = Ears.Sound(talking: -25, room: -55)
+    func why(_ talked: Double, _ touched: Double = .infinity, _ f: (inout M) -> Void = { _ in }) -> String? { var m = M(talked: talked, touched: touched, sound: clear); f(&m); return Ears.whyNot(m) }
+    expect(why(0) == nil && why(55) == nil && why(300, 5) == nil, "listens in the middle of a conversation")
+    expect(why(70) != nil && why(300, 40) != nil && why(3600, 1) != nil && why(.infinity, 1) != nil, "not once they may have walked away, and not for someone who types")
+    expect(why(5) { $0.needsThem = true } != nil && why(5) { $0.wanted = false } != nil && why(5) { $0.locked = true } != nil && why(5) { $0.beside = true } != nil && why(5) { $0.onACall = true } != nil && why(5) { $0.playing = true } != nil && why(5) { $0.inARow = 4 } != nil && why(5) { $0.sound = nil } != nil, "not for sending or paying, when it's turned off or locked, while they do something else, on a call, with a video on, or again and again without a click")
+    expect(why(5) { $0.sound = .init(talking: -25, room: -38) } != nil, "not in a room as loud as they are")
+    expect(Ears.window("Which day?") >= 10 && Ears.window(String(repeating: "word ", count: 30)) > 24 && Ears.window(String(repeating: "word ", count: 300)) == 30, "listens long enough to read it, and never long")
+
+    // Whose voice that was. They sound like -25 up close, and the TV like -43.
+    func track(_ parts: [(Double, Double)]) -> Ears.Track { var t = Ears.Track(); for (d, s) in parts { for _ in 0..<Int((s / 0.03).rounded()) { t.add(d, seconds: 0.03) } }; return t }
+    typealias W = Ears.Word
+    let mixed = track([(-43, 3), (-25, 0.3), (-34, 0.12), (-25, 0.48), (-43, 3)])
+    let line = [W("Stay", 0.3, 0.9), W(" with", 1, 1.4), W(" us.", 1.5, 2.2), W(" Do", 3, 3.3), W(" not", 3.3, 3.42), W(" call", 3.42, 3.9), W(" Yes.", 4.4, 5)]
+    let mine2 = Ears.pick(line, mixed, usual: clear)
+    expect(mine2.words == "Do not call" && mine2.from == 3 && mine2.to == 3.9 && !mine2.unsure, "takes out the TV and keeps every one of their words, even a quiet \"not\": \(mine2.words)")
+    let show = track([(-43, 6)]), soft = track([(-60, 1), (-37, 0.8), (-60, 3)])
+    let far = Ears.pick([W("Yes.", 1, 1.5), W(" Send it.", 2, 3)], show, usual: clear); expect(far.words.isEmpty && !far.unsure, "a TV across the room says nothing at all")
+    let hush = Ears.pick([W("Thursday", 1, 1.8)], soft, usual: clear); expect(hush.words.isEmpty && hush.unsure, "a quiet voice is only a maybe")
+    expect(Ears.pick([W("break", 1, 2)], track([(-43, 1.3), (-20, 0.09), (-43, 2)]), usual: clear).words.isEmpty, "a bump on top of the TV isn't someone talking")
+    expect(Ears.pick([W("Yes.", 0.1, 2)], track([(-60, 0.1), (-25, 0.24), (-60, 2)]), usual: clear).words == "Yes.", "a short word in a quiet room is heard")
+    expect(Ears.pick(line, mixed, usual: clear, onPurpose: 2.9).words == "Do not call Yes.", "once they click Talk, everything after it is theirs")
+    expect(Ears.pick([], guess: W("Thursday works", 2.5, 3.9), mixed, usual: clear).words == "Thursday works" && Ears.pick([], guess: W("Stay with us", 0, 2), mixed, usual: clear).words.isEmpty, "shows their words as they say them, and not the TV's")
+
+    // What to do about it
+    func then(_ h: Ears.Heard, _ on: Double, _ gone: Double) -> Ears.Next { Ears.next(h, on: on, gone: gone, window: 14, patience: 4.5).next }
+    var none = Ears.Heard(); none.quiet = 99; none.still = 99; var said1 = none; said1.words = "Thursday"; var maybe = none; maybe.unsure = true
+    expect(then(none, 13, 13) == .listen && then(none, 14.1, 14) == .nobody, "goes off by itself when nobody answers")
+    expect(then(said1, 20, 2) == .listen && then(said1, 20, 4.6) == .answered, "waits for them to finish, even past that")
+    var stillTalking = maybe; stillTalking.still = 1; expect(then(maybe, 5, 5) == .cantTell && then(stillTalking, 5, 5) == .listen, "asks for a click when it can't tell, once it's quiet again")
+    said1.quiet = 0; expect(then(said1, 60, 8) == .listen && then(said1, 60, 9.6) == .answered && then(said1, 181, 3) == .cantTell, "a noise can't keep it on forever")
+    none.quiet = 0; expect(then(none, 20, 20) == .listen && then(none, 29.1, 29) == .nobody, "nor can a loud room")
+
+    // How they sound, learned each time they turn it on
+    let turn1 = track([(-58, 0.3), (-25, 2), (-58, 0.9)]).sound, overTV = track([(-36, 0.3), (-25, 2), (-36, 0.9)]).sound, stillGoing = track([(-25, 4)]).sound
+    expect(turn1.map { !$0.noisy && $0.talking == -25 && $0.room == -58 } == true && overTV?.noisy == true && stillGoing?.noisy == true, "a TV still going after they finish means it can't tell them apart")
+    expect(Ears.learn(turn1, .init(talking: -45, room: -60))?.talking == -28 && Ears.learn(turn1, .init(talking: -20, room: -60))?.talking == -20 && Ears.learn(turn1, nil) == turn1, "one quiet turn, maybe someone else's, doesn't change what they sound like")
+
+    // Coming back
+    var door = Ears.Return(); expect(!door.isBack(idle: 3, locked: false) && !door.isBack(idle: 100, locked: false) && !door.isBack(idle: 1, locked: false), "someone reading for a while hasn't left")
+    expect(!door.isBack(idle: 200, locked: false) && door.isBack(idle: 1, locked: false) && !door.isBack(idle: 300, locked: false) && !door.isBack(idle: 1, locked: false), "lets them know once when they're back, and not again")
+    door = .init(); expect(!door.isBack(idle: 1, locked: true) && door.isBack(idle: 1, locked: false), "unlocking the Mac counts as coming back")
 
     // The battery
     let e = Brain.energy(["primary": ["usedPercent": 62, "resetsAt": 1_798_677_752], "secondary": ["usedPercent": 90.4, "resetsAt": 1_799_204_791]])

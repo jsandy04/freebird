@@ -14,6 +14,7 @@ public enum ListenError: LocalizedError {
 }
 
 /// Turns speech into text on this Mac. No audio leaves the computer, and it costs nothing.
+/// Whether it may come on by itself, and whose voice it heard, is decided in `Ears`.
 @MainActor
 public final class Listener {
     /// One stretch of listening. Each has its own state, so a quick second press can never mix with the first,
@@ -49,6 +50,27 @@ public final class Listener {
         /// Anything left behind by a crash.
         static func sweep() { let d = FileManager.default.temporaryDirectory; for f in (try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? [] where f.hasPrefix(start) { try? FileManager.default.removeItem(at: d.appending(path: f)) } }
     }
+    /// How loud it was, moment by moment. When the microphone came on by itself it also holds the sound, in memory only: nothing is written down
+    /// until it's clear they were the one talking, and until then it keeps just the last two seconds.
+    private final class Notes: @unchecked Sendable {
+        private let lock = NSLock(), usual: Ears.Sound?; private var track = Ears.Track(), held: [(from: Double, sound: AVAudioPCMBuffer)] = [], close = false
+        init(_ usual: Ears.Sound?) { self.usual = usual }
+        var now: Ears.Track { lock.lock(); defer { lock.unlock() }; return track }
+        func add(_ b: AVAudioPCMBuffer) {
+            lock.lock(); defer { lock.unlock() }
+            let from = track.length, all = Int(b.frameLength), parts = max(1, (all + 256) / 512)
+            for i in 0..<parts { let a = all * i / parts, z = all * (i + 1) / parts; if z > a { let d = Listener.decibels(b, a..<z); if let usual, d >= usual.trailing { close = true }; track.add(d, seconds: Double(z - a) / b.format.sampleRate) } }
+            guard usual != nil else { return }
+            held.append((from, b)); if !close { while let f = held.first, track.length - f.from > 2 { held.removeFirst() } }
+        }
+        /// Only the stretch where they were talking.
+        func tape(from: Double, to: Double) -> Tape? {
+            lock.lock(); defer { lock.unlock() }
+            let part = held.filter { $0.from + Double($0.sound.frameLength) / $0.sound.format.sampleRate > from - 0.4 && $0.from < to + 0.4 }; held = []
+            guard let f = part.first?.sound.format, let t = Tape(f) else { return nil }
+            part.forEach { t.add($0.sound) }; return t
+        }
+    }
     /// Whether to keep a recording for ChatGPT to hear.
     public var keepsTape = false
     /// The recording of what was just said. Whoever takes it deletes it.
@@ -62,7 +84,12 @@ public final class Listener {
         var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?
         var reader: Task<Void, Never>?, nameReader: Task<String, Never>?
         var settled = "", guess = "", names: [String] = []
-        var heard: String { (settled + guess).trimmingCharacters(in: .whitespacesAndNewlines) }
+        /// How they usually sound, if the microphone came on by itself. Then only words from someone that close count.
+        let usual: Ears.Sound?, notes: Notes
+        var words: [Ears.Word] = [], latest: Ears.Word?, onPurpose: Double?
+        init(_ usual: Ears.Sound? = nil) { self.usual = usual; notes = Notes(usual) }
+        var picked: Ears.Heard? { usual.map { Ears.pick(words, guess: latest, notes.now, usual: $0, onPurpose: onPurpose) } }
+        var heard: String { picked?.words ?? (settled + guess).trimmingCharacters(in: .whitespacesAndNewlines) }
         func stopHearing() { engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil }
         func closeMicrophone() { stopHearing(); feed?.finish(); feed = nil }
     }
@@ -78,6 +105,12 @@ public final class Listener {
     public var onLevel: ((Double) -> Void)?
     /// Names from their notes that the second engine heard and the first one spelled differently.
     public private(set) var nameHints: [String] = []
+    /// How they sounded the last time they turned the microphone on themselves.
+    public private(set) var sound: Ears.Sound?
+    /// While it listens by itself: what it has from them so far, and whether it heard somebody it isn't sure about.
+    public var glance: Ears.Heard? { now?.picked }
+    /// They clicked or held the key while it was already listening by itself, so everything from here on is theirs.
+    public func theyTookOver() { if let s = now, s.usual != nil, s.onPurpose == nil { s.onPurpose = max(0, s.notes.now.length - 0.3) } }
 
     public init() {}
 
@@ -86,10 +119,10 @@ public final class Listener {
     public static var microphoneRefused: Bool { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .audio)) }
     public static func askForMicrophone() async -> Bool { await AVCaptureDevice.requestAccess(for: .audio) }
 
-    private static func makeTranscriber() async throws -> SpeechTranscriber {
+    private static func makeTranscriber(timed: Bool = false) async throws -> SpeechTranscriber {
         guard SpeechTranscriber.isAvailable,
               let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US")) else { throw ListenError.unavailable }
-        return SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        return SpeechTranscriber(locale: locale, preset: timed ? .timeIndexedProgressiveTranscription : .progressiveTranscription)
     }
     /// Downloads Apple's speech model if this Mac doesn't have it yet.
     public static func prepare() async throws {
@@ -98,13 +131,13 @@ public final class Listener {
     }
 
     private func open(_ s: Session, vocabulary: [String]) async throws -> AVAudioFormat {
-        let t = try await Self.makeTranscriber()
+        let t = try await Self.makeTranscriber(timed: s.usual != nil)
         if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { throw ListenError.unavailable }
         s.names = vocabulary
         var modules: [any SpeechModule] = [t]
         // A second engine that can be told which names to expect. Skipped on small Macs, where one is enough work.
-        if !vocabulary.isEmpty, ProcessInfo.processInfo.physicalMemory > 9 << 30 {
+        if !vocabulary.isEmpty, s.usual == nil, ProcessInfo.processInfo.physicalMemory > 9 << 30 {
             let d = DictationTranscriber(locale: Locale(identifier: "en_US"), preset: .progressiveShortDictation)
             try? await AssetInventory.assetInstallationRequest(supporting: [d])?.downloadAndInstall()
             if await AssetInventory.status(forModules: [d]) == .installed, let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t, d]), f == format {
@@ -121,6 +154,10 @@ public final class Listener {
                     guard let s else { return }
                     let w = String(r.text.characters)
                     if r.isFinal { s.settled += w; s.guess = "" } else { s.guess = w }
+                    if s.usual != nil {
+                        let each = r.text.runs.compactMap { x in x.audioTimeRange.map { Ears.Word(String(r.text[x.range].characters), $0.start.seconds, $0.end.seconds) } }
+                        if r.isFinal { s.words += each; s.latest = nil } else { s.latest = each.first.map { Ears.Word(w, $0.from, each.map(\.to).max() ?? $0.to) } }
+                    }
                     if self?.now === s { self?.onWords?(s.heard) }
                 }
             } catch {}
@@ -133,10 +170,11 @@ public final class Listener {
 
     /// Returns false if it was ended before the microphone came on, which is normal and not an error.
     /// `playing` feeds it a recording at speaking speed, then silence, in place of the microphone.
-    @discardableResult public func start(vocabulary: [String] = [], playing: URL? = nil) async throws -> Bool {
+    /// `byItself` is for when nobody turned the microphone on: how they usually sound, so it can leave out everyone else.
+    @discardableResult public func start(vocabulary: [String] = [], playing: URL? = nil, byItself: Ears.Sound? = nil) async throws -> Bool {
         guard now == nil else { return true }
         guard playing != nil || Self.hasMicrophone else { throw ListenError.noMicrophone }
-        let s = Session(); now = s
+        let s = Session(byItself); now = s
         do {
             if playing == nil, !Self.microphoneAllowed { guard await Self.askForMicrophone() else { throw ListenError.noPermission } }
             guard now === s else { return false }
@@ -165,8 +203,8 @@ public final class Listener {
             let want = try await open(s, vocabulary: vocabulary)
             guard !s.cancelled else { await discard(s); return false }
             guard let conv = AVAudioConverter(from: from, to: want) else { throw ListenError.noMicrophone }
-            let feed = s.feed, tape = keepsTape ? Tape(want) : nil; s.tape = tape
-            s.intake.connect { b in if let out = Self.convert(b, conv, want) { tape?.add(out); feed?.yield(AnalyzerInput(buffer: out)) } }
+            let feed = s.feed, notes = s.notes, tape = keepsTape && byItself == nil ? Tape(want) : nil; s.tape = tape
+            s.intake.connect { b in if let out = Self.convert(b, conv, want) { notes.add(out); tape?.add(out); feed?.yield(AnalyzerInput(buffer: out)) } }
             s.connected = true
             return now === s
         } catch {
@@ -191,6 +229,8 @@ public final class Listener {
         tape = s.tape?.done()
         try? await a.finalizeAndFinishThroughEndOfInput()
         await s.reader?.value
+        if let h = s.picked { if keepsTape, !h.words.isEmpty { tape = s.notes.tape(from: h.from, to: h.to)?.done() }; nameHints = []; return h.words }
+        sound = s.heard.isEmpty ? nil : s.notes.now.sound
         let second = await s.nameReader?.value ?? "", first = s.heard
         nameHints = s.names.filter { second.localizedCaseInsensitiveContains($0) && !first.localizedCaseInsensitiveContains($0) }
         return first
@@ -245,10 +285,13 @@ public final class Listener {
         return out.frameLength > 0 ? out : nil
     }
     nonisolated private static func loudness(_ b: AVAudioPCMBuffer) -> Double {
-        guard let d = b.floatChannelData?[0], b.frameLength > 0 else { return 0 }
+        guard b.frameLength > 0 else { return 0 }
+        return min(max((decibels(b, 0..<Int(b.frameLength)) + 50) / 40, 0), 1)
+    }
+    nonisolated private static func decibels(_ b: AVAudioPCMBuffer, _ part: Range<Int>) -> Double {
         var sum: Float = 0
-        for i in 0..<Int(b.frameLength) { sum += d[i] * d[i] }
-        let db = 20 * log10(max(sqrt(sum / Float(b.frameLength)), 1e-6))
-        return Double(min(max((db + 50) / 40, 0), 1))
+        if let d = b.floatChannelData?[0] { for i in part { sum += d[i] * d[i] } }
+        else if let d = b.int16ChannelData?[0] { for i in part { let x = Float(d[i]) / 32768; sum += x * x } }
+        return Double(20 * log10(max(sqrt(sum / Float(max(1, part.count))), 1e-6)))
     }
 }

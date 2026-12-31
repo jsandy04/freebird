@@ -63,8 +63,9 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         var parts: [String] = [""]; Self.spoken(s).enumerateSubstrings(in: Self.spoken(s).startIndex..., options: .bySentences) { p, _, _, _ in if let p { if parts[parts.count - 1].count + p.count > 260 { parts.append("") }; parts[parts.count - 1] += p } }
         func go(_ i: Int) { guard i < parts.count else { return }; say(parts[i], whole: true) { go(i + 1) } }; go(0)
     }
-    public func say(_ s: String, whole: Bool = false, then: (() -> Void)? = nil) {
-        let t = whole ? s.trimmingCharacters(in: .whitespacesAndNewlines) : Self.gist(s)
+    /// `adding` is said after it, and isn't on the card because the card says it another way.
+    public func say(_ s: String, whole: Bool = false, adding: String = "", then: (() -> Void)? = nil) {
+        let g = whole ? s.trimmingCharacters(in: .whitespacesAndNewlines) : Self.gist(s), t = g.isEmpty ? g : g + adding
         guard isOn, !t.isEmpty else { then?(); return }
         guard let n = natural else { stop(); speakHere(t, then); return }
         guard Date() >= restingUntil else { then?(); return }

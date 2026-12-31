@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !CommandLine.arguments.contains("--send") { desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) } }       // only shows what it would send, unless told to
             if let k = CommandLine.arguments.firstIndex(of: "--keys"), k + 1 < CommandLine.arguments.count { desk.pretendToPress(CommandLine.arguments[k + 1].split(separator: ",").compactMap { Double($0) }) }
             desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+            if let k = CommandLine.arguments.firstIndex(of: "--leave"), k + 1 < CommandLine.arguments.count, let s = Double(CommandLine.arguments[k + 1]) { Task { try? await Task.sleep(for: .seconds(s)); NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil) } }       // as if the screen went dark
         }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--connect"), i + 1 < CommandLine.arguments.count, let k = Connections.known.first(where: { $0.name == CommandLine.arguments[i + 1] }) { desk.connect(k) }
         // Pasting a picture for testing, from a clipboard of its own: --paste FILE keys|held|click|say
@@ -106,7 +107,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if Bundle.main.bundleIdentifier == nil, CommandLine.arguments.contains("--bring") { desk.brain.bringOver() }
-        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count { desk.pretendToAnswer(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count {
+            // Several recordings, with commas between them, answer one after another. Nobody is at a test Mac, so a locked screen doesn't count.
+            desk.brain.isLocked = { false }; if CommandLine.arguments.contains("--ask") { desk.pretendTheyTalked() }
+            desk.pretendToAnswer(CommandLine.arguments[i + 1].split(separator: ",").map { URL(fileURLWithPath: String($0)) })
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { let t = CommandLine.arguments[i + 1]; if CommandLine.arguments.contains("--answer") { desk.brain.hear(t) } else { desk.type(t) } }      // as if said out loud, or as if typed
         // Clicking in the box, or clicking away from it, counts too.
         for (n, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
@@ -142,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // A click on the Dock icon opens it, ready to listen.
         desk.shown = true
-        if !windowOpen, !desk.brain.busy, !desk.listening { if desk.mostlyTypes { desk.startTyping() } else { desk.tapOrb() } }
+        if !windowOpen, !desk.brain.busy, !desk.listening || desk.reading { if desk.mostlyTypes { desk.startTyping() } else { desk.tapOrb() } }
         return false
     }
     func applicationDockMenu(_ a: NSApplication) -> NSMenu? { let m = NSMenu(); menuNeedsUpdate(m); return m }

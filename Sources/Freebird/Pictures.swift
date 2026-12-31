@@ -51,7 +51,10 @@ enum Pictures {
             ("23-making", making("Saturday open house flyer", "Making it better", 2, page)),
             // Waiting for them
             ("4-asking", desk { $0.brain.pose(.asking, asked: ask, app: "com.apple.mail", question: "Send this to Maria Lopez?") }),
-            ("29-reading-yes", desk { $0.brain.pose(.asking, asked: ask, question: "Is it okay to send this email to Maria Lopez at maria@example.com?"); $0.pretendReading() }),
+            ("29-back-to-a-question", desk { $0.brain.pose(.asking, asked: ask, question: "Is it okay to send this email to Maria Lopez at maria@example.com?"); $0.pretendBack() }),
+            ("51-couldnt-tell", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "They're all sorted. Which house do the four photos without names belong to?"); $0.pretendDoubt(.cantTell) }),
+            ("52-needs-a-click", desk { $0.brain.pose(.done, asked: "Write back to Maria", saying: "Your reply to Maria is ready. Want me to send it?"); $0.pretendDoubt(.needsClick) }),
+            ("53-couldnt-tell-yes-no", desk { $0.brain.pose(.done, asked: "Organize my work folder", saying: plan); $0.pretendDoubt(.cantTell) }),
             ("19-your-turn", desk { $0.brain.pose(.asking, asked: "Check my MLS messages", app: "com.apple.Safari", question: "Type your password, then press Return.", theirPart: true) }),
             ("20-asks", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "They're all sorted. Which house do the four photos without names belong to?") }),
             ("42-asks-yes-no", desk { $0.brain.pose(.done, asked: "Organize my work folder", saying: plan) }),
@@ -97,6 +100,7 @@ enum Pictures {
             ("72-small-note", desk { $0.note = "It's on your Desktop, called Freebird report. It has what you asked me lately, so look it over before you share it." }),
             ("73-small-opens-to-ask", desk { $0.brain.pose(.asking, asked: ask, app: "com.apple.mail", question: "Send this to Maria Lopez?") }),
             ("74-small-opens-when-wrong", desk { $0.brain.pose(.trouble, asked: ask, saying: "Something went wrong on my end. Ask me again in a moment.") }),
+            ("76-small-couldnt-tell", desk { $0.brain.pose(.done, asked: "Organize my downloads folder", saying: "Which house do the four photos belong to?"); $0.pretendDoubt(.cantTell); $0.resize() }),
             ("75-small-question-shrunk", desk { $0.brain.pose(.asking, asked: ask, app: "com.apple.mail", question: "Send this to Maria Lopez?"); $0.resize() }),
         ]
         for (_, d) in little { d.compact = true }
@@ -140,6 +144,15 @@ enum Pictures {
         for (q, yes) in [("Does that sound right?", true), ("Want me to send it?", true), ("Should I do Thursday or Friday?", false), ("Which day works?", false), ("All sorted.", false)] { d.brain.pose(.done, asked: "a", saying: q); expect(d.wantsYesOrNo == yes, "yes and no buttons for: \(q)") }
         d.brain.pose(.done, asked: "a", saying: "Sent."); d.listening = true; expect(d.turn.side == .nobody, "no coral until the microphone is on")
         d.pretendListening("hello"); expect(d.turn.side == .hearing, "coral when it is"); d.pretendReading(); d.listening = false
+        // When it may listen, and what the card says after
+        d.brain.pose(.asking, asked: "a", question: "Send this?"); expect(d.turn.side == .you && d.turn.line.contains("Click Yes or No"), "a question that needs a click is gold and says to click")
+        d.brain.pose(.done, asked: "a", saying: "Which one?"); d.pretendReading(); expect(d.turn.side == .hearing && !d.wantsKeyboard && !d.live, "coral when it listens by itself, with the question still full size, and it doesn't take the keyboard")
+        d.tapOrb(); expect(!d.byItself && d.live && d.turn.title == "I'm listening", "clicking Talk makes it theirs"); d.listening = false
+        d.pretendReading(); d.micOff(); expect(d.turn.side == .you && d.brain.saying == "Which one?" && d.open, "when it goes off by itself, the question is still there, in gold")
+        for x in [Desk.Doubt.cantTell, .needsClick] { d.pretendDoubt(x); expect(d.turn.side == .you && d.turn.line.lowercased().contains("click talk") && d.brain.saying == "Which one?", "a doubt says what to do and leaves the question up") }
+        d.brain.pose(.done, asked: "a", saying: "Want me to send it?"); d.pretendDoubt(.needsClick); expect(d.turn.title == "This one needs a click" && d.wantsYesOrNo, "a yes that can't count says to click, with the buttons right there")
+        d.pretendDoubt(.cantTell); expect(d.wantsYesOrNo && !d.turn.title.contains("?"), "never puts its own question above the Yes and No buttons")
+        d.press("no"); expect(d.doubt == nil, "and that goes away once they do"); d.brain.pose(.done, asked: "a", saying: "Sent.")
         d.note = "I didn't catch that. Try again."; expect(d.turn.title == "I didn't catch that" && d.brain.saying == "Sent.", "a missed word says so without hiding the answer")
         print(broken.isEmpty ? "\(held) card rules hold" : "BROKEN: " + broken.joined(separator: "; ")); return broken.isEmpty
     }

@@ -143,13 +143,13 @@ extension Desk {
             Task { @MainActor in
                 while let self, self.listening {
                     self.hand.notice(); if self.choosing { self.gaveTime() }
-                    key?.catchPaste(!self.reading && (!self.brain.busy || self.brain.question != nil) && Handed.waiting(self.hand.board) != nil)       // never while the bird itself may be pasting
+                    key?.catchPaste(!self.reading && !self.byItself && (!self.brain.busy || self.brain.question != nil) && Handed.waiting(self.hand.board) != nil)       // never while the bird itself may be pasting
                     try? await Task.sleep(for: .milliseconds(350))
                 }
                 key?.catchPaste(false)
             }
         }.store(in: &bag)
-        $words.removeDuplicates().sink { [weak self] w in guard let self, self.listening, !self.reading else { return }; self.hand.heard(w) }.store(in: &bag)
+        $words.removeDuplicates().sink { [weak self] w in guard let self, self.listening, !self.reading, !self.byItself else { return }; self.hand.heard(w) }.store(in: &bag)
         $typing.removeDuplicates().sink { [weak self] on in if on { self?.hand.notice() } }.store(in: &bag)
         hand.$items.map(\.isEmpty).removeDuplicates().sink { [weak self] none in self?.objectWillChange.send(); self?.gaveTime(); if !none { self?.shown = true } }.store(in: &bag)
     }
