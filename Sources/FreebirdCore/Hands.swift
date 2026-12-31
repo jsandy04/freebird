@@ -207,6 +207,13 @@ public final class Hands: @unchecked Sendable {
         return out
     }
     public func item(_ i: Int?) -> Item? { i.flatMap { items[$0] } }
+    private static let pressable = Set(["button", "link", "tab", "menu button", "row"])
+    /// The names of everything that can be clicked on the last screen, in lowercase.
+    public var names: Set<String> { Set(items.values.filter { Self.pressable.contains($0.role) && !$0.label.isEmpty }.map { $0.label.lowercased() }) }
+    /// The one thing with this name. Nothing if there are two, since guessing could press the wrong one.
+    public func only(_ name: String) -> Int? { let f = items.filter { Self.pressable.contains($0.value.role) && $0.value.label.caseInsensitiveCompare(name) == .orderedSame }; return f.count == 1 ? f.first?.key : nil }
+    public func count(of name: String) -> Int { items.values.filter { $0.label.caseInsensitiveCompare(name) == .orderedSame }.count }
+    public var pageTitle: String { window().map { str($0, kAXTitleAttribute) } ?? "" }
     /// The place of the item that is selected, such as a file in Finder.
     public func selected() -> CGRect? { items.sorted { $0.key < $1.key }.first { ["row", "field", "file"].contains($0.value.role) && node($0.value.el).picked }?.value.frame }
     public func forgetScreen() { items = [:]; shot = nil }

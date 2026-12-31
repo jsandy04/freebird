@@ -83,19 +83,25 @@ public final class KnowHow: ObservableObject {
         let words = slug.components(separatedBy: "-")
         return slug.utf8.count <= slugLength && (2...5).contains(words.count) && words.allSatisfy(nameable) && !Safety.looksSecret(slug)
     }
+    /// What a step says to do, for the app to take it itself.
+    public enum Move: Equatable { case go(String), app(String), click(String), look, start, unnamed, other }
+    public static func move(_ step: String) -> Move {
+        for (f, make) in [(forms[1], Move.click), (forms[3], Move.go), (forms[4], Move.app)] as [((String, String), (String) -> Move)] where step.hasPrefix(f.0) && step.hasSuffix(f.1) { return make(String(step.dropFirst(f.0.count).dropLast(f.1.count))) }
+        if ["Open the app", "Open the website"].contains(step) { return .start }
+        if ["Check the control", "Open the item"].contains(step) { return .unnamed }
+        return ["Check the window", "Check the layout", "Search the current window", "Scroll down", "Scroll up"].contains(step) ? .look : .other
+    }
     public enum Result: String { case worked, failed, refused, empty, corrected }
     private static func warning(_ step: String, _ result: Result) -> String {
-        let why: String
         switch result {
-        case .empty: why = "nothing turned up"
-        case .refused: return "Avoid retrying a refused action. Respect their choice; a lesson is never a yes."
-        case .failed: why = "it didn't work"
-        case .corrected: why = "they corrected this"
-        case .worked: why = "a different route worked better"
+        case .empty: return "Not this way: \(step). Nothing turned up."
+        case .refused: return "Something was refused last time. Respect their choice; a lesson is never a yes."
+        case .failed: return "Not this way: \(step). It didn't work."
+        case .corrected: return "Not this way: \(step). They wanted it done differently."
+        case .worked: return "Not the old way: \(step). This one works better."
         }
-        return "Avoid repeating \"\(step)\" blindly: \(why)."
     }
-    private static let caution = "Avoid relying on old positions: the layout can change. Check the labels first."
+    private static let caution = "Things move. Check that each button is really there."
     private static func cautions(_ s: String, names: [String]) -> Bool {
         s == caution || s == warning("", .refused) || [Result.worked, .failed, .empty, .corrected].contains { r in
             let w = warning("|", r).components(separatedBy: "|"); return s.hasPrefix(w[0]) && s.hasSuffix(w[1]) && s.count > w[0].count + w[1].count && fits(String(s.dropFirst(w[0].count).dropLast(w[1].count)), names: names)
@@ -103,14 +109,16 @@ public final class KnowHow: ObservableObject {
     }
 
     public struct Run {
-        // Eight real operations, or a shorter route with a setback and a recovery.
+        // Six real operations, or a shorter route with a setback and a recovery. Writing one costs next to nothing.
         // Keep the end of a long job, not an unbounded transcript.
-        private static let long = 8, most = 48
-        fileprivate var trail: [(step: String, result: Result)] = []
+        private static let long = 6, most = 48
+        fileprivate struct Op { let step: String; var result: Result; var seen: Set<String> = [], page = "" }
+        fileprivate var trail: [Op] = []
         var used: Lesson?, outcome = "", finished = false, saved = false
         public init() {}
         public var names: [String] = []
-        public mutating func record(_ tool: String, label: String = "", result: Result) {
+        /// `seen` is what could be clicked just before, and `page` the title of the window then. They are only used to spot wrong turns.
+        public mutating func record(_ tool: String, label: String = "", result: Result, seen: Set<String> = [], page: String = "") {
             guard var step = actions[tool] else { return }
             switch tool {
             case "click", "double_click", "menu":
@@ -119,12 +127,24 @@ public final class KnowHow: ObservableObject {
             case "open_page": if let h = KnowHow.site(label, names: names) { step = "Go to \(h)" }
             default: break
             }
-            trail.append((step, result))
+            trail.append(Op(step: step, result: result, seen: seen, page: page))
+            if result == .worked, tool == "click", !page.isEmpty { spotDetour(label.lowercased()) }
             if trail.count > Self.most { trail.removeFirst() }
+        }
+        /// It clicked away to another page, and then clicked something that had been there all along. Everything between was a wrong turn.
+        private mutating func spotDetour(_ name: String) {
+            var start: Int?, after = trail.count - 1
+            for i in stride(from: trail.count - 2, through: 0, by: -1) {
+                if trail[i].step == "Check the window" { continue }
+                guard trail[i].step.hasPrefix("Click \"") || trail[i].step == "Check the control", trail[i].result == .worked, !trail[i].page.isEmpty, trail[i].page != trail[after].page else { break }
+                if trail[i].seen.contains(name) { start = i }
+                after = i
+            }
+            if let start { for i in start..<(trail.count - 1) { trail[i].result = .empty } }
         }
         mutating func correction(_ text: String) {
             guard let last = trail.last, text.range(of: #"(?i)\b(instead|wrong|i meant|not that|actually|should have|rather than)\b"#, options: .regularExpression) != nil else { return }
-            trail.append((last.step, .corrected))
+            trail.append(Op(step: last.step, result: .corrected))
             if trail.count > Self.most { trail.removeFirst() }
         }
         mutating func completed(_ tool: String, ok: Bool, reply: String) {
@@ -153,7 +173,8 @@ public final class KnowHow: ObservableObject {
         }
         var followed: Bool {
             guard let used else { return false }
-            var left = used.steps[...]
+            // How it got to the starting point doesn't matter.
+            var left = used.steps.filter { !vague.contains($0) }[...]
             for item in trail where item.result == .worked && item.step == left.first { left = left.dropFirst() }
             return left.isEmpty
         }

@@ -42,7 +42,11 @@ Task { @MainActor in
                 Task { try? await Task.sleep(for: .seconds(s)); print(at(), "* \(line)"); brain.hear(w[0] == "@stop" ? "stop" : w[2]) }
                 continue
             }
-            if line == "--meet" { brain.getToKnowHer() } else { brain.hear(line) }
+            // "%file.wav rough words" is said out loud: a recording, and what the Mac made of it.
+            if line.hasPrefix("%"), let sp = line.firstIndex(of: " ") {
+                let from = URL(fileURLWithPath: String(line[line.index(after: line.startIndex)..<sp])), copy = FileManager.default.temporaryDirectory.appending(path: "bird-\(UUID().uuidString).wav"); try? FileManager.default.copyItem(at: from, to: copy)
+                try? await brain.connect(); brain.hear(String(line[line.index(after: sp)...]), tape: copy)
+            } else if line == "--meet" { brain.getToKnowHer() } else { brain.hear(line) }
             while brain.busy && Date().timeIntervalSince(t0) < limit { try? await Task.sleep(for: .milliseconds(50)) }
             print(at(), "=> \(brain.phase): \(brain.saying)")
             print("tokens \(brain.lastTokens)")
@@ -188,6 +192,9 @@ Task { @MainActor in
         let small = dir.appending(path: "stop.wav"); try? Data([1]).write(to: small); brain.hear("stop", tape: small); expect(!FileManager.default.fileExists(atPath: small.path), "a recording that isn't needed is deleted right away")
         brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count; try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
         expect(!FileManager.default.fileExists(atPath: off.path) && seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+
+        let mid = dir.appending(path: "mid.wav"); try? Data(repeating: 1, count: 555).write(to: mid); brain.startFresh(); brain.hear("Tidy my folder"); await pause(1.6); brain.hear("Not the Chevron ones", tape: mid); await pause(0.9)
+        expect(last("STEER ").contains("Siobhan Hendricks") && !last("STEER ").contains("Go by the recording") && !FileManager.default.fileExists(atPath: mid.path), "speaking up while the lighter one works: it gets the right words, not a recording it can't hear"); await finish()
 
         // Who does the job: the capable one decides, and does it itself whenever there is doubt
         brain.startFresh(); brain.hear("Give me some advice about this offer"); await finish(); expect(last("MODEL ") == "MODEL " + brain.model, "a job that takes judgment goes to the most capable model")

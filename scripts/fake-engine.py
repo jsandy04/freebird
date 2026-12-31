@@ -117,7 +117,7 @@ for line in sys.stdin:
     if k == 'thread/start' and p.get('model') == 'gpt-6-luna' and os.path.exists(os.environ['FAKE_LOG'] + '.no-luna'): rec('NOT OFFERED'); out({'id': i, 'error': {'code': -32600, 'message': 'model not offered on this plan'}}); continue
     r = {}
     if k == 'config/read': r = {'config': {}}
-    elif k == 'model/list': r = {'data': [{'id': 'gpt-6.3-astra', 'inputModalities': ['text', 'image', 'audio']}]}
+    elif k == 'model/list': r = {'data': [{'id': 'gpt-6.3-astra', 'isDefault': True, 'inputModalities': ['text', 'image', 'audio']}, {'id': 'gpt-6.1-terra', 'inputModalities': ['text', 'image']}, {'id': 'gpt-6.2-sol', 'inputModalities': ['text', 'image']}]}
     elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
     elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': used[0], 'resetsAt': time.time() - 20}, 'secondary': {'usedPercent': 10}}}
     elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; scribes.add(r['thread']['id']) if 'first moment of a helper' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
