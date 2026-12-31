@@ -20,6 +20,10 @@ public enum Patience {
         if before.range(of: #"(?i)\b(when|once|after|until|till|if|before|say|says|said|saying|think|the|is|was|get|gets|getting|be)$"#, options: .regularExpression) != nil { return nil }
         return before
     }
+    /// In a quiet room the recognizer sometimes hears a lone period. That isn't anyone talking.
+    public static func real(_ heard: String) -> String { heard.contains { $0.isLetter || $0.isNumber } ? heard : "" }
+    /// Time to read something in no hurry, about two words a second plus a moment to find it.
+    public static func reading(_ s: String) -> Double { min(40, 4 + Double(s.split(whereSeparator: \.isWhitespace).count) / 2) }
     public static func seconds(heard: String, yesNo: Bool, gettingToKnow: Bool, untilDone: Bool = false) -> Double {
         let t = heard.trimmingCharacters(in: .whitespacesAndNewlines)
         if !t.isEmpty, finished(t, untilDone: untilDone) != nil { return 1.1 }
@@ -28,7 +32,8 @@ public enum Patience {
         if yesNo, Safety.answer(t) != .other { return 1.4 }
         if Safety.isStop(t) { return 0.7 }
         let last = t.lowercased().components(separatedBy: CharacterSet.letters.union(.init(charactersIn: "'’")).inverted).last { !$0.isEmpty }?.replacingOccurrences(of: "’", with: "'") ?? ""
-        if hanging.contains(last) || t.hasSuffix(",") || t.hasSuffix("…") { return 10 }
+        let whole = last == "me" && t.range(of: #"(?i)\b(let|lemme|help|tell|show|give) me\W*$"#, options: .regularExpression) == nil       // "that works for me" is finished, "let me" isn't
+        if hanging.contains(last) && !whole || t.hasSuffix(",") || t.hasSuffix("…") { return 10 }
         return gettingToKnow ? 6.5 : 4.5
     }
 }

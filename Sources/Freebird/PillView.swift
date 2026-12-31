@@ -114,7 +114,7 @@ struct PillView: View {
                 Spacer(minLength: 0)
                 battery
                 speakerButton
-                if brain.busy || [.thinking, .working, .asking].contains(brain.phase) || making { stopButton } else if !desk.listening { closeButton }
+                if brain.busy || [.thinking, .working, .asking].contains(brain.phase) || making { stopButton } else if !live { closeButton }
             }
             // A long request gets the whole width, written out in full.
             if let s = under, s.count > 60 { Text(s).font(.system(size: 14)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
@@ -139,8 +139,8 @@ struct PillView: View {
     // MARK: What it says
 
     private var headline: String {
-        if making, !desk.listening { return "Making \(brain.studio.job?.title ?? "it")" }
-        if desk.listening { return desk.hearing ? "I'm listening" : "One second…" }
+        if making, !live { return "Making \(brain.studio.job?.title ?? "it")" }
+        if live { return desk.hearing ? "I'm listening" : "One second…" }
         switch brain.phase {
         case .thinking: return "One moment"
         case .working: return brain.inBackground ? "Working in the background" : appName.map { "Working in \($0)" } ?? "Working on it"
@@ -150,34 +150,44 @@ struct PillView: View {
         case .resting: return desk.news != nil && desk.note == nil ? "I just got better!" : desk.pickUp != nil ? "Welcome back" : desk.showPlan ? "Here's what's left" : desk.typing ? "Type to me" : "Hi there"
         }
     }
+    /// They are talking, or about to. Not when it only listens quietly while they read its question.
+    private var live: Bool { desk.listening && !desk.reading }
+    /// What it said last, kept in view while they answer.
+    private var lastSaid: String? { brain.question?.text ?? ([.done, .trouble].contains(brain.phase) && !brain.saying.isEmpty ? brain.saying : nil) }
     /// The designer is at work and nothing else is going on.
     private var making: Bool { brain.studio.job != nil && [.done, .resting].contains(brain.phase) && desk.note == nil }
     /// It finished by asking something, so it is waiting on them.
     private var asksBack: Bool { brain.phase == .done && brain.studio.ready == nil && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
     private var under: String? {
-        if desk.listening { return !desk.hearing ? "Getting my ears ready." : desk.waitForDone ? "I'll wait until you say “I'm done.”" : "Take your time. Pausing is fine." }
+        if live { return !desk.hearing ? "Getting my ears ready." : desk.waitForDone ? "I'll wait until you say “I'm done.”" : "Take your time. Pausing is fine." }
         return brain.asked.isEmpty || brain.phase == .resting ? nil : "“\(brain.asked)”"
     }
     @ViewBuilder private var content: some View {
-        if desk.listening {
+        if live {
+            // What they are answering stays right above their words.
+            if let s = lastSaid {
+                HStack(spacing: 11) { RoundedRectangle(cornerRadius: 1.5).fill(Look.line).frame(width: 3); Text(Speaker.spoken(s)).font(.system(size: 16)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true) }.fixedSize(horizontal: false, vertical: true)
+            }
             Waveform(levels: desk.wave, color: Look.listen).frame(height: 44)
             heard
             if desk.holdingKey {
                 Text("Keep holding. Let go when you're done.").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.soft)
             } else { doneButton }
-        } else if let n = desk.note { say(n) } else if brain.phase == .resting, let n = desk.news { say(n) } else if let q = brain.question {
+        } else if let n = desk.note, brain.question == nil, !asksBack { say(n) } else if brain.phase == .resting, let n = desk.news { say(n) } else if let q = brain.question {
             say(q.text)
+            if let n = desk.note { aside(n) }
             if !q.press.isEmpty, q.press != "quit" { Text("If you say yes, I'll press “\(q.press)”.").font(.system(size: 14)).foregroundStyle(Look.soft) }
             HStack(spacing: 12) {
                 if q.theirPart {
-                    big("I did it", Look.ask, filled: true) { brain.answer("done") }
-                    big("I need help", Look.ask, filled: false) { brain.answer("I need help with this") }
+                    big("I did it", Look.ask, filled: true) { desk.press("done") }
+                    big("I need help", Look.ask, filled: false) { desk.press("I need help with this") }
                 } else {
-                    big("Yes, go ahead", Look.ask, filled: true) { brain.answer("yes") }
-                    big("No", Look.ask, filled: false) { brain.answer("no") }
+                    big("Yes, go ahead", Look.ask, filled: true) { desk.press("yes") }
+                    big("No", Look.ask, filled: false) { desk.press("no") }
                 }
             }
-            if q.offersAll { big("Yes, to all my apps", Look.ask, filled: false) { brain.answer("yes to all") } }
+            if q.offersAll { big("Yes, to all my apps", Look.ask, filled: false) { desk.press("yes to all") } }
+            if desk.reading { noHurry }
         } else if let p = desk.pickUp {
             say(p)
             HStack(spacing: 12) {
@@ -191,9 +201,21 @@ struct PillView: View {
             progress
         } else if brain.phase == .done || brain.phase == .trouble {
             say(brain.saying)
-            turn
+            if let n = desk.note { aside(n) }
+            if desk.reading { noHurry } else { HStack(alignment: .firstTextBaseline) { turn; Spacer(minLength: 8); earlier } }
             if brain.putBackable > 0 { big("Put it all back", Look.calm, filled: false) { brain.putBack() } }
         }
+    }
+    /// A small message from the app that never takes the place of a question.
+    private func aside(_ s: String) -> some View { Text(s).font(.system(size: 14)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
+    private var noHurry: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "mic.fill").font(.system(size: 14)).foregroundStyle(Look.listen).symbolEffect(.pulse, isActive: !still)
+            Text("Take your time reading. I'm listening whenever you're ready.").font(.system(size: 14, weight: .medium)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private var earlier: some View {
+        Button { desk.openTalk?() } label: { Text("Earlier").font(.system(size: 14, weight: .medium)).foregroundStyle(Look.calm).contentShape(Rectangle()) }.buttonStyle(.plain).help("Read back what we said").accessibilityLabel("Read back what we said")
     }
     /// Her words as she says them. The newest few are still being worked out, so they are lighter.
     private var heard: some View {
@@ -259,7 +281,7 @@ struct PillView: View {
     /// The page itself, appearing and getting better while they watch.
     @ViewBuilder private var studio: some View {
         let j = brain.studio.job, r = brain.studio.ready
-        if let i = j?.preview ?? r?.preview, !desk.listening {
+        if let i = j?.preview ?? r?.preview, !live {
             let k = min(420 / max(1, i.size.width), 270 / max(1, i.size.height))        // the frame hugs the page
             Button { if let f = r?.made.file { desk.openFile(f) } } label: {
                 Image(nsImage: i).resizable().interpolation(.high).frame(width: i.size.width * k, height: i.size.height * k)
@@ -276,7 +298,7 @@ struct PillView: View {
                     Text("\(j.stage). This takes a minute or two, and you can ask me other things.").font(.system(size: 13)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
                 }
             }
-        } else if let r, brain.phase == .done, !desk.listening {
+        } else if let r, brain.phase == .done, !live {
             HStack(spacing: 12) {
                 big("Open it", Look.calm, filled: true) { desk.openFile(r.made.file) }
                 big("Change something", Look.calm, filled: false) { if desk.mostlyTypes { desk.startTyping() } else { desk.tapOrb() } }
@@ -336,15 +358,15 @@ struct PillView: View {
 
     // MARK: Controls
 
-    private var color: Color { desk.listening ? Look.listen : brain.phase == .asking || brain.phase == .trouble || asksBack && !making ? Look.ask : Look.calm }
+    private var color: Color { live ? Look.listen : brain.phase == .asking || brain.phase == .trouble || asksBack && !making ? Look.ask : Look.calm }
     private func orb(_ d: CGFloat) -> some View {
         Button { desk.tapOrb() } label: {
             ZStack {
                 Circle().fill(color)
-                if desk.listening { bars(d) } else if let i = appIcon, brain.phase == .working { Image(nsImage: i).resizable().frame(width: d * 0.78, height: d * 0.78) }
+                if live { bars(d) } else if let i = appIcon, brain.phase == .working { Image(nsImage: i).resizable().frame(width: d * 0.78, height: d * 0.78) }
                 else { Image(systemName: symbol).font(.system(size: d * 0.4, weight: .semibold)).foregroundStyle(Look.onAccent) }
             }.frame(width: d, height: d).contentShape(Circle())
-        }.buttonStyle(.plain).accessibilityLabel(desk.listening ? "Done talking" : "Talk")
+        }.buttonStyle(.plain).accessibilityLabel(live ? "Done talking" : "Talk")
     }
     private var symbol: String {
         switch brain.phase {
@@ -396,7 +418,7 @@ struct PillView: View {
             Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Look.soft).frame(width: 34, height: 34).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Close")
     }
-    private func close() { desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
+    private func close() { desk.micOff(); desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     private var typeBox: some View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(hint, text: $draft, axis: .vertical)
@@ -418,7 +440,7 @@ struct PillView: View {
     }
     private func send() { let t = draft; draft = ""; focused = false; desk.type(t) }
     private var hint: String {
-        if desk.listening { return "or start typing" }
+        if live { return "or start typing" }
         switch brain.phase {
         case .asking: return "or type your answer"
         case .working, .thinking: return "Add something, or type stop"

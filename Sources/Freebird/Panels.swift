@@ -74,6 +74,29 @@ struct MemoryView: View {
     }
 }
 
+/// What was said lately, so nothing is gone just because the card moved on.
+struct TalkView: View {
+    let lines: [Memory.Line]
+    var body: some View {
+        ScrollViewReader { r in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("What we said").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
+                    if lines.isEmpty { Text("Nothing yet.").font(.system(size: 17)).foregroundStyle(Look.ink) }
+                    ForEach(Array(lines.enumerated()), id: \.element.id) { i, l in
+                        if i == 0 || lines[i - 1].day != l.day { Text(l.day).font(.system(size: 15, weight: .semibold)).foregroundStyle(Look.calm) }
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !l.asked.isEmpty { Text("You, \(l.time)").font(.system(size: 13)).foregroundStyle(Look.soft); Text(l.asked).font(.system(size: 16)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
+                            Text("Freebird").font(.system(size: 13)).foregroundStyle(Look.soft)
+                            Text(l.said).font(.system(size: 17)).lineSpacing(3).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+                        }.textSelection(.enabled).id(l.id)
+                    }
+                }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
+            }.onAppear { if let l = lines.last { r.scrollTo(l.id, anchor: .bottom) } }
+        }.background(Look.paper).frame(minWidth: 480, minHeight: 460)
+    }
+}
+
 /// What ChatGPT knows, with a checkbox by each. Nothing is saved until they click.
 struct OfferView: View {
     let offers: [Brain.Offer]

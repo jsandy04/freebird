@@ -152,6 +152,13 @@ func selfCheck() -> Bool {
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
     expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
+    // Time to read, and a way back to what was said
+    expect(Patience.real(".").isEmpty && Patience.real(" … ").isEmpty && Patience.real("ok.") == "ok." && Patience.real("2").count == 1, "a quiet room isn't an answer")
+    expect(Patience.seconds(heard: "Thursday works better for me.", yesNo: false, gettingToKnow: false) < 5 && Patience.seconds(heard: "okay let me", yesNo: false, gettingToKnow: false) == 10, "knows \"works for me\" is finished and \"let me\" isn't")
+    expect(Patience.reading("Which day works for you?") >= 6 && Patience.reading(String(repeating: "word ", count: 40)) == 24 && Patience.reading(String(repeating: "word ", count: 400)) == 40, "allows plenty of time to read")
+    let talkAt = FileManager.default.temporaryDirectory.appending(path: "bird-talk-\(UUID().uuidString)"), tm = Memory(folder: talkAt); tm.log(asked: "Find **that** email", result: "Found it.\nWant me to open it?", did: ["Looking"]); tm.log(asked: "Yes", result: "It's open.")
+    let said = tm.talk(); expect(said.count == 2 && said[0].asked == "Find **that** email" && said[0].said == "Found it. Want me to open it?" && said[1].said == "It's open." && !said[0].time.isEmpty && !said[0].day.isEmpty, "can read back what was said"); try? FileManager.default.removeItem(at: talkAt)
+
     // The one message that goes out on the strength of a button they clicked
     let q = Brain.chatGPTQuestion
     expect(Brain.isTheQuestion(q, app: "com.openai.codex", host: "") && Brain.isTheQuestion(q + " ", app: "com.google.Chrome", host: "chatgpt.com"), "asking ChatGPT what it knows goes through")

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 (December 30, 2026)
+
+- Time to read. When it asks you something, the question stays on the card, full size, while it listens quietly. Before, the question disappeared as soon as the microphone came on, and if the voice couldn't play, that was right away.
+- Your words show up under the question once you start talking. If you take a long time, the microphone turns itself off and the question stays, with how to answer it. Nothing covers it up.
+- Silence is never taken for an answer. In a quiet room it could "hear" a period and act on it.
+- "What we said" in the menu, and "Earlier" on the card, read back the last few days.
+- Longer messages from the app stay up longer.
+- Answers faster when you end with "me", as in "that works for me".
+- The Update button works even if the typing box is open.
+
 ## 0.2.3 (December 30, 2026)
 
 - Ask "are there any updates?" or "what version are you?" and it checks and tells you, without using your plan. If there's a newer one, it switches right then.

@@ -46,6 +46,7 @@ def job(t, th, text):
         N = lambda f, k='about', p=False: {'fact': f, 'kind': k, 'personal': p}
         tool(t, th, 'offer_notes', {'notes': [N('Sells homes in Tucson'), N('sells homes in tucson'), N('Goes by Ana'), N('Social security number is 123-45-6789'), N('Likes short emails', 'preferences'), N('Sees a heart doctor in March', 'about', True)]}); rec('OFFER ' + results[-1][:200])
         say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
+    if 'WHICH DAY' in text: say(t, th, 'I found two openings on your calendar this week. Which day works better, Thursday or Friday?'); return end(t, th)
     if 'BLANK' in text: return end(t, th)
     if 'EMPTY PROMISE' in text: say(t, th, "Sure, I'll organize that folder for you."); return end(t, th)
     if 'ended your turn without doing anything' in text: tool(t, th, 'find_files', {**look, 'title': 'Really doing it'}); say(t, th, 'It is all organized.'); return end(t, th)

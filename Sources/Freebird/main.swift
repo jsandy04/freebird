@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var desk: Desk!, panel: PillPanel!, item: NSStatusItem!
     let stage = Stage()
     private var lastPlace = Date.distantPast
-    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?
+    var yours: NSWindow?, setup: NSWindow?, notes: NSWindow?, offer: NSWindow?, talk: NSWindow?
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             desk.brain.log = { print(String(format: "%6.1fs ", Date().timeIntervalSince(start)) + $0) }
         }
         desk.brain.onOffer = { [weak self] in self?.showOffer($0) }
+        desk.openTalk = { [weak self] in self?.openTalk() }
         desk.brain.watchFront()
         keeper = Keeper(desk: desk, busy: { [weak self] in
             guard let self else { return true }
@@ -71,7 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let k = CommandLine.arguments.firstIndex(of: "--keys"), k + 1 < CommandLine.arguments.count { desk.pretendToPress(CommandLine.arguments[k + 1].split(separator: ",").compactMap { Double($0) }) }
             desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         }
-        if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { desk.type(CommandLine.arguments[i + 1]) }
+        if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count { desk.pretendToAnswer(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
+        if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { let t = CommandLine.arguments[i + 1]; if CommandLine.arguments.contains("--answer") { desk.brain.hear(t) } else { desk.type(t) } }      // as if said out loud, or as if typed
         // Clicking in the box, or clicking away from it, counts too.
         for (n, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
             NotificationCenter.default.addObserver(forName: n, object: panel, queue: .main) { [weak self] _ in
@@ -144,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let e = desk.brain.energy {
             let i = NSMenuItem(title: "ChatGPT plan: \(e.left)% left right now, \(e.weekLeft)% this week", action: nil, keyEquivalent: ""); i.isEnabled = false; m.addItem(i); m.addItem(.separator())
         }
-        add(m, "Type to me", #selector(typeInstead)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
+        add(m, "Type to me", #selector(typeInstead)); add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
         add(m, "Wait until I say “I'm done”", #selector(toggleDone)).state = desk.waitForDone ? .on : .off
         add(m, "Use my apps without asking", #selector(toggleApps)).state = desk.brain.usesAnyApp ? .on : .off
@@ -198,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleLogin() { if SMAppService.mainApp.status == .enabled { try? SMAppService.mainApp.unregister() } else { try? SMAppService.mainApp.register() } }
     @objc func pressToggle() { desk.toggle() }
     @objc func quit() { NSApp.terminate(nil) }
+    @objc func openTalk() { talk?.close(); talk = window("What we said", TalkView(lines: desk.brain.memory.talk())) }
     @objc func openNotes() { notes?.close(); notes = window("What I remember", MemoryView(memory: desk.brain.memory) { [weak self] in guard let self else { return }; self.notes?.close(); self.desk.shown = true; self.desk.note = nil; self.desk.brain.bringOver() }) }
     private func showOffer(_ o: [Brain.Offer]) {
         offer?.close()

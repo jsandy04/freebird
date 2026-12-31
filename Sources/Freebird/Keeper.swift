@@ -24,7 +24,7 @@ final class Keeper {
         return "Freebird \(Self.version). " + (failed ? "Last checked " : "The newest, checked ") + f.string(from: c).replacingOccurrences(of: "Today", with: "today").replacingOccurrences(of: "Yesterday", with: "yesterday")
     }
     /// The button on the card and in the menu.
-    func updateNow() { guard ready != nil else { now(); return }; desk.note = "I'll be right back, a little better."; desk.shown = true; Task { try? await Task.sleep(for: .seconds(1.2)); if !busy() { switchOver() } else { desk.note = "I'll do it as soon as we finish this."; asked = true } } }
+    func updateNow() { guard ready != nil else { now(); return }; if !desk.draftWaiting { desk.typing = false }; desk.note = "I'll be right back, a little better."; desk.shown = true; Task { try? await Task.sleep(for: .seconds(1.2)); if !busy() { switchOver() } else { desk.note = "I'll do it as soon as we finish this."; asked = true } } }
 
     /// Answers out loud, and goes ahead if there is one, since they asked.
     private func answer(_ asking: String) {
@@ -89,5 +89,5 @@ final class Keeper {
         } catch { ready = nil; Report.note("update: \(error.localizedDescription)") }
     }
     /// From the menu.
-    func now() { asked = true; desk.note = "Let me look for a newer version."; desk.shown = true; Task { if ready == nil { await look() }; if ready != nil { desk.note = "Found one! I'll be right back."; try? await Task.sleep(for: .seconds(2)); if !busy() { switchOver() } } } }
+    func now() { asked = true; if !desk.draftWaiting { desk.typing = false }; desk.note = "Let me look for a newer version."; desk.shown = true; Task { if ready == nil { await look() }; if ready != nil { desk.note = "Found one! I'll be right back."; try? await Task.sleep(for: .seconds(2)); if !busy() { switchOver() } } } }
 }

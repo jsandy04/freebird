@@ -89,6 +89,23 @@ public final class Memory {
         let days = ((try? fm.contentsOfDirectory(atPath: folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.map { String($0.dropLast(3)) }.sorted(by: >)
         return "Nothing from that day." + (days.isEmpty ? "" : " They used you on: " + days.prefix(12).joined(separator: ", ") + ".")
     }
+    public struct Line: Identifiable, Equatable {
+        public let id = UUID(), day: String, time: String, asked: String, said: String
+        public init(day: String, time: String, asked: String, said: String) { self.day = day; self.time = time; self.asked = asked; self.said = said }
+    }
+    /// What was said on the last few days they talked, oldest first, for reading back.
+    public func talk(days: Int = 3) -> [Line] {
+        let all = ((try? fm.contentsOfDirectory(atPath: folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.sorted().suffix(days)
+        return all.flatMap { f -> [Line] in
+            var day = "", time = "", asked = "", out: [Line] = []
+            for l in read("journal/" + f).components(separatedBy: "\n") {
+                if l.hasPrefix("# ") { day = String(l.dropFirst(2)) }
+                else if l.hasPrefix("**"), let e = l.range(of: "** ", range: l.index(l.startIndex, offsetBy: 2)..<l.endIndex) { time = String(l[l.index(l.startIndex, offsetBy: 2)..<e.lowerBound]); asked = String(l[e.upperBound...]) }
+                else if l.hasPrefix("→ ") { out.append(.init(day: day, time: time, asked: asked, said: String(l.dropFirst(2)))) }
+            }
+            return out
+        }
+    }
     /// Someone asked to be waited for. That is a setting the app has now, and as a note it only makes the helper go silent.
     public func takeWaitRule() -> Bool {
         var found = false
