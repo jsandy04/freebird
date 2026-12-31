@@ -34,6 +34,12 @@ final class Desk: ObservableObject {
     /// When they last did anything with it, and whether there are words waiting in the box.
     var lastUsed = Date.distantPast
     @Published var draftWaiting = false
+    /// A reminder, a brief, or something found on the side, waiting to be read.
+    @Published var arrived: Arrival?
+    var incoming: [Arrival] = [], handing: Task<Void, Never>?, connectWatch: Task<Void, Never>?
+    @Published var connecting: String?
+    /// An account worth connecting, offered under an answer it would have made quicker.
+    @Published var suggested: Connections.Known?
     @Published var pickUp: String?          // yesterday's work, offered once a day
     @Published var keyChoice: HotKey.Choice { didSet { store.set(keyChoice.rawValue, forKey: "key"); if !key.use(keyChoice) { note = "Another app is already using \(keyChoice.label). Pick different ones in Settings." } } }
     @Published var talksBack: Bool { didSet { store.set(talksBack, forKey: "talksBack"); speaker.isOn = talksBack; if !talksBack { speaker.stop(); chatVoice?.close() } } }
@@ -184,7 +190,7 @@ final class Desk: ObservableObject {
     /// A button that says something for them. The same as if they had said it.
     func reply(_ t: String) { micOff(); speaker.stop(); clear(); lastUsed = Date(); speaker.getReady(); brain.hear(t) }
     /// Takes the small things off the card, because something new is starting.
-    private func clear() { note = nil; news = nil; pickUp = nil; idea = nil; showPlan = false; typing = false; tucked = nil }
+    private func clear() { suggested = nil; note = nil; news = nil; pickUp = nil; idea = nil; showPlan = false; typing = false; tucked = nil }
     private var askedSomething: Bool { brain.question != nil || brain.phase == .done && Quick.asks(brain.saying) }
 
     // MARK: Ideas
@@ -221,7 +227,7 @@ final class Desk: ObservableObject {
     // MARK: Big or small
 
     /// It can't go on without them, or something went wrong. The small card opens for these by itself, and goes back after.
-    var needsThem: Bool { brain.question != nil || asksBack || brain.phase == .trouble || pickUp != nil || showPlan || askingMac || needsSetup }
+    var needsThem: Bool { arrived != nil || brain.question != nil || asksBack || brain.phase == .trouble || pickUp != nil || showPlan || askingMac || needsSetup }
     private var need: String { brain.question.map { "\($0.shown.timeIntervalSinceReferenceDate)" } ?? pickUp ?? brain.saying }
     var open: Bool { !compact || typing || draftWaiting && tucked == nil || needsThem && tucked != need }
     /// The tab on top of the card.

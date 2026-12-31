@@ -84,7 +84,7 @@ struct PillView: View {
 
     private static let radius: CGFloat = 30, wide: CGFloat = 500, narrow: CGFloat = 430
     /// Nothing going on, so it is only the row to talk or type in. The rest of the card grows on top of that row, which never moves.
-    private var idle: Bool { brain.phase == .resting && !desk.listening && !desk.gotIt && desk.note == nil && desk.pickUp == nil && !desk.showPlan && desk.news == nil && brain.studio.job == nil && brain.studio.ready == nil }
+    private var idle: Bool { brain.phase == .resting && !desk.listening && !desk.gotIt && desk.note == nil && desk.pickUp == nil && desk.arrived == nil && !desk.showPlan && desk.news == nil && brain.studio.job == nil && brain.studio.ready == nil }
 
     var body: some View {
         let t = desk.turn, open = desk.open, small = !open, plain = t.side == .nobody || idle
@@ -255,8 +255,11 @@ struct PillView: View {
         }
     }
     @ViewBuilder private var content: some View {
-        if let q = brain.question {
+        if let a = desk.arrived, brain.question == nil {
+            ArrivalView(a: a, desk: desk)
+        } else if let q = brain.question {
             say(q.text)
+            if !q.detail.isEmpty { Page(text: q.detail) }       // exactly what would go out
             answers(q)
         } else if let p = desk.pickUp {
             say(p)
@@ -274,6 +277,10 @@ struct PillView: View {
                 if desk.wantsYesOrNo { pair("Yes", "No", .filled(Look.yours, Look.night)) { desk.reply($0 ? "Yes, please." : "No, thank you.") } }
                 if brain.phase == .trouble, !desk.allUsedUp, !desk.needsSetup, !brain.asked.isEmpty { Big("Try that again") { desk.reply(brain.asked) } }
                 if brain.putBackable > 0 { Big("Put it all back", .outline) { brain.putBack() } }
+                if let k = desk.suggested, brain.phase == .done {
+                    aside("I can do this much faster if you connect \(k.name).")
+                    pair("Connect \(k.name)", "Not now", .filled(Look.calm, Look.onAccent)) { if $0 { desk.connect(k) } else { desk.suggested = nil } }
+                }
             }
         }
     }
@@ -281,6 +288,7 @@ struct PillView: View {
     @ViewBuilder private func answers(_ q: Brain.Question) -> some View {
         let gold = Big.Kind.filled(Look.yours, Look.night), named = !q.press.isEmpty && q.press != "quit"
         if q.theirPart { pair("I did it", "I need help", gold) { desk.press($0 ? "done" : "I need help with this") } }
+        else if !q.detail.isEmpty { pair(q.press == "Yes" ? "Yes, go ahead" : "Yes, \(q.press.lowercased()) it", "No, don't", gold) { desk.press($0 ? "yes" : "no") } }
         else if named, q.press.count <= 14 { pair("Yes, press “\(q.press)”", "No, don't", gold) { desk.press($0 ? "yes" : "no") } }
         else {
             if named { aside("If you say yes, I'll press “\(q.press)”.") }
@@ -487,7 +495,7 @@ struct PillView: View {
                 .background(quiet ? Look.mic.opacity(0.22) : Look.mic, in: Capsule()).contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityLabel(on ? "I'm done talking" : "Talk")
     }
-    private func close() { desk.micOff(); desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
+    private func close() { if desk.arrived != nil { desk.gotArrival(); return }; desk.micOff(); desk.news = nil; desk.showPlan = false; desk.note = nil; desk.typing = false; desk.pickUp = nil; desk.speaker.stop(); brain.rest() }
     /// At rest and untouched, the box also says how to talk without clicking anything.
     private var invites: Bool { idle && draft.isEmpty && !desk.wantsKeyboard }
     private var typeBox: some View {

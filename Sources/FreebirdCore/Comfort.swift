@@ -11,7 +11,9 @@ public enum Comfort {
         get { Size(rawValue: UserDefaults.standard.integer(forKey: "comfortSize")) ?? .normal }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "comfortSize") }
     }
-    static let readers = Set(["com.apple.Preview", "com.adobe.Reader", "com.adobe.Acrobat.Pro"])
+    /// The key that fits a whole page in the window, which is different in each.
+    static let fitKey = ["com.apple.Preview": "cmd+9", "com.adobe.Reader": "cmd+0", "com.adobe.Acrobat.Pro": "cmd+0", "com.adobe.Acrobat": "cmd+0"]
+    static var readers: Set<String> { Set(fitKey.keys) }
     static let browsers = Set(["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "org.mozilla.firefox", "company.thebrowser.Browser"])
 
     /// Where a window should go, or nil to leave it alone. Someone who arranged their windows on purpose shouldn't find them moved:

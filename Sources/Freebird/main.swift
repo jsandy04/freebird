@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         desk.brain.onOffer = { [weak self] in self?.showOffer($0) }
         desk.openTalk = { [weak self] in self?.openTalk() }
+        desk.watchTheClock()
         desk.brain.watchFront()
         keeper = Keeper(desk: desk, busy: { [weak self] in
             guard let self else { return true }
@@ -130,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !stage.isOn, let w = item.button?.window?.frame else { return }
         let times = UserDefaults.standard.integer(forKey: "putAway"); UserDefaults.standard.set(times + 1, forKey: "putAway")
         let from = CGPoint(x: panel.frame.maxX - 28 - 34 - 23, y: panel.frame.maxY - 38 - 5), to = CGPoint(x: w.midX, y: w.minY - 34)
-        Task { await stage.flyOff(from: from, to: to, saying: times < 3 ? "I'm up here by the clock. Click me when you want me back." : "") }
+        Task { await stage.flyOff(from: from, to: to, saying: times < 3 ? "I'm up here. Click me to come back." : "") }
     }
     private func refresh() {
         if desk.shown != panel.isVisible { if desk.shown { if !stage.isOn { stage.show(nil) }; panel.orderFrontRegardless() } else { panel.orderOut(nil); flyUp() } }

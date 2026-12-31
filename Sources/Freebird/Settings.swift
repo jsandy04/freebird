@@ -6,9 +6,9 @@ import FreebirdCore
 /// Everything that can be changed, in one window, a little at a time. The bird sits on whichever part is open.
 struct SettingsView: View {
     enum Part: String, CaseIterable, Identifiable {
-        case talking = "Talk or type", voice = "My voice", memory = "What I remember", mac = "On this Mac", help = "Updates and help"
+        case talking = "Talk or type", voice = "My voice", accounts = "Connections", schedule = "On a schedule", memory = "What I remember", mac = "On this Mac", help = "Updates and help"
         var id: String { rawValue }
-        var icon: String { switch self { case .talking: return "bubble.left.fill"; case .voice: return "speaker.wave.2.fill"; case .memory: return "heart.text.square.fill"; case .mac: return "macbook"; case .help: return "lifepreserver.fill" } }
+        var icon: String { switch self { case .talking: return "bubble.left.fill"; case .voice: return "speaker.wave.2.fill"; case .accounts: return "link"; case .schedule: return "clock.fill"; case .memory: return "heart.text.square.fill"; case .mac: return "macbook"; case .help: return "lifepreserver.fill" } }
     }
     /// What the window can do that isn't the desk's business.
     struct Levers {
@@ -20,6 +20,7 @@ struct SettingsView: View {
     @ObservedObject var desk: Desk
     let levers: Levers
     @State var part = Part.talking
+    @State private var comfort = Comfort.size
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -71,10 +72,17 @@ struct SettingsView: View {
             title("My voice", "Click one to hear it.")
             VoicePicker(desk: desk)
         case .memory: EmptyView()
+        case .accounts: ConnectionsPage(desk: desk, links: desk.brain.connections)
+        case .schedule: SchedulePage(desk: desk, list: desk.brain.routines)
         case .mac:
             title("On this Mac", "What I do without being asked.")
             VStack(alignment: .leading, spacing: 0) {
                 toggle("Use my apps without asking each time", "I still ask before I send, buy or delete anything.", Binding(get: { desk.brain.usesAnyApp }, set: { desk.brain.usesAnyApp = $0 }))
+                rule
+                VStack(alignment: .leading, spacing: 12) {
+                    heading("How big should things be when I open them?", "Websites get bigger. PDFs always fit the window.")
+                    Picker("", selection: $comfort) { ForEach(Comfort.Size.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(maxWidth: 340).onChange(of: comfort) { _, s in Comfort.size = s }
+                }
                 rule
                 toggle("Give me an idea now and then", "One small thing you could ask for, when nothing else is going on.", $desk.offersIdeas)
                 rule
@@ -119,7 +127,7 @@ struct SettingsView: View {
 }
 
 /// An on and off switch that also says On or Off, and keeps its color when the window isn't in front.
-private struct Switch: ToggleStyle {
+struct Switch: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration c: Configuration) -> some View {
         Button { c.isOn.toggle() } label: {

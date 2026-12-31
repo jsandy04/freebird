@@ -4,7 +4,7 @@ import Foundation
 import FreebirdCore
 
 /// Checks for the parts that must never be wrong: stop, yes/no, secrets, memory.
-func selfCheck() -> Bool {
+@MainActor func selfCheck() -> Bool {
     var bad = 0, n = 0
     func expect(_ ok: Bool, _ what: String) { n += 1; if !ok { bad += 1; print("FAIL", what) } }
 
@@ -161,6 +161,22 @@ func selfCheck() -> Bool {
     for s in ["Which day works?", "I've written the reply, but her address isn't shown. Please tell me her full email address.", "I found two. Tell me which one you want.", "It's ready. Let me know which photo to use.", "To go on, I need your password in the box.", "Please sign in to the MLS, then click I did it."] { expect(Quick.asks(s), "is waiting for them: \(s)") }
     for s in ["Sent. Maria knows Thursday at two works.", "All sorted. Let me know if you need anything else.", "It's done. Just ask whenever you want it changed.", "I told Tom you'd call him.", "You need to be there at ten.", "I sent her the photos and she can show me hers later."] { expect(!Quick.asks(s), "isn't waiting for them: \(s)") }
     expect(Speaker.gist("I've written the reply, but her address isn't shown. I left it open. Please tell me her full email address.").contains("Please tell me"), "says out loud what it needs from them")
+    // Timers, reminders and briefs
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
+    func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2027, month: 1, day: d, hour: h, minute: m))! }       // January 1, 2027 is a Friday
+    expect(Routines.next(.daily(hour: 8, minute: 0, days: [2, 3, 4, 5, 6]), after: at(1, 9)) == at(4, 8) && Routines.next(.daily(hour: 8, minute: 0, days: []), after: at(1, 7)) == at(1, 8) && Routines.next(.once(at(1, 8)), after: at(1, 9)) == nil && Routines.next(.every(hours: 3), after: at(1, 9)) == at(1, 12) && Routines.next(.every(hours: 3), after: at(1, 20)) == at(2, 7) && Routines.next(.every(hours: 2), after: at(1, 23)) == at(2, 7), "works out the next time, skipping the weekend and the night")
+    expect(Routines.say(.daily(hour: 8, minute: 5, days: [2, 3, 4, 5, 6])) == "Every weekday at 8:05 AM" && Routines.say(.daily(hour: 17, minute: 0, days: [2, 5])) == "Every Monday and Thursday at 5:00 PM" && Routines.moment(at(2, 15), now: at(1, 9)) == "tomorrow at 3:00 PM", "says it in plain words")
+    let shelf = FileManager.default.temporaryDirectory.appending(path: "bird-routines-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: shelf) }
+    let rs = Routines(folder: shelf); rs.paused = false
+    let added = rs.add(title: "Morning brief", what: "Tell me about today", kind: .job, rule: .daily(hour: 8, minute: 0, days: []), now: at(1, 7)), call = rs.add(title: "Call Tom", what: "", kind: .remind, rule: .once(at(1, 15)), now: at(1, 7))
+    expect(added.ok && added.text == "Every day at 8:00 AM. First time: today at 8:00 AM." && call.ok && rs.ready(now: at(1, 7, 59)).isEmpty, "sets them up and says exactly when: \(added.text)")
+    expect(rs.ready(now: at(1, 10)).map(\.title) == ["Morning brief"] && rs.ready(now: at(1, 10)).isEmpty, "a brief still comes if the Mac woke up a little late, and only once")
+    expect(rs.ready(now: at(1, 23)).map(\.title) == ["Call Tom"] && rs.ready(now: at(2, 18)).isEmpty && Routines(folder: shelf).all.first?.trouble.contains("Missed 8:00 AM") == true, "a reminder still comes late, an old brief doesn't, and a missed one says so")
+    rs.paused = true; expect(rs.ready(now: at(5, 8, 1)).isEmpty, "one switch stops everything"); rs.paused = false
+    expect(!rs.add(title: "Old", what: "", kind: .remind, rule: .once(at(1, 1)), now: at(3, 7)).ok && { for i in 0..<20 { _ = rs.add(title: "R\(i)", what: "", kind: .remind, rule: .once(at(9, 9)), now: at(3, 7)) }; return rs.all.filter(\.on).count == Routines.most }(), "won't take a time that has passed, or too many")
+    expect(Routines.rule(at: "2027-01-02T15:30", time: "", days: [], everyHours: 0) == .once(at(2, 15, 30)) && Routines.rule(at: "", time: "8:05", days: ["Mon", "friday"], everyHours: 0) == .daily(hour: 8, minute: 5, days: [2, 6]) && Routines.rule(at: "soon", time: "", days: [], everyHours: 0) == nil && Routines.rule(at: "", time: "25:00", days: [], everyHours: 0) == nil, "understands times, and refuses nonsense")
+    for (s, n) in [("Set a timer for ten minutes", 600.0), ("set a 5 minute timer", 300), ("Can you set a timer for an hour and a half please", 5400), ("start a timer for 45 seconds", 45), ("Set a timer for twenty five minutes for the bread", 1500), ("give me a half an hour timer", 1800)] { expect(Routines.timer(s)?.seconds == n, "timer without the AI: \(s) \(Routines.timer(s)?.seconds ?? -1)") }
+    expect(Routines.timer("Set a timer for twenty five minutes for the bread")?.about == "bread" && ["set the timer on the oven listing to sold", "how long is a 5 minute timer", "remind me in ten minutes to call Tom", "set a timer for ten minutes and email Maria"].allSatisfy { Routines.timer($0) == nil }, "and only for a plain timer")
     // Things open where they can be seen, at a size people can read
     let room = CGRect(x: 0, y: 25, width: 1440, height: 815)
     func fits(_ w: CGRect, _ reading: Bool = false) -> Bool { Comfort.place(w, on: room, reading: reading).map { room.contains($0) && $0.width >= 700 && $0.height >= 560 } ?? false }

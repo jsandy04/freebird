@@ -233,11 +233,13 @@ public final class Hands: @unchecked Sendable {
         }
         // Never while the cursor is in something, since these are keys.
         guard cursor().map({ !["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains($0.role) }) ?? true else { return }
-        if reads { key("cmd+9") }       // Zoom to Fit
+        if let k = Comfort.fitKey[appID] { key(k) }
         else if Comfort.size.steps > 0 { key("cmd+0"); for _ in 0..<Comfort.size.steps { try? await Task.sleep(for: .milliseconds(60)); key("cmd+=") } }
         try? await Task.sleep(for: .milliseconds(150))
     }
     private func pageHost() -> String { host.isEmpty ? pageTitle : host }
+    /// For the tester: which app, and where its window is.
+    public var where_: String { window().map { let f = node($0).frame; return "\(appName): \(Int(f.width)) x \(Int(f.height)) at \(Int(f.minX)), \(Int(f.minY))" } ?? "no window" }
     public var pageTitle: String { window().map { str($0, kAXTitleAttribute) } ?? "" }
     /// The place of the item that is selected, such as a file in Finder.
     public func selected() -> CGRect? { items.sorted { $0.key < $1.key }.first { ["row", "field", "file"].contains($0.value.role) && node($0.value.el).picked }?.value.frame }

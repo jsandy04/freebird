@@ -58,8 +58,13 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     /// How often the Mac's own voice was used, for the tester.
     public private(set) var usedMacVoice = 0
 
-    public func say(_ s: String, then: (() -> Void)? = nil) {
-        let t = Self.gist(s)
+    /// All of it, when they ask to have something read to them. A few sentences at a time, so it can be stopped.
+    public func read(_ s: String) {
+        var parts: [String] = [""]; Self.spoken(s).enumerateSubstrings(in: Self.spoken(s).startIndex..., options: .bySentences) { p, _, _, _ in if let p { if parts[parts.count - 1].count + p.count > 260 { parts.append("") }; parts[parts.count - 1] += p } }
+        func go(_ i: Int) { guard i < parts.count else { return }; say(parts[i], whole: true) { go(i + 1) } }; go(0)
+    }
+    public func say(_ s: String, whole: Bool = false, then: (() -> Void)? = nil) {
+        let t = whole ? s.trimmingCharacters(in: .whitespacesAndNewlines) : Self.gist(s)
         guard isOn, !t.isEmpty else { then?(); return }
         guard let n = natural else { stop(); speakHere(t, then); return }
         guard Date() >= restingUntil else { then?(); return }

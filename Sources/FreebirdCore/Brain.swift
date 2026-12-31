@@ -136,7 +136,7 @@ public final class Brain: ObservableObject {
         retired.formUnion(helpers.keys); helpers = [:]; helperTurns = [:]; switchboard = nil
         client = nil; thread = nil; turn = nil; question = nil; starting = false
         if phase == .working || phase == .thinking || phase == .asking { trouble("I lost my connection. Ask me again and I'll pick it back up.") }
-        studio.engineLost()
+        studio.engineLost(); errands.engineLost()
     }
     public func shutDown() { client?.stop(); client = nil }
 
@@ -189,6 +189,10 @@ public final class Brain: ObservableObject {
             return
         }
         if !busy, let onVersion, Quick.asksVersion(text) { log?("ASKED version"); onVersion(text); return }
+        if !busy, question == nil, let t = Routines.timer(text) {      // no AI, no plan, no internet
+            let name = t.about.isEmpty ? "Timer" : "Timer for \(t.about)", r = routines.add(title: name, what: "Your \(Routines.length(t.seconds)) \(Routines.length(t.seconds).hasSuffix("s") ? "are" : "is") up.", kind: .remind, rule: .once(Date().addingTimeInterval(t.seconds)))
+            log?("TIMER"); restartClock(); announce(r.ok ? "Okay, \(Routines.length(t.seconds)). I'll tell you when it's up." : "You already have a lot of these going. Want me to stop one?", about: text); return
+        }
         if !busy, putBackable > 0, Quick.wantsUndo(text) { putBack(); return }
         if !busy, let m = Quick.move(text), let a = hers, let id = a.bundleIdentifier, Hands.allowed, usesAnyApp || allowed.contains(id), !Safety.isOffLimits(id) {
             log?("QUICK \(m)"); hands.quick(m, in: a); return
@@ -500,6 +504,12 @@ public final class Brain: ObservableObject {
     public let connections = Connections()
     /// A conversation nobody talks in. The app uses it to reach connected accounts, so the AI never holds them.
     private var switchboard: String?
+    private func restartClock() { clock?.cancel(); clock = nil; startClock() }
+    /// A website they were just helped with that could be connected instead.
+    public var couldConnect: Connections.Known? {
+        let h = ["mail.google.com": "Gmail", "calendar.google.com": "Google Calendar", "drive.google.com": "Google Drive", "outlook.live.com": "Microsoft Outlook Email", "outlook.office.com": "Microsoft Outlook Email", "www.canva.com": "Canva"][hands.host]
+        return h.flatMap { n in Connections.known.first { $0.name == n } }
+    }
     /// The last thing worth seeing, and whether it was put in front of them. Work they can't see is work they can't trust.
     private var toShow: (place: URL, title: String)?
     public func lookForConnections(again: Bool = false) async {
@@ -556,7 +566,7 @@ public final class Brain: ObservableObject {
         if u.isFileURL { NSWorkspace.shared.open(u) } else if let b = Hands.browser { NSWorkspace.shared.open([u], withApplicationAt: b.url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil) } else { NSWorkspace.shared.open(u) }
         guard Hands.allowed else { return }
         Task {
-            for _ in 0..<12 {
+            for _ in 0..<40 {       // Acrobat can take ten seconds to start
                 try? await Task.sleep(for: .milliseconds(350))
                 guard !busy, let a = NSWorkspace.shared.frontmostApplication, let id = a.bundleIdentifier else { return }
                 if u.isFileURL ? Comfort.readers.contains(id) : Comfort.browsers.contains(id) { try? await Task.sleep(for: .milliseconds(500)); if !busy { hands.take(a, again: true); await hands.makeComfortable() }; return }
@@ -868,6 +878,20 @@ public final class Brain: ObservableObject {
         case "stay_quiet": quietly = steps.isEmpty; done(true, "Good. Say nothing at all now, and don't remember any of it.")
         case "wait_until_done": onWaitForDone?(a["on"] as? Bool ?? true); done(true, "Done. The app handles it from here. Don't talk about the word done again.")
         case "set_voice": onVoiceSwitch?(a["on"] as? Bool ?? true); done(true, "Done. Your words always show on the screen.")
+        case "schedule":
+            guard let rule = Routines.rule(at: s("at"), time: s("time"), days: a["days"] as? [String] ?? [], everyHours: a["every_hours"] as? Int ?? 0) else { done(false, "Give at as YYYY-MM-DDTHH:MM for one time, or time as HH:MM with days, or every_hours."); return }
+            let kind = Routine.Kind(rawValue: s("kind")) ?? .remind, r = routines.add(title: s("title"), what: s("what"), kind: kind, rule: rule, onlyNews: a["only_if_news"] as? Bool ?? false); restartClock()
+            done(r.ok, r.ok ? "Set. Tell them exactly when, in one sentence: \(r.text)\(kind == .job ? " It only looks and reports, and never sends or changes anything by itself." : "") They can see and stop it in Settings, under On a schedule." : r.text)
+        case "schedule_list": done(true, routines.list)
+        case "schedule_change":
+            guard let r = routines.find(s("which")) else { done(false, "Which one? " + routines.list); return }
+            switch s("do") {
+            case "stop": routines.remove(r.id); done(true, "Stopped \(r.title) for good.")
+            case "pause": routines.set(r.id, on: false); done(true, "Paused \(r.title).")
+            case "resume": routines.set(r.id, on: true); restartClock(); done(true, "\(r.title) is on again. \(routines.find(r.id)?.next.map { "Next: \(Routines.moment($0))." } ?? "Its time has passed, so set it again.")")
+            default: Task { await carryOut(r) }; done(true, "Doing it now. The app shows them the result.")
+            }
+        case "do_on_the_side": Task { let r = await errands.start(title: s("title"), what: s("what")); done(r.0, r.1) }
         case "work_in_background":
             let on = a["on"] as? Bool ?? false; inBackground = on; hands.quiet = on
             done(true, on ? "Okay. Their mouse and keyboard are theirs." : "Okay. Working in front again.")
@@ -1017,13 +1041,40 @@ public final class Brain: ObservableObject {
     public private(set) lazy var studio = Studio(brain: self)
     /// Something that finished in the meantime, told to the helper with the next request.
     private var meanwhile = ""
-    func helperThread(instructions: String, tools: [JSON], cwd: URL, _ heard: @escaping (String, JSON, Any?) -> Void) async throws -> String {
+    func helperThread(instructions: String, tools: [JSON], cwd: URL, on which: String? = nil, _ heard: @escaping (String, JSON, Any?) -> Void) async throws -> String {
         try await connect(); await refreshEnergy()
         if let e = energy, e.least == 0 { throw DeskError.server("usage limit") }
-        let id = try await newThread(model, instructions, tools, cwd)
+        let id = try await newThread(offeredOr(which), instructions, tools, cwd)
         helpers[id] = heard; return id
     }
-    func helperTurn(_ t: String, _ input: [JSON]) async throws { try await voiceCall("turn/start", ["threadId": t, "model": model, "effort": "medium", "input": input]) }
+    func helperTurn(_ t: String, _ input: [JSON], on which: String? = nil, effort: String = "medium") async throws { try await voiceCall("turn/start", ["threadId": t, "model": offeredOr(which), "effort": effort, "input": input]) }
+    private func offeredOr(_ m: String?) -> String { m.map { offered.isEmpty || offered.contains($0) ? $0 : model } ?? model }
+
+    // MARK: Later, and on the side
+
+    public private(set) lazy var errands = Errands(brain: self)
+    public private(set) lazy var routines = Routines(folder: memory.folder)
+    /// A reminder's time has come.
+    public var onReminder: ((Routine) -> Void)?
+    private var clock: Task<Void, Never>?
+    /// Looks at the time now and then. It costs nothing, and does nothing unless something is due.
+    public func startClock() {
+        guard clock == nil else { return }
+        clock = Task { [weak self] in
+            while let s = self, !Task.isCancelled {
+                for r in s.routines.ready() { await s.carryOut(r) }
+                let next = s.routines.soonest.map { $0.timeIntervalSinceNow } ?? 30
+                try? await Task.sleep(for: .seconds(min(30, max(0.5, next))))
+            }
+        }
+    }
+    public func carryOut(_ r: Routine) async {
+        log?("ROUTINE \(r.kind.rawValue)")
+        if r.kind == .remind { routines.finished(r.id, said: ""); onReminder?(r); return }
+        let (ok, why) = await errands.start(title: r.title, what: r.what, routine: r)
+        // It never skips one without saying so.
+        if !ok { let plain = why.contains("plan") ? "I skipped this one, because your ChatGPT plan is nearly used up." : "I couldn't do this one just now."; routines.finished(r.id, said: "", trouble: plain); errands.onDone?(r.title, plain, r.id, false) }
+    }
     func helperReply(_ id: Any, _ ok: Bool, _ text: String, picture: String? = nil) { client?.reply(id, ["success": ok, "contentItems": [["type": "inputText", "text": text]] + (picture.map { [["type": "inputImage", "imageUrl": $0]] } ?? [])]) }
     func helperDecline(_ id: Any, _ m: String) { client?.reply(id, m.contains("elicitation") ? ["action": "decline", "content": NSNull()] : m.hasSuffix("Approval") && !m.contains("/") ? ["decision": "denied"] : m.contains("requestUserInput") ? ["answers": [:] as JSON] : m.contains("permissions") ? ["permissions": [:] as JSON, "scope": "turn"] : ["decision": "decline"]) }
     /// Stops it for real, so it doesn't go on using their plan.
@@ -1183,10 +1234,10 @@ public extension Brain {
         return await work(tool, a, "rehearsal")
     }
     /// Fills in a state for pictures of the app. Never used in normal running.
-    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
+    func pose(_ p: Phase, asked: String = "", saying: String = "", steps: [Step] = [], app: String? = nil, question q: String? = nil, detail: String = "", energy: Energy? = nil, lastJob: Int? = nil, putBackable n: Int = 0, since: Date? = nil, theirPart: Bool = false) {
         self.lastJob = lastJob; putBackable = n; startedAt = since
         phase = p; self.asked = asked; self.saying = saying; self.steps = steps; self.app = app; self.energy = energy
-        question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart) { _, _ in } }
+        question = q.map { Question(text: $0, isAppAccess: false, press: theirPart ? "" : "Send", offersAll: false, theirPart: theirPart, detail: detail) { _, _ in } }
     }
 }
 

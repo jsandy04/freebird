@@ -60,6 +60,10 @@ extension Desk {
         if gotIt { return Turn(.bird, "Got it", sitBack, .symbol("ellipsis")) }
         // They just tried to talk, so say so, even with an old answer or a question still on the card.
         if missed { return Turn(.you, "I didn't catch that", mostlyTypes ? "No hurry. Click Talk, or type it." : "No hurry. Click Talk, or hold \(keyChoice.label).", .symbol("arrow.down")) }
+        if let a = arrived, brain.question == nil {
+            if sounding { return Turn(.bird, "I'm reading it to you", "It's all written here too.", .symbol("waveform")) }
+            return a.reminder ? Turn(.you, "It's time", "Click Got it once you've seen this.", .symbol("bell.fill")) : Turn(.nobody, a.title, "Read it whenever you like.", .symbol(a.title.lowercased().contains("morning") ? "sun.horizon.fill" : "tray.full.fill"))
+        }
         if let q = brain.question {
             if reading { return Turn(.hearing, "Your turn, I'm listening", "No hurry. Read it, then click or just talk.", .symbol("mic.fill")) }
             if sounding { return Turn(.bird, "I'm talking", "Then it's your turn. No hurry.", .symbol("waveform")) }

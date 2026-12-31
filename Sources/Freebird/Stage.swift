@@ -160,21 +160,21 @@ final class Stage {
         s.bird.fly(time, right: to.x > from.x); try? await Task.sleep(for: .seconds(time))
         guard leaving else { return }
         if !words.isEmpty {
-            CATransaction.begin(); CATransaction.setDisableActions(true); tag(s, words, at: to, chat: true); s.tag.frame.origin.y += 30; s.bird.position = .zero; s.arrow.isHidden = true; CATransaction.commit(); s.bird.hop()
-            try? await Task.sleep(for: .seconds(11))
+            CATransaction.begin(); CATransaction.setDisableActions(true); tag(s, words, at: to, chat: true, small: true); s.tag.frame.origin.y += 12; s.bird.position = .zero; s.arrow.isHidden = true; CATransaction.commit(); s.bird.hop()
+            try? await Task.sleep(for: .seconds(4))       // long enough to read once, and then out of the way
         }
         if leaving { show(nil) }
     }
 
-    private func tag(_ s: Sheet, _ title: String, at p: CGPoint, chat: Bool = false) {
+    private func tag(_ s: Sheet, _ title: String, at p: CGPoint, chat: Bool = false, small: Bool = false) {
         s.tag.isHidden = title.isEmpty
-        let font = NSFont.systemFont(ofSize: 17, weight: chat ? .medium : .semibold), most: CGFloat = chat ? 330 : 340
+        let font = NSFont.systemFont(ofSize: small ? 14 : 17, weight: chat ? .medium : .semibold), most: CGFloat = chat ? 330 : 340
         let need = (title as NSString).boundingRect(with: .init(width: most, height: 900), options: [.usesLineFragmentOrigin], attributes: [.font: font]), long = chat || title.count > 38       // never cut anything short
         let w = min(most, ceil(need.width) + 3), h = long ? ceil(need.height) : 21, size = CGSize(width: w + 28, height: h + 17)
         // Keep the bubble on the screen when the pointer is near an edge.
         let x = p.x + 22 + size.width > s.screen.frame.width - 12 ? -size.width - 6 : 22, y: CGFloat = p.y - 40 - size.height < 12 ? 14 : -40 - size.height
         let bright = (color.usingColorSpace(.sRGB)?.brightnessComponent ?? 0) > 0.68
-        s.words.font = font; s.words.isWrapped = long; s.words.truncationMode = .none; s.words.string = title
+        s.words.font = font; s.words.fontSize = font.pointSize; s.words.isWrapped = long; s.words.truncationMode = .none; s.words.string = title
         s.tag.backgroundColor = chat ? NSColor.white.cgColor : color.cgColor
         s.words.foregroundColor = chat || bright ? NSColor(white: 0.1, alpha: 1).cgColor : .white
         s.tag.cornerRadius = chat ? 17 : 12
