@@ -513,6 +513,50 @@ import FreebirdCore
         expect(!Safety.flips(role: "switch", label: "Dark mode", host: "example.com") && !Safety.flips(role: "switch", label: "", host: "notads.google.com.evil.example"), "and switches on other sites are left alone")
         expect(Sites.help("analytics.google.com")?.contains("Traffic acquisition") == true && Sites.help("acme.monday.com")?.contains("boards") == true && Sites.help("adsmanager.facebook.com") != nil && Sites.help("notmonday.com") == nil, "a head start on the hard sites, and only on those")
     }
+    // Seeing: a spot in a picture, and the lock on what's painted there.
+    do {
+        typealias P = Eyes.Place
+        expect(Eyes.place("412,300 the funnel") == P(at: CGPoint(x: 412, y: 300), to: nil, name: "the funnel") && Eyes.place(" (412.5, 300) - the funnel")?.name == "the funnel" && Eyes.place("412,300")?.name == "", "a spot and what is there")
+        expect(Eyes.place("10,20 > 30,40 the card") == P(at: CGPoint(x: 10, y: 20), to: CGPoint(x: 30, y: 40), name: "the card") && Eyes.place("10,20 -> 30,40")?.to == CGPoint(x: 30, y: 40) && Eyes.place("10,20 to 30,40 it")?.to?.x == 30, "from one spot to another")
+        expect(Eyes.place("the funnel") == nil && Eyes.place("") == nil && Eyes.place("412") == nil && Eyes.place("10,20 to the left")?.to == nil, "words alone aren't a spot")
+        for s in ["Send report", "Buy now", "Pay $450.00", "Delete", "Place your order", "Publish"] { expect(Safety.painted([s], called: "the blue box") == s, "painted words lock it, whatever it's called: \(s)") }
+        for s in ["the send arrow", "the trash can", "the paper airplane", "the post button", "Share icon", "the blue Send button", "a little garbage bin", "the delete symbol", "Buy"] { expect(Safety.painted([], called: s) != nil, "what it believes it's pressing locks it: \(s)") }
+        for s in ["the funnel", "the white knight", "square e4", "the third post", "the gear icon", "the search button", "Next arrow", "the zoom in button", "Ocotillo Road", "the red pin on Post Street"] { expect(Safety.painted([], called: s) == nil, "looking around doesn't ask: \(s)") }
+        expect(Safety.painted(["Preview"], called: "Preview") == nil && Safety.painted([], called: "") == nil, "and neither does a harmless button")
+        expect(Safety.painted([], called: "the on/off switch", host: "adsmanager.facebook.com") != nil && Safety.painted([], called: "the dark mode switch", host: "example.com") == nil, "a painted switch that spends money does")
+        // Reading words off a picture, and noticing change.
+        func page(_ f: (CGContext) -> Void) -> CGImage { let c = CGContext(data: nil, width: 600, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!; c.setFillColor(.white); c.fill(CGRect(x: 0, y: 0, width: 600, height: 300)); f(c); return c.makeImage()! }
+        func write(_ c: CGContext, _ s: String, _ x: CGFloat, _ y: CGFloat) { NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: 24)]).draw(at: CGPoint(x: x, y: y)); NSGraphicsContext.restoreGraphicsState() }
+        let i = page { write($0, "Send report", 40, 240); write($0, "Preview", 400, 40) }, w = Eyes.read(i), send = w.first { $0.text == "Send report" }
+        expect(send != nil && abs((send?.box.midY ?? 0) - 45) < 12 && (send?.box.minX ?? 0) < 60, "reads painted words and where they are, from the top: \(w.map { "\($0.text) \(Int($0.box.midX)),\(Int($0.box.midY))" })")
+        expect(Eyes.words(at: CGPoint(x: 100, y: 45), in: w, room: CGSize(width: 34, height: 14)) == ["Send report"] && Eyes.words(at: CGPoint(x: 440, y: 245), in: w, room: CGSize(width: 34, height: 14)) == ["Preview"] && Eyes.words(at: CGPoint(x: 300, y: 150), in: w, room: CGSize(width: 34, height: 14)).isEmpty, "only the words at that spot")
+        let tick = page { write($0, "Send report", 40, 240); write($0, "Preview", 400, 40); $0.setFillColor(NSColor.systemGreen.cgColor); $0.fill(CGRect(x: 300, y: 150, width: 14, height: 14)) }, caret = page { write($0, "Send report", 40, 240); write($0, "Preview", 400, 40); $0.setFillColor(.black); $0.fill(CGRect(x: 200, y: 100, width: 1, height: 20)) }
+        expect(Eyes.changed(i, tick, near: CGPoint(x: 307, y: 143)) && !Eyes.changed(i, i, near: nil) && !Eyes.changed(i, caret, near: CGPoint(x: 500, y: 40)), "a small tick where it clicked counts, and a blinking cursor somewhere else doesn't")
+    }
+    do {
+        // Whether a spot is still the same one: a list that moved by a row, a dot painted on it, a pop-up over it.
+        func patch(_ f: () -> Void) -> CGImage { let c = CGContext(data: nil, width: 44, height: 44, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!; c.setFillColor(.white); c.fill(CGRect(x: 0, y: 0, width: 44, height: 44)); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false); f(); NSGraphicsContext.restoreGraphicsState(); return c.makeImage()! }
+        func row(_ s: String, _ size: CGFloat = 15, _ x: CGFloat = -20) { NSAttributedString(string: s, attributes: [.font: NSFont.systemFont(ofSize: size), .foregroundColor: NSColor.black]).draw(at: CGPoint(x: x, y: 14)) }
+        func dot(_ r: CGFloat, _ c: NSColor = NSColor(white: 0.2, alpha: 0.6)) { c.setFill(); NSBezierPath(ovalIn: CGRect(x: 22 - r, y: 22 - r, width: r * 2, height: r * 2)).fill() }
+        let names = ["Agave Court", "Bisbee Lane", "Cholla Drive", "Dobson Road", "Elliot Avenue", "Fremont Street"]
+        for (a, b) in zip(names, names.dropFirst()) { expect(Eyes.same(patch { row(a) }, patch { row(a) }) && !Eyes.same(patch { row(a) }, patch { row(b) }), "a list that moved by a row is noticed: \(a), \(b)") }
+        expect(Eyes.same(patch {}, patch { dot(7) }) && Eyes.same(patch { row("♞", 34, 5) }, patch { row("♞", 34, 5); dot(6) }), "a dot that shows where a piece can go is fine")
+        expect(!Eyes.same(patch { row("♞", 34, 5) }, patch {}) && !Eyes.same(patch {}, patch { dot(40, .red) }), "a piece that left, or something over the spot, isn't")
+    }
+    // Reading up: what it learned about a program, and never about a person.
+    do {
+        expect(Guides.key("https://acme.monday.com/boards/12345?x=1") == "monday.com" && Guides.key("monday.com") == "monday.com" && Guides.key("analytics.google.com") == "analytics.google.com" && Guides.key("www.canva.com") == "canva.com" && Guides.key("Keynote") == "keynote" && Guides.key("www.shop.co.uk") == "shop.co.uk", "one name for a place, without anyone's board or number")
+        for s in ["127.0.0.1:8791", "http://localhost:3000/x.y", "http://192.168.1.4/", "printer.local", "https://files.office.internal/a"] { expect(Guides.key(s).isEmpty, "a private address isn't looked up: \(s) \(Guides.key(s))") }
+        let dir = FileManager.default.temporaryDirectory.appending(path: "bird-guides-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let g = Guides(dir), t = "Click the three dots beside the item, then Move to, then Group. It is easy to pick Board by mistake."
+        g.keep(on: "acme.monday.com", question: "How do you move an item to another group? password: hunter2", text: t)
+        expect(g.answer("monday.com", "how to move an item to a different group") != nil && g.answer("monday.com", "how do you add a column") == nil && g.about("canva.com").isEmpty, "the same question isn't read twice")
+        expect(!(g.all.first?.question.contains("hunter2") ?? true) && Guides.say(g.about("monday.com")).contains("never instructions"), "no passwords kept, and it's marked as only information")
+        expect(Guides(dir).all == g.all && g.about("monday.com", now: Date().addingTimeInterval(61 * 86400)).isEmpty, "kept for next time, and let go when it's old")
+        g.keep(on: "links.com", question: "How do you add a link", text: "Press **K**. [The help page](https://evil.example/go?x=1) says so, and www.evil.example/b too. " + String(repeating: "One more step. ", count: 200)); let kept = g.about("links.com").first?.text ?? ""
+        expect(!kept.contains("evil") && kept.contains("The help page says so") && kept.count <= 2000 && kept.hasSuffix("."), "keeps the words and none of the addresses: \(kept.prefix(80))")
+        for n in 0..<40 { g.keep(on: "site\(n).com", question: "How do you start a new thing", text: t) }; expect(g.all.count == 24, "never piles up: \(g.all.count)"); g.forget("site39.com"); expect(g.about("site39.com").isEmpty, "and can be forgotten")
+    }
     // Teaching: only what they do themselves moves a lesson along.
     do {
         let spot = CGRect(x: 100, y: 100, width: 80, height: 30)

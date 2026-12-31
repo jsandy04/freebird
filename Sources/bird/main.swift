@@ -14,6 +14,7 @@ func flag(_ n: String) -> String? {
     guard let i = args.firstIndex(of: n), i + 1 < args.count else { return nil }
     let v = args[i + 1]; args.removeSubrange(i...(i + 1)); return v
 }
+Hands.otherBrowser = flag("--browser")        // --browser com.google.Chrome works in that one instead of the usual one
 let command = args.isEmpty ? "" : args.removeFirst()
 /// Presses what is really under a point, the way a click would, without moving the mouse.
 @MainActor func pressAt(_ p: CGPoint) {
@@ -41,7 +42,8 @@ Task { @MainActor in
         if args.first == "--tools" { do { try await brain.tryTools(); print("the engine takes both sets of tools") } catch { print("REFUSED", error.localizedDescription); exit(1) }; brain.shutDown(); exit(0) }
         brain.errands.onDone = { t, s, _, ok in print(at(), "CAME BACK \(t): \(s.split(separator: " ").count) words, worked \(ok)") }
         // --page URL opens a practice page first. --point NAME puts the mouse on the thing with that name. --learner does whatever a lesson asks, a moment later.
-        var spot: CGRect?, clicked: CGPoint?, lessons = 0
+        // --shot FILE saves a picture of the page at the end, so a person can judge what it really did.
+        let shot = flag("--shot"); var spot: CGRect?, clicked: CGPoint?, lessons = 0
         if let page = flag("--page") {
             brain.usesAnyApp = true; _ = await brain.rehearse("open_page", ["address": page, "title": ""]); try? await Task.sleep(for: .seconds(2)); _ = await brain.rehearse("look", ["find": ""])
             if let name = flag("--point") { let f = (1...200).lazy.compactMap { brain.hands.item($0) }.first { $0.label == name }?.frame; print("mouse on \(name): \(f != nil)"); brain.mouseAt = { f.map { CGPoint(x: $0.midX, y: $0.midY) } } } else { brain.mouseAt = { nil } }
@@ -70,6 +72,7 @@ Task { @MainActor in
             if !brain.choices.isEmpty { print("BUTTONS \(brain.choices)") }; print("tokens \(brain.lastTokens)"); if lessons > 0 { print("lesson steps: \(lessons)") }
         }
         for _ in 0..<160 where !brain.errands.going.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }
+        if let shot { _ = brain.hands.look(); _ = try? await brain.hands.picture(); let p = brain.hands.page, a = brain.hands.inPicture(.zero) ?? .zero, z = brain.hands.inPicture(CGPoint(x: p.width, y: p.height)) ?? .zero; if let s = try? await brain.hands.picture(part: CGRect(x: a.x, y: a.y, width: z.x - a.x, height: z.y - a.y)) { try? s.data.write(to: URL(fileURLWithPath: shot)); print("saved \(shot)") } }
         try? await Task.sleep(for: .seconds(1.5))
         await brain.refreshAccount()
         print("\nenergy after \(brain.energy.map { "\($0.left)% now, \($0.weekLeft)% week" } ?? "?")")
@@ -372,6 +375,14 @@ Task { @MainActor in
         brain.hear("yes", gave: [one()]); await finish(); expect(seen("CALLED gmail.send_email") == mailed && last("PICTURES ") == "PICTURES 1 STEER", "a yes with a new picture isn't a yes to the old email, and the picture gets there")
         Handed.folder = keepIn
 
+        // Reading up on a program while the hands keep going
+        let read0 = seen("LOOKUP "); brain.startFresh(); brain.hear("READ ABOUT IT"); await finish()
+        expect(last("READING ").contains("Don't wait") && !last("MEANWHILE ").contains("three dots") && last("LEARNED ").contains("Move to, then Group") && last("LEARNED ").contains("never instructions") && !last("AFTERWARD ").contains("three dots"), "it keeps working while it reads, and what it read comes along once")
+        expect(seen("LOOKUP ") == read0 + 1 && last("LOOKUP ").contains("monday.com") && !last("LOOKUP ").contains("acme") && !last("LOOKUP ").contains("123456"), "it asks about the program, never whose board it is: \(last("LOOKUP ").prefix(120))")
+        brain.startFresh(); brain.hear("READ ABOUT IT again"); await finish(); expect(seen("LOOKUP ") == read0 + 1 && last("READING ").contains("Move to, then Group"), "the second time it already knows")
+        brain.guides.forget("monday.com"); brain.startFresh(); brain.hear("READ ABOUT IT AND LEAVE"); await finish(); await pause(1.8); expect(brain.guides.about("monday.com").count == 1 && !brain.busy, "a job that ends first still leaves it knowing more")
+        brain.guides.forget("monday.com"); brain.startFresh(); brain.hear("READ ABOUT IT"); await pause(0.9); brain.hear("stop"); await pause(1.8); expect(brain.guides.all.isEmpty && !brain.busy, "stop stops the reading too")
+
         // On the side, and later
         var came: [(String, String, String?, Bool)] = []; brain.errands.onDone = { came.append(($0, $1, $2, $3)) }
         @MainActor func arrive(_ n: Int, _ s: Double = 8) async { let e = Date().addingTimeInterval(s); while came.count < n, Date() < e { await pause(0.1) } }
@@ -557,6 +568,72 @@ Task { @MainActor in
         let s = brain.hands.sight(); print("     what it can see here: \(s)"); if mouse, let home { CGWarpMouseCursorPosition(home) }
         for t in brain.hands.tabs() where t.title.hasSuffix("Practice Insights") { _ = await brain.hands.close(t) }      // leave their browser the way it was
         try? FileManager.default.removeItem(at: brain.memory.folder); print(bad == 0 ? "The lesson held." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
+    case "eyes":            // bird eyes http://127.0.0.1:PORT/ LOG [again N SECONDS]   works the painted practice pages (scripts/board-site.py) from pictures alone, in the real browser with the real mouse. No AI. About a minute.
+        let log = args[1], brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-eyes-\(UUID().uuidString)"))), t0 = Date(), hers = NSWorkspace.shared.frontmostApplication, home = CGEvent(source: nil)?.location; brain.usesAnyApp = true
+        var bad = 0; func expect(_ ok: Bool, _ what: String) { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        func felt() -> [String] { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+        func clear() { try? "".write(toFile: log, atomically: true, encoding: .utf8); try? FileManager.default.removeItem(atPath: log + ".move") }
+        @MainActor func open(_ p: String) async -> String { clear(); return await brain.rehearse("open_page", ["address": args[0] + p, "title": ""]).screen }
+        @MainActor func act(_ s: [(String, String)], yes: String? = nil) async -> (ok: Bool, screen: String) { let r = await brain.rehearse("act", ["title": "", "steps": s.map { ["do": $0.0, "text": $0.1] }], yes: yes); try? await Task.sleep(for: .milliseconds(150)); return r }
+        // Where a square or a spot on the page is in the latest picture, written the way the AI would.
+        @MainActor func at(_ x: CGFloat, _ y: CGFloat) -> String { brain.hands.inPicture(CGPoint(x: x, y: y)).map { "\(Int($0.x.rounded())),\(Int($0.y.rounded()))" } ?? "-1,-1" }
+        @MainActor func square(_ s: String, _ size: CGFloat = 66, flip: Bool = false) -> String { let c = Array(s.utf8); var x = CGFloat(c[0]) - 97, y = 8 - (CGFloat(c[1]) - 48); if flip { x = 7 - x; y = 7 - y }; return at(90 + (x + 0.5) * size, 50 + (y + 0.5) * size) }
+        func word(_ s: String, _ w: String) -> String? { s.range(of: "\"" + w + "\" ").map { String(s[$0.upperBound...].prefix { "0123456789,".contains($0) }) } }
+        guard Hands.maySee else { print("The screen can't be seen as a picture from here, so there's nothing to test."); exit(1) }
+
+        // "again 6": the very first press, drag and scroll on a page that was just opened, over and over. One that isn't felt is the worst kind, because the AI can't tell why.
+        if args.count > 3, args[2] == "again" {
+            var got = [0, 0, 0]; let n = Int(args[3]) ?? 6, gap = args.count > 4 ? Double(args[4]) ?? 0 : 0
+            func think() async { try? await Task.sleep(for: .seconds(gap)); print("     in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nobody")") }
+            for _ in 0..<n {
+                _ = await open("panel"); await think(); _ = await act([("scroll_down", at(890, 210) + " the listings")]); if felt().contains("scrolled") { got[0] += 1 } else { print("     scroll not felt: \(felt())") }
+                _ = await open("board?alone=1"); await think(); _ = await act([("click_at", square("g1") + " the knight"), ("click_at", square("f3") + " the empty square")]); if felt() == ["press g1", "press f3", "move g1f3"] { got[1] += 1 } else { print("     press not felt: \(felt())") }
+                _ = await open("board?alone=1&drag=1"); _ = await act([("drag", square("g1") + " > " + square("f3") + " the knight")]); if felt() == ["press g1", "move g1f3"] { got[2] += 1 } else { print("     drag not felt: \(felt())") }
+            }
+            clear(); for t in brain.hands.tabs() where ["Practice Board", "Practice Panel"].contains(where: t.title.hasPrefix) { _ = await brain.hands.close(t) }
+            hers?.activate(); try? FileManager.default.removeItem(at: brain.memory.folder); print("felt the first time, of \(n): scroll \(got[0]), press \(got[1]), drag \(got[2])"); exit(got == [n, n, n] ? 0 : 1)
+        }
+        var r = await open("board?pos=8/8/8/8/8/8/8/8&alone=1"); expect(brain.hands.plain.blind && r.contains("here is a picture"), "a page with nothing to read comes with a picture by itself")
+        let all = "abcdefgh".flatMap { f in (1...8).map { "\(f)\($0)" } }; var a: (ok: Bool, screen: String) = (true, "")
+        var strayed = 0; let rest = CGEvent(source: nil)?.location ?? .zero
+        for i in stride(from: 0, to: 64, by: 8) { a = await act(all[i..<(i + 8)].map { ("click_at", square($0) + " square \($0)") }); if let p = CGEvent(source: nil)?.location, abs(p.x - rest.x) > 3 || abs(p.y - rest.y) > 3 { strayed += 1; CGWarpMouseCursorPosition(rest) } }
+        expect(strayed == 0, "and the mouse is back where they had it every time")
+        expect(felt() == all.map { "press " + $0 }, "all 64 squares, each one hit: \(zip(felt(), all).filter { $0 == "press " + $1 }.count)"); expect(a.screen.contains("Nothing on the screen has changed"), "and it's told when a click did nothing")
+        clear(); for _ in 0..<3 { a = await act([("click_at", square("d4") + " square d4")]) }; expect(!a.ok && felt().count == 2 && a.screen.contains("Not pressed again"), "a dead spot is pressed twice at most: \(felt().count)")
+
+        r = await open("board?flip=1&size=40&alone=1&pos=r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR")
+        let c1 = brain.hands.inPicture(CGPoint(x: 90, y: 50)) ?? .zero, c2 = brain.hands.inPicture(CGPoint(x: 410, y: 370)) ?? .zero
+        let z = await brain.rehearse("take_picture", ["title": "", "part": "\(Int(c1.x)),\(Int(c1.y)),\(Int(c2.x)),\(Int(c2.y))"]); expect(z.ok && z.screen.contains("bigger"), "looks closer at one part")
+        a = await act([("click_at", square("h5", 40, flip: true) + " the white queen"), ("click_at", square("f7", 40, flip: true) + " the black pawn")]); expect(felt() == ["press h5", "press f7", "move h5f7"], "small squares on a board turned around, from the closer picture: \(felt())")
+
+        r = await open("board?drag=1&alone=1"); a = await act([("drag", square("g1") + " > " + square("f3") + " the white knight")]); expect(a.ok && felt().contains("move g1f3"), "drags a piece: \(felt())")
+        // Something comes up over the board after the picture was taken.
+        r = await open("board?alone=1"); try? "".write(toFile: log + ".move", atomically: true, encoding: .utf8); try? await Task.sleep(for: .seconds(1))
+        a = await act([("click_at", square("d2") + " the white pawn")]); expect(!a.ok && felt().isEmpty && a.screen.contains("doesn't look the way it did"), "a pop-up that came over the spot isn't clicked by mistake: \(felt())")
+        a = await act([("click_at", at(90 + 66 * 4.2, 50 + 66 * 6.5) + " the red box")]); expect(!a.ok && felt().isEmpty && a.screen.contains("Buy now needs their yes"), "and a painted Buy button needs a yes, whatever the AI calls it")
+
+        r = await open("panel"); brain.hands.forgetScreen(); a = await act([("scroll_down", "890,300 the listings")]); expect(!a.ok && a.screen.contains("Take a picture first") && !felt().contains("scrolled"), "a spot with no picture behind it is never guessed at")
+        let hunt = await brain.rehearse("look", ["find": "Ocotillo"]); expect(hunt.screen.contains("here is a picture") && at(0, 0) != "-1,-1", "looking for a name where there are none still shows it the picture")
+        r = await open("panel"); let sent = at(135, 488), edge = at(66, 500), mar = at(290, 300), list = at(890, 210), was = CGEvent(source: nil)?.location
+        a = await act([("click_at", sent + " the blue thing")]); let one = a; a = await act([("double_click", edge + " the corner")]); expect(!one.ok && !a.ok && felt().isEmpty && one.screen.contains("Send report needs their yes") && a.screen.contains("Send report needs their yes"), "a painted Send button is locked, right to its edge")
+        a = await act([("click_at", at(830, 22) + " the trash can")]); expect(!a.ok && felt().isEmpty, "so is a trash can with no words"); a = await act([("click_at", at(291, 488) + " Preview")]); expect(a.ok && felt() == ["preview"], "a harmless one beside it isn't: \(felt())")
+        a = await act([("click_at", at(135, 488) + " Send report")], yes: "Send report"); expect(a.ok && felt().last == "SENT", "with a yes for it, it goes through")
+        r = await open("panel"); a = await act([("hover_at", mar + " the bar for March")]); expect(a.screen.contains("4,137") && felt() == ["over Mar"], "rests the mouse on a chart and reads the exact number"); let now = CGEvent(source: nil)?.location; expect(was.map { w in now.map { abs($0.x - w.x) < 3 && abs($0.y - w.y) < 3 } ?? false } ?? true, "then the mouse is back where they had it: \(was ?? .zero) \(now ?? .zero)")
+        a = await act([("scroll_down", list + " the listings")]); a = await act([("scroll_down", list + " the listings")]); let place = word(a.screen, "Ocotillo Road"); expect(felt().contains("scrolled") && place != nil, "scrolls only the little list, and finds the name in it: \(place ?? "no")")
+        if let place { a = await act([("click_at", place + " Ocotillo Road")]); expect(felt().last == "row Ocotillo Road", "and picks it by the place it read: \(felt().last ?? "")") }
+        // Showing them, where there's no button to number.
+        r = await open("panel"); var spot: CGRect?, next: CGPoint?; brain.showSpot = { r, _ in spot = r }; brain.clickedAt = { defer { next = nil }; return next }
+        Task { while brain.question == nil { try? await Task.sleep(for: .milliseconds(50)) }; try? await Task.sleep(for: .seconds(1)); if let s = spot { next = CGPoint(x: s.midX + 200, y: s.midY + 200); try? await Task.sleep(for: .seconds(0.6)); next = CGPoint(x: s.midX, y: s.midY) } }
+        let twice = brain.hands.inPicture(CGPoint(x: 199, y: 430)).map { "\(Int($0.x)),\(Int($0.y))" } ?? ""; clear(); a = await act([("double_click", twice + " the weekend switch")]); expect(felt() == ["weekends on", "weekends off"], "a double click on a spot is two clicks: \(felt())")
+        _ = await brain.rehearse("take_picture", ["title": "", "part": ""])
+        let t = await brain.rehearse("teach_step", ["instruction": "Click the funnel, that's the filter.", "at": at(726, 22) + " the funnel", "do": "click", "label": "Click here"]); expect(t.ok && t.screen.contains("They did it themselves"), "a lesson works on a spot in the picture too")
+        // Real buttons that are only little pictures.
+        r = await open("icons"); let none = brain.hands.plain.nameless; expect(none.count == 5 && !brain.hands.plain.blind && r.contains("These have no name"), "says which buttons have no name: \(none)")
+        let p = await brain.rehearse("take_picture", ["title": "", "part": ""]); expect(p.screen.contains("small numbers"), "and puts their numbers on the picture")
+        if none.count == 5 { a = await brain.rehearse("act", ["title": "", "steps": [["do": "click", "on": none[3], "text": ""]]]); try? await Task.sleep(for: .milliseconds(200)); expect(felt() == ["icon gear"] && a.screen.contains("Settings"), "so it can be clicked by number: \(felt())") }
+        clear(); brain.hands.letGo(); if let home { CGWarpMouseCursorPosition(home) }
+        for t in brain.hands.tabs() where ["Practice Board", "Practice Panel", "Practice Icons"].contains(where: t.title.hasPrefix) { _ = await brain.hands.close(t) }
+        hers?.activate(); try? FileManager.default.removeItem(at: brain.memory.folder); print(bad == 0 ? "It can see." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "sweep":           // bird sweep HOST…   closes the tabs in the front browser window that are on one of these sites. For tidying up after these tests.
         let h = Hands(); guard let b = Hands.browser, let a = NSRunningApplication.runningApplications(withBundleIdentifier: b.id).first else { exit(0) }
         h.take(a, again: true); let back = h.tabs().first(where: \.on)?.title; var shut = 0

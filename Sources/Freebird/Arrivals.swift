@@ -123,7 +123,7 @@ let have = Connections.known.filter(links.has), rest = Connections.known.filter 
             let some = rest.filter { $0.group == g }
             if !some.isEmpty { VStack(alignment: .leading, spacing: 2) { Text(g.rawValue).font(.round(16)).foregroundStyle(Look.soft).padding(.top, 8); ForEach(some) { row($0, on: false) } } }
         }
-        SitesPart(desk: desk, sites: desk.brain.sites)
+        SitesPart(desk: desk, sites: desk.brain.sites, guides: desk.brain.guides)
         Text("Connect opens ChatGPT in your browser. Click Connect there, and pick your account. I never see your password, and I still ask before I send, share or delete anything. You can disconnect any time in ChatGPT.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
             .task { desk.brain.connectingLately = Date(); while !Task.isCancelled { await desk.brain.noticeAccounts(every: 2); if !desk.brain.connections.looked { await desk.brain.lookForConnections() }; try? await Task.sleep(for: .seconds(3)) } }
     }
@@ -143,6 +143,7 @@ let have = Connections.known.filter(links.has), rest = Connections.known.filter 
 struct SitesPart: View {
     @ObservedObject var desk: Desk
     @ObservedObject var sites: Sites
+    @ObservedObject var guides: Guides
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Websites with no connection").font(.round(16)).foregroundStyle(Look.soft).padding(.top, 8)
@@ -152,6 +153,16 @@ struct SitesPart: View {
                     VStack(alignment: .leading, spacing: 2) { Text(s.name).font(.round(17)).foregroundStyle(Look.ink); Text("I know \(s.pages.count) places in it.").font(.system(size: 14)).foregroundStyle(Look.soft) }
                     Spacer(minLength: 8)
                     Button("Forget it") { sites.forget(s) }.buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(Look.soft)
+                }
+            }
+            // Programs it has read the help pages of. Nothing about the person is in there, but they can still see it and clear it.
+            let read = guides.all.reduce(into: [String]()) { if !$0.contains($1.on) { $0.append($1.on) } }
+            ForEach(read, id: \.self) { on in
+                HStack(spacing: 14) {
+                    Image(systemName: "book.fill").font(.system(size: 17)).foregroundStyle(Look.calm).frame(width: 40, height: 40).background(Look.calm.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) { Text(on.contains(".") ? on : on.capitalized).font(.round(17)).foregroundStyle(Look.ink); Text("I read its help pages.").font(.system(size: 14)).foregroundStyle(Look.soft) }
+                    Spacer(minLength: 8)
+                    Button("Forget it") { guides.forget(on) }.buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(Look.soft)
                 }
             }
             Text("Your MLS, your contract system, your company's own site: I can learn those. Open one in your browser, sign in, and click this. I look around the menus for about a minute. I don't type, and I don't press anything that sends or changes something.").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)

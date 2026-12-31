@@ -3,7 +3,7 @@
 # when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
 import json, os, re, sys, threading, time, zipfile
 lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set(); scribes = set(); clean = set()
-writers = {}; continuing = set(); errands = set(); couriers = set()
+writers = {}; continuing = set(); errands = set(); couriers = set(); lookers = set()
 def ability(app, reads, destructive=False, reach=False, needs=()): return {'description': 'Does it. And more.', 'annotations': {'readOnlyHint': reads, 'destructiveHint': destructive, 'openWorldHint': reach}, 'inputSchema': {'type': 'object', 'properties': {k: {'type': 'string', 'description': 'A thing.'} for k in needs}, 'required': list(needs)}, '_meta': {'connector_name': app, 'link_id': 'link_1'}}
 APPS = [{'name': 'other', 'tools': {}}, {'name': 'codex_apps', 'tools': {'gmail.search_emails': ability('Gmail', True), 'gmail.read_email': ability('Gmail', True, needs=['message_id']), 'gmail.create_draft': ability('Gmail', False, needs=['subject']), 'gmail.send_email': ability('Gmail', False, reach=True, needs=['to', 'subject', 'payload']), 'wallet.list_saved_cards': ability('Wallet', True), 'canva.import-design-from-url': ability('Canva', False, reach=True, needs=['name'])}}]
 LETTER = {'to': 'maria@example.com', 'subject': 'Thursday', 'payload': {'body': 'Two works. The heater stays.'}}
@@ -22,6 +22,9 @@ def courier(t, th, text):
     rec('CARRIED ' + str(os.path.exists(d['design_file'])) + ' ' + ','.join(sorted(zipfile.ZipFile(d['design_file']).namelist())))
     out({'method': 'item/completed', 'params': {'threadId': th, 'turnId': t, 'item': {**item, 'status': 'completed', 'result': {'content': [{'type': 'text', 'text': json.dumps({'job': {'id': 'job-1', 'result': {'designs': [{'id': 'DAHtest1234', 'title': name}]}}})}]}}}}); end(t, th)
 def link(t, th, name, d): tool(t, th, 'use_connection', {'app': 'Gmail', 'ability': name, 'details': json.dumps(d), 'title': 'Checking your email'})
+def lookup(t, th, text):
+    rec('LOOKUP ' + text.replace('\n', ' ')); time.sleep(1); out({'method': 'item/completed', 'params': {'threadId': th, 'turnId': t, 'item': {'type': 'webSearch', 'id': 'w' + t}}})
+    say(t, th, 'Open the three dots beside the item, then Move to, then Group. From the help pages of that program, updated in November.'); end(t, th)
 def errand(t, th, text):
     out({'method': 'turn/started', 'params': {'threadId': th, 'turn': {'id': t}}}); time.sleep(.2)
     if 'FORGETS' in text: say(t, th, 'I looked and it is fine.'); return end(t, th)
@@ -120,6 +123,11 @@ def job(t, th, text):
         say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
     if 'CHECK MAIL' in text: link(t, th, 'search_emails', {'query': 'from:maria'}); rec('GOT ' + results[-1]); link(t, th, 'read_email', {'message_id': '18f3a9c2b1d4e5f6'}); say(t, th, 'Maria asked about Thursday.'); return end(t, th)
     if 'VISIT CALENDAR' in text: tool(t, th, 'open_page', {'address': 'https://calendar.google.com/calendar/r', 'title': 'Opening your calendar'}); rec('VISITED ' + results[-1]); say(t, th, 'Friday at nine thirty.'); return end(t, th)
+    if 'READ ABOUT IT' in text:
+        tool(t, th, 'read_up', {'on': 'https://acme.monday.com/boards/123456', 'question': 'How do you move an item to another group?'}); rec('READING ' + results[-1])
+        tool(t, th, 'find_files', {**look, 'title': 'Carrying on'}); rec('MEANWHILE ' + results[-1])
+        if 'AND LEAVE' in text: say(t, th, 'All set.'); return end(t, th)
+        time.sleep(1.6); tool(t, th, 'find_files', {**look, 'title': 'And then'}); rec('LEARNED ' + results[-1]); tool(t, th, 'find_files', {**look, 'title': 'Last one'}); rec('AFTERWARD ' + results[-1]); say(t, th, 'It is in the other group now.'); return end(t, th)
     if 'OFFER ME SOME' in text: tool(t, th, 'offer_choices', {'choices': ['Make a flyer', 'Check my website']}); rec('OFFERED ' + results[-1]); say(t, th, 'Where should I start?'); return end(t, th)
     if 'SEND MAIL' in text: link(t, th, 'send_email', LETTER); rec('AFTER ' + results[-1]); say(t, th, 'All finished with that.'); return end(t, th)
     if 'USE WALLET' in text: tool(t, th, 'use_connection', {'app': 'Wallet', 'ability': 'list_saved_cards', 'details': '{}', 'title': ''}); rec('WALLET ' + results[-1]); say(t, th, 'You would have to do that part.'); return end(t, th)
@@ -161,12 +169,12 @@ for line in sys.stdin:
     elif k == 'model/list': r = {'data': [{'id': 'gpt-6.3-astra', 'isDefault': True, 'inputModalities': ['text', 'image', 'audio']}, {'id': 'gpt-6.1-terra', 'inputModalities': ['text', 'image']}, {'id': 'gpt-6.2-sol', 'inputModalities': ['text', 'image']}]}
     elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
     elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': used[0], 'resetsAt': time.time() - 20}, 'secondary': {'usedPercent': 10}}}
-    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; couriers.add(r['thread']['id']) if 'You make one tool call' in p.get('baseInstructions', '') else None; errands.add(r['thread']['id']) if 'You do a job in the background' in p.get('baseInstructions', '') else None; rec('SWITCHBOARD apps=' + str((p.get('config') or {}).get('features.apps')) + ' tools=' + str(p.get('dynamicTools'))) if p.get('baseInstructions') == 'Nobody talks here.' else None; scribes.add(r['thread']['id']) if 'first moment of a helper' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'You are the art director and designer' in p.get('baseInstructions', '') else None
+    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; couriers.add(r['thread']['id']) if 'You make one tool call' in p.get('baseInstructions', '') else None; lookers.add(r['thread']['id']) if 'You look one thing up' in p.get('baseInstructions', '') else None; errands.add(r['thread']['id']) if 'You do a job in the background' in p.get('baseInstructions', '') else None; rec('SWITCHBOARD apps=' + str((p.get('config') or {}).get('features.apps')) + ' tools=' + str(p.get('dynamicTools'))) if p.get('baseInstructions') == 'Nobody talks here.' else None; scribes.add(r['thread']['id']) if 'first moment of a helper' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'You are the art director and designer' in p.get('baseInstructions', '') else None
     elif k == 'turn/start':
         rec('PICTURES ' + str(sum(q['type'] == 'localImage' and os.path.exists(q['path']) for q in p['input'])) + (' SCRIBE' if p['threadId'] in scribes else ''))
         n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('MODEL ' + p.get('model', '')) if p['threadId'] not in scribes and p['threadId'] not in designers and p['threadId'] not in writers else None; rec(('SCRIBE ' if p['threadId'] in scribes else 'START ') + x.replace('\n', ' ')); size[0] = sum(os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio') if p['threadId'] in scribes else size[0]; rec('SOUND ' + str([os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio']) + ' clean=' + str(p['threadId'] in clean)); r = {'turn': {'id': t}}
         if p['threadId'] in writers: rec('LEARN ' + p['model'] + ' ' + x.replace('\n', ' '))
-        threading.Thread(target=courier if p['threadId'] in couriers else errand if p['threadId'] in errands else learn if p['threadId'] in writers else scribe if p['threadId'] in scribes else design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
+        threading.Thread(target=courier if p['threadId'] in couriers else lookup if p['threadId'] in lookers else errand if p['threadId'] in errands else learn if p['threadId'] in writers else scribe if p['threadId'] in scribes else design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
     elif k == 'turn/steer':
         rec('PICTURES ' + str(sum(q['type'] == 'localImage' and os.path.exists(q['path']) for q in p['input'])) + ' STEER')
         t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))

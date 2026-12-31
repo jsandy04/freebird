@@ -9,12 +9,26 @@
 - If a step is for real, such as Send, it says so before you click.
 - Say you're stuck and it asks which you want: **Do it for me** or **Show me how**.
 
+### It looks closer
+
+- Some screens have nothing to read: a map, a chart, a drawing board, a row of icons with no names. It used to go by names and took a picture only when it thought of it. Now a picture comes by itself when there's hardly anything to read, and it can enlarge one part to see small things.
+- It can rest the mouse on something to see what it is or read the exact number on a chart, drag things, scroll just one little list, and double-click a spot.
+- **It checks every click.** If nothing on the screen changed, it's told, and it can't press the same dead spot a third time. If something came up over the spot after it looked, it stops and looks again instead of clicking that.
+- **The lock reads painted buttons.** A Send or Buy button that is only part of a picture has no name to go by. Your Mac now reads the words on it before the click, so it needs your yes like any other.
+- "Show me how" works on these screens too.
+- If you skipped letting it see the screen, there's now a way back: click the little bird, then **Let me see the screen better**.
+
+### It reads up while it works
+
+- On a program or site it doesn't know, it reads the help pages while its hands keep going, and what it finds arrives in the middle of the job. It keeps the short version for 60 days, so next time it already knows. You can see and clear these in Settings, under Connections. It asks about the program and never about you, and the screen always wins over what a page says.
+
 ### Point at it
 
 - Rest your mouse on something and ask "what's this?", or say "click that one." It knows which thing you mean. Selecting some words works too. It only looks at what you're pointing at when you say something like "this," and it circles it so you can see it understood.
 
 ### Hard websites
 
+- A page with very little on it opens in about a second again, instead of waiting for more to show up.
 - Pages that load slowly, such as ad and analytics dashboards, used to look empty to it. Now it waits until they're really there. Meta Ads Manager went from 1 thing it could see to 433.
 - Some pages throw their buttons away and draw them again every second. It finds the same one again, instead of saying it's gone.
 - It knows its way around Google Analytics, Meta Ads Manager, Meta Business Suite and monday.com before it has seen yours. It says which dates a number is for, and takes a picture of a chart that has no words.
@@ -27,6 +41,7 @@
 
 ### For developers
 
+- `bird eyes` works painted practice pages (`scripts/board-site.py`) from pictures alone: all 64 squares of a chess board, dragging, painted buttons, pop-ups. `eyes … again 5` repeats the first press on a new page. `bird ask --shot FILE` saves what the page looked like at the end, and `FREEBIRD_RAW=1` prints what each step was told to do.
 - `bird teach` runs a lesson on a hard practice page (`scripts/dash-site.py`), `bird sight` counts what it can see of any page without printing its words, and `bird ears her` and `bird ears him` can run side by side.
 
 ## 0.6.1 (December 31, 2026)

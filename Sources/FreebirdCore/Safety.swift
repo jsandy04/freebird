@@ -136,6 +136,18 @@ public enum Safety {
         return n <= 8 ? has(strong, l) || has(onButtons, l) : has("^" + strong, opening) || has("^" + onButtons, opening)
     }
 
+    /// For a spot in a picture, where there is no button to ask: the words painted on it, and what the AI believes it is. Either one is enough to need a yes.
+    public static func painted(_ words: [String], called: String, role: String = "spot", host: String = "", draft: Bool = false) -> String? {
+        for w in words where commits(label: w, role: "button", web: true, draft: draft) { return w }
+        let c = called.replacingOccurrences(of: #"(?i)^\s*(the|a|an|its|their|this|that)\s+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines); guard !c.isEmpty else { return nil }
+        // "The post button" commits them. "The third post" is only something to look at.
+        let button = has(#"\b(button|icon|arrow|symbol|sign|link)\b"#, c)
+        if commits(label: c.replacingOccurrences(of: #"(?i)\b(button|icon|symbol|link)\b"#, with: "", options: .regularExpression), role: "button", web: true, draft: draft), button || has(strong, c) || c.split(separator: " ").count <= 1 { return c }
+        if has(#"\b(paper ?(air)?plane|trash|garbage|rubbish|waste ?basket|recycle bin)\b"#, c) { return c }
+        if has(#"\b(switch|toggle|on.?off)\b"#, c), flips(role: "switch", label: "", host: host) { return c }
+        return nil
+    }
+
     /// Places where a little switch with no words on it starts spending money, or changes what everyone else sees.
     private static let switchesMatter = ["business.facebook.com", "adsmanager.facebook.com", "ads.google.com", "analytics.google.com", "ads.tiktok.com", "ads.microsoft.com", "ads.linkedin.com", "ads.pinterest.com", "ads.reddit.com", "ads.x.com", "ads.nextdoor.com"]
     /// The lock goes by words, and these switches often have none. Checkboxes that only pick a row are fine.

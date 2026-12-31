@@ -142,7 +142,7 @@ struct SetupView: View {
         case .ears: ask("Let me hear you", "Your Mac will ask if that's okay. Click Allow. I listen when you turn me on to talk, and for a few seconds when I ask you something back. Your words go to ChatGPT, and so does the recording, so I hear you right. You can turn that off in Settings.", Listener.microphoneRefused && preview == nil ? "Open the list" : "Turn on my ears", later: "I'll just type") {
             if Listener.microphoneRefused { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) } else { Task { mic = await Listener.askForMicrophone(); moveOn() } }
         } skip: { desk.mostlyTypes = true; go(.pictures) }
-        case .pictures: ask("Let me see pictures too", "You can skip this one. It helps with pages that are mostly pictures. Your Mac calls it Screen Recording. I only take a picture of a window when a job needs it.", "Allow it", later: "Skip this") { CGRequestScreenCaptureAccess() } skip: { skipped = true; moveOn() }
+        case .pictures: ask("Let me see pictures too", "Some screens have no words I can read: maps, charts, little buttons with only a picture on them. This is how I see those. Your Mac calls it Screen Recording. I only take pictures of the window I'm working in, while I'm doing something for you.", "Allow it", later: "Skip this") { CGRequestScreenCaptureAccess() } skip: { skipped = true; moveOn() }
         case .ready:
             VStack(alignment: .leading, spacing: 20) {
                 title("That was the hard part!", "You won't have to do any of this again. From now on:")

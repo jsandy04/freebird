@@ -69,7 +69,7 @@ public final class KnowHow: ObservableObject {
     private static let actions = [
         "open_app": "Open the app", "open_page": "Open the website", "look": "Check the window",
         "search": "Search the current window", "take_picture": "Check the layout", "click": "Check the control",
-        "double_click": "Open the item", "click_at": "Check the layout", "fill": "Fill the field", "type": "Enter the text",
+        "double_click": "Open the item", "click_at": "Check the layout", "hover_at": "Check the layout", "drag": "Check the layout", "fill": "Fill the field", "type": "Enter the text",
         "key": "Use the keyboard", "menu": "Check the app menu", "scroll_down": "Scroll down", "scroll_up": "Scroll up",
         "list_folder": "List the folder", "survey_folder": "Check the folder and its subfolders",
         "find_duplicates": "Compare files for duplicates", "read_files": "Read inside the files",

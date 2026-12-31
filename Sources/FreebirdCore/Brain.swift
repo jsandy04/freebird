@@ -446,7 +446,7 @@ public final class Brain: ObservableObject {
     }
     /// They clicked Keep these. The next conversation starts out knowing it.
     public func keep(_ o: [Offer]) { for x in o { memory.remember(x.fact, as: x.kind) }; bringing = false; if !busy { startFresh() } else { thread = nil }; log?("KEPT \(o.count) notes from ChatGPT") }
-    public func startFresh() { if busy { stop() }; bringing = false; readPrivate = false; oriented = []; lastAsked = ""; lastSaid = ""; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
+    public func startFresh() { if busy { stop() }; bringing = false; readPrivate = false; oriented = []; hinted = []; stopReading(); lastAsked = ""; lastSaid = ""; thread = nil; phase = .resting; steps = []; saying = ""; asked = "" }
     public func rest() { if !busy && question == nil { phase = .resting } }
 
     // MARK: What each job took
@@ -472,7 +472,7 @@ public final class Brain: ObservableObject {
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
         studio.clear(); askOnce = false; typed = ""; toShow = nil; unanswered = nil
-        if from != .sameJob { filing.latest = nil; triedSite = []; stoppedJob = nil; choices = []; ours = nil }
+        if from != .sameJob { filing.latest = nil; triedSite = []; readUps = 0; whisper = ""; dud = nil; wobbles = 0; stoppedJob = nil; choices = []; ours = nil }
         starting = true; early = nil; earlyHanded = []; nudged = false; moreToDo = false; putBackable = 0; startPulse()
         asked = shown ?? text; if from == .person, saved == asked { saved = nil }; steps = []; saying = ""; final = ""; quietly = false; savedProgress = false; app = nil; grant = nil; inBackground = false
         hands.quiet = false; hands.halted = false; hands.forgetScreen(); phase = .thinking
@@ -547,7 +547,7 @@ public final class Brain: ObservableObject {
     public func stop(quietly: Bool = false) {
         if let q = question { question = nil; q.answer(.no, "stop") }
         let wasBusy = busy
-        tally(quietly ? "interrupted" : "stopped"); attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true
+        tally(quietly ? "interrupted" : "stopped"); attempt += 1; starting = false; early = nil; grant = nil; hands.halted = true; if !quietly { stopReading() }
         if let turn { dead.insert(turn); interrupt(turn) }
         turn = nil
         note = nil; startedAt = nil; carriedOn = 0; if !quietly { awake.set(false) }
@@ -908,10 +908,11 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/"), extra = sheet; sheet = nil
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]] + (extra.map { [["type": "inputImage", "imageUrl": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? [])])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "teach_step", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
+            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "teach_step", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "read_up", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
                 let mine = turn
                 Task {
-                    let r = await self.work(name, args, mine)
+                    sheet = nil; var r = await self.work(name, args, mine)
+                    if r.0, !whisper.isEmpty { r.1 += "\n\n" + whisper; whisper = "" }     // what it was reading about has come in
                     if let mine, turn == mine {
                         route.finished = false
                         if ["open_app", "open_page"].contains(name), r.0 { route.record(name, label: name == "open_app" ? hands.appName : URL(string: { let s = args["address"] as? String ?? ""; return s.contains("://") ? s : "https://" + s }())?.host ?? "", result: .worked) }
@@ -1075,6 +1076,7 @@ public final class Brain: ObservableObject {
             let step = begun(title.isEmpty ? "Looking that up on the web" : title); defer { ended(step) }
             let r = await searchWeb(a["question"] as? String ?? ""); return stopped() ? (false, "They stopped this.") : r
         }
+        if name == "read_up" { return readUp(a["on"] as? String ?? "", a["question"] as? String ?? "") }
         if name == "write_document" {
             log?("DOES write_document"); let step = begun("Writing \(title)"); defer { ended(step) }
             guard let u = await Papers.write(title: title, html: a["html"] as? String ?? "", in: Filing.folder(a["project"] as? String ?? "", in: studio.out), replacing: a["replace"] as? Bool == true) else { return (false, "It couldn't be written. Send the whole document as simple HTML: headings, paragraphs, lists and tables.") }
@@ -1096,9 +1098,13 @@ public final class Brain: ObservableObject {
             let project = a["project"] as? String ?? "", base = studio.out, r = await WebPictures.save(from: u, in: Filing.folder(project, in: base), project: project); if let f = r.folder { filing.add(.saved, "Pictures from \(u.host?.replacingOccurrences(of: "www.", with: "") ?? "a website")", at: f, count: r.count) }; if stopped() { return (false, "They stopped this.") }
             sheet = r.sheet; log?("PICTURES saved \(r.ok)"); return (r.ok, r.text)
         }
-        if name == "look" { let f = a["find"] as? String ?? ""; let h = hands; return (true, await Task.detached { h.look(find: f) }.value) }
-        let step = begun(title); defer { ended(step); if name != "take_picture" { grant = nil } }
-        log?("DOES \(name) \(title)")
+        if name == "look" { let f = a["find"] as? String ?? ""; let h = hands; if f.isEmpty { return (true, orient(await view())) }
+            let t = await Task.detached { h.look(find: f) }.value
+            return (true, h.plain.blind ? t + "\n" + (await view()) : t) }       // nothing to find by name here, so it gets to see it
+
+        let step = begun(title); var untouched = name == "take_picture"; defer { ended(step); if !untouched { grant = nil } }
+        log?("DOES \(name) \(title)" + (name == "act" ? " [" + (a["steps"] as? [JSON] ?? []).map { $0["do"] as? String ?? "?" }.joined(separator: " ") + "]" : ""))
+        if Self.telling, name == "act" { log?("STEPS \((a["steps"] as? [JSON] ?? []).map { "\($0["do"] ?? "") on:\($0["on"] ?? "") \($0["text"] ?? "")" })") }
         let h = hands
         func seen() async -> String { await Task.detached { h.look() }.value }
         do {
@@ -1164,8 +1170,20 @@ public final class Brain: ObservableObject {
                 }
                 guard !hands.appID.isEmpty else { return (false, "Open an app or a page first.") }
                 guard await mayUse(hands.appID, hands.appName) else { return (false, "They said no to using \(hands.appName).") }
+                var before: Hands.Glance?, pressed: CGRect?, byEye = false; defer { hands.letGo() }
                 for (n, s) in list.enumerated() {
                     if stopped() { return (false, "They stopped this.") }
+                    // Working from a picture: make sure the spot is still what it was, and read what's painted there.
+                    let eye = s.byEye; if eye { byEye = true }
+                    var close = Hands.Close()
+                    if eye, s.kind != .hover_at {
+                        close = await hands.closeLook(s)
+                        // No look, no click. Otherwise a painted Send button could slip by unread.
+                        guard close.checked else { return (false, "Stopped before step \(n + 1), and nothing was pressed: that spot isn't in the latest picture, or the window changed size since. Choose again from this one. " + (await view(picture: true))) }
+                        if !close.same, wobbles < 2 { wobbles += 1; untouched = n == 0; log?("MOVED under it"); return (false, "Stopped before step \(n + 1), and nothing was pressed: that spot doesn't look the way it did in your picture. Here is how it looks now, so choose again. " + (await view(picture: true))) }
+                        wobbles = 0
+                        if (Eyes.place(s.text)?.name ?? "").isEmpty, close.words.isEmpty, hands.under(s)?.label.isEmpty ?? true { return (false, "Stopped before step \(n + 1). Say what is at that spot too, after the numbers, such as 412,300 the funnel.") }
+                    }
                     let label = s.kind == .menu ? s.text.components(separatedBy: ">").last?.trimmingCharacters(in: .whitespaces) : hands.item(s.on)?.label
                     var result = KnowHow.Result.failed
                     let there = s.kind == .click ? hands.names : [], page = s.kind == .click ? hands.pageTitle : ""
@@ -1177,7 +1195,7 @@ public final class Brain: ObservableObject {
                         if !it.label.isEmpty, now != it.label { return (false, "Stopped before step \(n + 1): that button said \"\(it.label)\" and now says \"\(now)\". Now on screen:\n" + (await seen())) }
                     }
                     if askOnce, let why = needsYes(s), Self.isSending(why, key: s.kind == .key), Self.isTheQuestion(typed, app: hands.appID, host: hands.host) { askOnce = false; log?("ASKED ChatGPT what it knows") }
-                    else if let why = needsYes(s) {
+                    else if let why = needsYes(s, close) {
                         guard let g = grant, Self.same(g.button, why) else {
                             result = .refused
                             log?("LOCKED \(why)")
@@ -1190,13 +1208,28 @@ public final class Brain: ObservableObject {
                     let place = try await hands.target(s)
                     if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
                     if stopped() { return (false, "They stopped this.") }
+                    if [.click, .double_click, .click_at, .drag].contains(s.kind) {
+                        if let d = dud, d.count >= 2, d.app == hands.appID, let p = place, abs(p.midX - d.at.x) < 12, abs(p.midY - d.at.y) < 12 { result = .refused; log?("STUCK on the same spot"); return (false, "Not pressed again: that very spot was pressed twice and nothing changed. Try another way. Look closer with take_picture and part, rest the mouse on it with hover_at to see what it is, use the menus or keyboard, or call read_up to find out how this is done. " + (await view(picture: true))) }
+                        if n + 1 == list.count, !["field", "text box"].contains(hands.item(s.on)?.role ?? "") { before = await hands.glance(); pressed = place }
+                    }
+                    if Self.telling { log?("AT \(place ?? .zero) \(hands.where_) front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "") mouse \(CGEvent(source: nil)?.location ?? .zero) \(hands.shotSays)") }
                     try await hands.perform(s)
                     result = .worked
                     if let clip, let t = await clip.taken() { return (true, "Copied. All of its words:\n" + String(t.prefix(14_000))) }
                     if s.kind == .fill { typed = s.text } else if s.kind == .type { typed += s.text }
-                    if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
+                    if [.key, .menu, .click, .double_click, .click_at, .drag].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
-                await hands.settle()
+                await hands.settle(); if byEye || hands.plain.blind { await hands.still() }
+                // Did anything happen? It should never have to guess, and never press the same dead spot over and over.
+                if let before, let p = pressed {
+                    var did = true; if let now = await hands.glance() { did = Hands.happened(before, now, near: p) }
+                    if !did { try? await Task.sleep(for: .milliseconds(700)); if let now = await hands.glance() { did = Hands.happened(before, now, near: p) } }
+                    if did { dud = nil } else {
+                        let again = dud.map { $0.app == hands.appID && abs($0.at.x - p.midX) < 12 && abs($0.at.y - p.midY) < 12 } ?? false; dud = (hands.appID, CGPoint(x: p.midX, y: p.midY), again ? (dud?.count ?? 0) + 1 : 1); log?("NOTHING changed after that")
+                        return (true, "Nothing on the screen has changed since that last click, so don't count on it having worked. Compare the picture with what you expected before you try again. " + (await view(picture: true)))
+                    }
+                }
+                return (true, await view(picture: byEye))
             case "snip":
                 func n(_ k: String) -> CGFloat { CGFloat((a[k] as? NSNumber)?.doubleValue ?? 0) }
                 let i = try await hands.snip(CGRect(x: n("left"), y: n("top"), width: n("right") - n("left"), height: n("bottom") - n("top")))
@@ -1206,15 +1239,69 @@ public final class Brain: ObservableObject {
                 filing.add(.saved, word.isEmpty ? "A picture from the screen" : word, at: to); sheet = WebPictures.sheet([i]); return (true, "Saved as \"\(Tidy.short(to.path))\", \(i.width)x\(i.height). Look at it here. If it caught buttons or edges you don't want, snip again with a tighter box.")
             case "take_picture":
                 if !inBackground { await point?(nil, title) }
-                return (true, "data:image/jpeg;base64," + (try await hands.picture()).base64EncodedString())
+                let n = (a["part"] as? String ?? "").split(whereSeparator: { !"0123456789.-".contains($0) }).compactMap { Double($0) }
+                let p = try await hands.picture(part: n.count == 4 ? CGRect(x: min(n[0], n[2]), y: min(n[1], n[3]), width: abs(n[2] - n[0]), height: abs(n[3] - n[1])) : nil); sheet = p.data
+                return (true, p.text)
             default: break
             }
-            let now = await seen()
-            // The first time on a site that takes some knowing, it hears how the place works.
-            if ["open_page", "look"].contains(name), !hands.host.isEmpty, let t = Sites.help(hands.host), oriented.insert(t).inserted { return (true, "How this site works: \(t)\nNow on screen:\n" + now) }
-            return (true, "Now on screen:\n" + now)
+            return (true, orient(await view()))
         } catch { return (false, error.localizedDescription + "\nNow on screen:\n" + (await seen())) }
     }
+    /// While developing only: FREEBIRD_RAW=1 also prints exactly what each step was told to do.
+    private static let telling = Bundle.main.bundleIdentifier == nil && ProcessInfo.processInfo.environment["FREEBIRD_RAW"] != nil
+
+    // MARK: Eyes and brain
+
+    /// The screen, for the AI: its names and words, and a picture too when there's hardly anything to read or it's working from one.
+    private func view(picture: Bool = false) async -> String {
+        let h = hands; var t = "Now on screen:\n" + (await Task.detached { h.look() }.value); let p = h.plain
+        guard Hands.maySee else { return p.blind ? t + (t.hasSuffix("\n") ? "" : "\n") + "(There is hardly anything here to read by name, and they haven't let you see the screen as a picture yet, so you can't work this one by guessing. Tell them that in one sentence, and that they can turn it on by clicking the little bird at the top of the screen and choosing Let me see the screen better.)" : t }
+        if picture || p.blind {
+            if p.blind { await h.still(atMost: 1) }
+            if let s = try? await h.picture() { sheet = s.data; if !picture { log?("LOOKS CLOSER by itself") }; t += (t.hasSuffix("\n") ? "" : "\n") + (p.blind ? "There is hardly anything here to read by name, so here is a picture. " : "Here is a picture of it. ") + s.text }
+            return t
+        }
+        // Only a mention, once for each place. Most pages have a few icons it never needs.
+        if !p.nameless.isEmpty || p.blank, hinted.insert(h.host.isEmpty ? h.appID : h.host).inserted {
+            t += (t.hasSuffix("\n") ? "" : "\n") + "(" + [p.nameless.isEmpty ? "" : "These have no name: \(p.nameless.prefix(12).map(String.init).joined(separator: ", ")). If you need one, take_picture shows what they look like, with their numbers.", p.blank ? "A big part of this has no words in it, such as a chart, a map or a photo. If it matters, take_picture shows it." : ""].filter { !$0.isEmpty }.joined(separator: " ") + ")"
+        }
+        return t
+    }
+    private var hinted: Set<String> = []
+    /// The last spot that was pressed for nothing, and how many times. Then how often a spot had changed by the time it was pressed.
+    private var dud: (app: String, at: CGPoint, count: Int)?, wobbles = 0
+    /// The first time in a place that takes some knowing, it hears how the place works, and what it read about it before.
+    private func orient(_ now: String) -> String {
+        let on = hands.host.isEmpty ? hands.appName : hands.host; guard !on.isEmpty else { return now }
+        var t = ""; if !hands.host.isEmpty, let k = Sites.help(hands.host), oriented.insert(k).inserted { t = "How this site works: \(k)\n" }
+        let known = guides.about(on); if !known.isEmpty, oriented.insert("read " + Guides.key(on)).inserted { t += Guides.say(known) + "\n" }
+        return t + now
+    }
+
+    public private(set) lazy var guides = Guides(memory.folder)
+    private var reading: Task<Void, Never>?, readUps = 0, whisper = ""
+    private func stopReading() { reading?.cancel(); reading = nil; whisper = "" }
+    /// Finds out how something is done while the hands keep working. What it learns comes along with the next thing they do, and is kept for next time.
+    private func readUp(_ on: String, _ question: String) -> (Bool, String) {
+        let q = Safety.scrub(question.trimmingCharacters(in: .whitespacesAndNewlines)), k = Guides.key(on)
+        guard !k.isEmpty else { return (false, "That's a private page, so there's no public help for it. Work from what's on the screen.") }
+        guard q.count > 5 else { return (false, "Say what you want to know how to do.") }
+        if let n = guides.answer(on, q) { log?("READ it before"); return (true, Guides.say([n])) }
+        guard reading == nil else { return (false, "You're already reading something. Carry on, and it comes by itself.") }
+        guard readUps < 2, (energy?.least ?? 100) > 12 else { return (false, "That's enough reading for one job. Go by what's on the screen.") }
+        readUps += 1; log?("READS UP on \(k)"); let mine = attempt
+        reading = Task { [weak self] in
+            guard let s = self else { return }
+            let r = await s.searchWeb("How is this done in \(k): \(q) Go by its own help pages, for the version people have now. Give the steps in order, with the exact names of the buttons, where each one is on the page, and what its icon looks like if it has no name. Say what is easy to get wrong.")
+            guard !Task.isCancelled else { return }; s.reading = nil
+            guard r.0 else { if s.attempt == mine, s.busy { s.whisper = "(You were reading about \(k), but found nothing you can rely on. Go by the screen.)" }; return }
+            let text = r.1.split(separator: "\n", maxSplits: 1).last.map(String.init) ?? r.1
+            s.guides.keep(on: k, question: q, text: text); s.log?("READ UP on \(k), \(text.count) letters")
+            if s.attempt == mine, s.busy { s.whisper = "(What you were reading about has come in. " + Guides.say([.init(on: k, question: q, text: Guides.plain(text), read: Date())]) + ")" }
+        }
+        return (true, "Reading about it now. Don't wait: carry on with the screen, and what you find comes along with one of your next steps. If you can't go on without it, take_picture and look at one part closer first.")
+    }
+
     /// Where they clicked while a step was waiting. Tests put clicks in here.
     public var clickedAt: (() -> CGPoint?)?
     /// Teaches one step: shows the spot, waits as long as it takes for them to do it, and reads what came up.
@@ -1222,6 +1309,7 @@ public final class Brain: ObservableObject {
         let say = a["instruction"] as? String ?? "", label = a["label"] as? String ?? "Right here", kind = Teach.Kind(rawValue: a["do"] as? String ?? "") ?? .click, h = hands
         func screen() async -> String { "Now on screen:\n" + (await Task.detached { h.look() }.value) }
         guard !inBackground else { return (false, "They're busy with something else, so they can't follow along. Teach this when they have a moment.") }
+        if a["on"] as? Int == nil, let at = a["at"] as? String, !at.isEmpty { return await teachSpot(at, say, label, stopped) }
         if let on = a["on"] as? Int { for _ in 0..<4 { if await Task.detached(operation: { h.revive(on) }).value { break }; try? await Task.sleep(for: .milliseconds(300)) } }
         guard let on = a["on"] as? Int, let it = hands.item(on), var mark = hands.mark(on) else { return (false, "There is no item by that number in the latest look, so there's nothing to show them. Use a number from here. " + (await screen())) }
         guard !it.secure else { return (false, "That is a password box. Use your_turn for it.") }
@@ -1283,13 +1371,40 @@ public final class Brain: ObservableObject {
         await hands.settle(); return (true, r.text + " " + (await screen()))
     }
     private var clickLater: CGPoint?
+    /// The same, on a screen with no names: they click the spot in the picture, and it looks again.
+    private func teachSpot(_ at: String, _ say: String, _ label: String, _ stopped: () -> Bool) async -> (Bool, String) {
+        guard let spot = hands.place(at) else { return (false, "That spot isn't in the latest picture. Call take_picture, then give x,y in it and what is there.") }
+        let aim = Hands.Step(kind: .click_at, on: nil, text: at), close = await hands.closeLook(aim)
+        guard close.checked, close.same else { return (false, "The screen changed since your picture, so look again before you show them. " + (await view(picture: true))) }
+        if stopped() { return (false, "They stopped this.") }
+        log?("DOES teach_step at a spot"); app = hands.appID
+        let step = begun(say), watch = ClickWatch(); defer { watch.stop() }; NSRunningApplication.runningApplications(withBundleIdentifier: hands.appID).first?.activate()
+        var reply: (ok: Bool, did: Bool, text: String)?
+        put(say + (needsYes(aim, close) == nil ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
+            reply = r == .yes ? (true, true, "They say they did it. Check the picture to make sure.") : r == .no ? (false, false, "They stopped this.")
+                : (true, false, "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence. If they asked you to do it for them, do it. Otherwise call teach_step again.")
+        }
+        question?.teaching = true; let mine = question?.shown; showSpot?(spot, label); var misses = 0
+        while reply == nil {
+            try? await Task.sleep(for: .milliseconds(150)); guard reply == nil, question?.shown == mine else { break }
+            guard let p = clickedAt?() ?? watch.take(), hands.canBeSeen(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)) else { continue }
+            var now = Teach.Moment(spot: spot); now.click = p
+            if Teach.judge(.click, now) == .did { question = nil; phase = .working; reply = (true, true, "They did it themselves."); break }
+            misses += 1; log?("TEACH a click somewhere else"); if misses <= 3 { onQuiet?("It's this one, with the circle."); showSpot?(spot, label) }
+        }
+        ended(step); guard let r = reply, r.ok, !stopped() else { return (false, "They stopped this.") }
+        if r.did { onQuiet?("That's it!") }
+        await hands.settle(); await hands.still(); return (true, r.text + " " + (await view(picture: true)))
+    }
     /// The yes has to be for this button. "Send" covers "Send now", and nothing covers "Pay" but "Pay".
     nonisolated public static func same(_ a: String, _ b: String) -> Bool {
         func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "+" }.trimmingCharacters(in: .whitespaces) }
         let x = plain(a), y = plain(b)
         return !x.isEmpty && !y.isEmpty && (x == y || y.hasPrefix(x + " ") || x.hasPrefix(y + " "))
     }
-    private func needsYes(_ s: Hands.Step) -> String? {
+    private func needsYes(_ s: Hands.Step, _ close: Hands.Close = .init()) -> String? {
+        // A click on a spot in the picture is judged as one, whatever kind of click it is called.
+        if s.byEye, [.click, .double_click].contains(s.kind) { return needsYes(.init(kind: .click_at, on: nil, text: s.text), close) }
         switch s.kind {
         case .click, .double_click:
             guard let i = hands.item(s.on) else { return nil }
@@ -1301,10 +1416,16 @@ public final class Brain: ObservableObject {
             }
             if Safety.overwrites(label: i.label, app: hands.appID) { return i.label }
             return Safety.commits(label: i.label, role: i.role, web: i.web, draft: hands.hasDraft) ? i.label : nil
-        case .click_at:
-            guard let i = hands.under(s.text) else { return nil }
-            if i.0.trimmingCharacters(in: .whitespaces).isEmpty { return "a button with no name" }
-            return Safety.commits(label: i.0, role: i.1 == "row" || i.1 == "tab" ? i.1 : "button", web: true, draft: hands.hasDraft) ? i.0 : nil
+        case .click_at, .drag:
+            let i = hands.under(s), label = i?.label.trimmingCharacters(in: .whitespaces) ?? "", role = i?.role ?? "spot"
+            // A real button with a name is judged by that name, the same as any other click.
+            if !label.isEmpty, role != "spot" {
+                if Safety.flips(role: role, label: label, host: hands.host) || Safety.overwrites(label: label, app: hands.appID) { return label }
+                return Safety.commits(label: label, role: ["row", "tab"].contains(role) ? role : "button", web: true, draft: hands.hasDraft) ? label : nil
+            }
+            // Otherwise by the words painted there, which this Mac reads for itself, and by what the AI says it is.
+            if let why = Safety.painted(close.words + (label.isEmpty ? [] : [label]), called: Eyes.place(s.text)?.name ?? "", role: role, host: hands.host, draft: hands.hasDraft) { return why }
+            return role != "spot" && (hands.hasWords || Safety.risky(codeName: i?.code ?? "")) ? "a button with no name" : nil
         case .menu: let last = s.text.split(separator: ">").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""; return Safety.commits(label: last, role: "menu item") ? last : nil
         case .key: return Safety.commits(key: s.text, app: hands.appID, host: hands.host, cursor: hands.cursor()) ? s.text : nil
         default: return nil

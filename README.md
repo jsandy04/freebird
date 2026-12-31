@@ -17,6 +17,8 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **The microphone is only on when you turn it on.** When it needs an answer, the card turns gold and waits as long as you need. If you were gone a while, one soft sound lets you know when you're back. You can have it listen for your answer by itself, in Settings. Even then, a yes to sending, paying, posting or deleting has to be a click, typed, or said after you turn the microphone on, so the TV can't do it.
 - **You see everything.** The bird flies to each thing before touching it and says what it's doing in a little bubble. When it reads something for you, it goes through it with you, line by line.
 - **It knows what you're looking at, and pointing at.** Say "answer this one" and it reads the window in front of you. Rest your mouse on a button and ask "what's this?"
+- **It can see.** Maps, charts, a drawing board, a row of little icons with no names: when there's nothing to read, it looks at the screen itself, picks one spot, and checks that the click really worked.
+- **It reads up while it works.** On a program it doesn't know, it looks through the help pages while its hands keep going, and remembers for next time.
 - **It does it for you, or shows you how.** Say "show me how to add a task" and the bird sits on the right spot, waits for you to click it, then shows you the next one. Get stuck in the middle of your own work, ask, and go back to it.
 - **It asks before anything that matters.** Sending, posting, paying, booking, signing, deleting, closing apps. It doesn't pester you about small things.
 - **It finishes the job.** It keeps going on its own until everything's done, and shows you how it's coming along.
@@ -76,7 +78,8 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 
 ## What leaves your Mac
 
-- What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
+- What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. When a screen has little to read, or it clicks on a spot in a picture, it sends a picture of that window too, if you've allowed that.
+- When it reads up on a program, it searches the web for how that program works. It's told never to put a name or anything private in the question, and what it learned is kept on your Mac, where you can clear it in Settings.
 - **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. If the microphone came on because it had asked you something, and it wasn't clearly you talking, nothing is saved or sent. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
 - **Reports, only when you click Send.** "Tell us how it's going" shows you everything first. It's locked on your Mac before it leaves, and only the maker of Freebird has the key. The server in between can't read it. Unopened reports are deleted after 60 days.
 - Pictures and files you add to the card go to OpenAI. The location a phone hides in a photo is taken out first. Your clipboard isn't read until you add what's on it, or say something like "this picture" right after copying one.
@@ -106,6 +109,7 @@ swift build
 .build/debug/Freebird --pictures DIR             # draws every state of the card and every window, light and dark, and checks the card's rules
 .build/debug/Freebird --log --ask "Work out 47 times 12 in Calculator"
 python3 -I scripts/practice.py 8932 record.txt   # pretend email, spreadsheet and social pages to practice on
+python3 -I scripts/board-site.py 8791 felt.txt    # a chess board and a dashboard with no names on anything. Then: .build/debug/bird eyes http://127.0.0.1:8791/ felt.txt
 python3 -I scripts/lock-page.py 8931 sent.txt    # then: .build/debug/bird lock http://127.0.0.1:8931/ sent.txt
 scripts/package.sh                               # the app and the zip
 ```

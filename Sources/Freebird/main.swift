@@ -219,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         if !Hands.allowed || CodexClient.locate() == nil || Listener.microphoneRefused && !desk.mostlyTypes { add(m, "Finish Setup…", #selector(openSetup)); m.addItem(.separator()) }
+        // Easy to skip in the beginning, and then there was no way back to it.
+        else if !Hands.maySee { add(m, "Let me see the screen better…", #selector(openEyes)); m.addItem(.separator()) }
         if let v = desk.update { add(m, "Update now to \(v)", #selector(checkNow)); m.addItem(.separator()) }
         add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
@@ -272,6 +274,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.desk.note = kept.isEmpty ? "Okay, I didn't keep any of it." : "Got it. I'll remember \(kept.count == 1 ? "that" : "those \(kept.count) things"). You can change them any time in What I remember."
         })
     }
+    /// The Mac asks the first time. After a no it stays quiet, so the right list is opened as well.
+    @objc func openEyes() { if !CGRequestScreenCaptureAccess() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!) } }
     @objc func openSetup() {
         setup?.close()
         setup = window("Setup", SetupView(desk: desk, done: { [weak self] in if !UserDefaults.standard.bool(forKey: "setUp") { try? SMAppService.mainApp.register() }; UserDefaults.standard.set(true, forKey: "setUp"); UserDefaults.standard.set(true, forKey: "madeItYours"); self?.setup?.close(); self?.setup = nil }, again: UserDefaults.standard.bool(forKey: "setUp")))

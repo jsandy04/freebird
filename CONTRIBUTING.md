@@ -22,7 +22,7 @@ You don't have to write code. Some of the most useful things you can send:
    .build/debug/bird press                                  # flyers and other printed things
    .build/debug/Freebird --pictures ~/Desktop/freebird      # draws every screen
    ```
-   None of these use a ChatGPT plan or touch your screen. `bird teach` does take over the browser and the mouse for a minute: it runs a lesson on a hard practice page. Start `scripts/dash-site.py` first.
+   None of these use a ChatGPT plan or touch your screen. `bird teach` does take over the browser and the mouse for a minute: it runs a lesson on a hard practice page. Start `scripts/dash-site.py` first. So does `bird eyes`, which works a chess board and a dashboard from pictures alone. Start `scripts/board-site.py` for that one.
 3. Open a pull request and say **who it helps and how you know.** "My aunt couldn't tell it was waiting for her. Now she can" is a perfect description.
 
 Every change is read by the maintainer before it goes in. Small ones go fastest. For a big idea, open an issue first so you don't build something that won't fit.
