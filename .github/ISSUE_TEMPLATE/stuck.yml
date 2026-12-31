@@ -1,0 +1,29 @@
+name: Someone got stuck
+description: Freebird did the wrong thing, or someone didn't know what to do. No tech words needed.
+body:
+  - type: markdown
+    attributes:
+      value: "This page is public. Please leave out names, addresses, emails and anything private."
+  - type: textarea
+    id: asked
+    attributes:
+      label: "What did they ask for?"
+      description: "In their own words, if you remember."
+      placeholder: "Make a flyer like last time but for Saturday"
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: "What happened?"
+    validations:
+      required: true
+  - type: textarea
+    id: wanted
+    attributes:
+      label: "What should have happened?"
+  - type: input
+    id: version
+    attributes:
+      label: "Which version?"
+      description: "It's at the bottom of the three-dots menu."

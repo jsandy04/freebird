@@ -22,7 +22,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
 <key>CFBundleVersion</key><string>$VERSION</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
-<key>NSMicrophoneUsageDescription</key><string>So you can talk to it. Your voice is turned into words on this Mac.</string>
+<key>NSMicrophoneUsageDescription</key><string>So you can talk to it. What you say goes to your ChatGPT so it understands you.</string>
 <key>NSDesktopFolderUsageDescription</key><string>So it can find and tidy files on your Desktop when you ask.</string>
 <key>NSDocumentsFolderUsageDescription</key><string>So it can find and tidy your documents when you ask.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>So it can find and tidy your downloads when you ask.</string>

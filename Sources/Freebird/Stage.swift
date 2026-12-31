@@ -33,10 +33,12 @@ final class Stage {
     private var color = NSColor.clear, at: CGPoint?, quietUntil = Date.distantPast
     private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    var isOn: Bool { !sheets.isEmpty }
+    var isOn: Bool { !sheets.isEmpty && !leaving }
+    private var leaving = false
     /// nil takes everything off the screen.
     func show(_ c: NSColor?, edge: Bool = true) {
         defer { sheets.forEach { $0.edge.isHidden = !edge } }     // working beside her: just the pointer
+        leaving = false
         guard let c else { sheets.forEach { $0.window.orderOut(nil) }; sheets = []; at = nil; color = .clear; return }
         guard c != color || sheets.isEmpty else { return }
         color = c
@@ -143,6 +145,25 @@ final class Stage {
         CATransaction.begin(); CATransaction.setDisableActions(true); s.pointer.position = to; CATransaction.commit()
         let m = CABasicAnimation(keyPath: "position"); m.fromValue = NSValue(point: from); m.toValue = NSValue(point: to); m.duration = time; m.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1); s.pointer.add(m, forKey: "go")
         s.bird.fly(time, right: to.x > from.x); try? await Task.sleep(for: .seconds(time))
+    }
+
+    /// Put away: the bird flies up to its place by the clock, so it is plain where it went and that it hasn't quit.
+    func flyOff(from perch: CGPoint, to spot: CGPoint, saying words: String) async {
+        guard !still, sheets.isEmpty else { return }
+        show(NSColor.white, edge: false); leaving = true
+        guard let s = sheets.first(where: { $0.screen.frame.contains(perch) && $0.screen.frame.contains(spot) }) else { show(nil); return }
+        let off = s.screen.frame.origin, from = CGPoint(x: perch.x - off.x, y: perch.y - off.y), to = CGPoint(x: spot.x - off.x, y: spot.y - off.y), time = min(0.8, 0.35 + hypot(to.x - from.x, to.y - from.y) / 2400)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        s.tag.isHidden = true; s.arrow.isHidden = true; s.bird.position = .zero; s.pointer.position = to; s.pointer.opacity = 1
+        CATransaction.commit()
+        let m = CABasicAnimation(keyPath: "position"); m.fromValue = NSValue(point: from); m.toValue = NSValue(point: to); m.duration = time; m.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.3, 1); s.pointer.add(m, forKey: "go")
+        s.bird.fly(time, right: to.x > from.x); try? await Task.sleep(for: .seconds(time))
+        guard leaving else { return }
+        if !words.isEmpty {
+            CATransaction.begin(); CATransaction.setDisableActions(true); tag(s, words, at: to, chat: true); s.tag.frame.origin.y += 30; s.bird.position = .zero; s.arrow.isHidden = true; CATransaction.commit(); s.bird.hop()
+            try? await Task.sleep(for: .seconds(11))
+        }
+        if leaving { show(nil) }
     }
 
     private func tag(_ s: Sheet, _ title: String, at p: CGPoint, chat: Bool = false) {

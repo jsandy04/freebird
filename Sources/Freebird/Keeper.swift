@@ -89,5 +89,10 @@ final class Keeper {
         } catch { ready = nil; Report.note("update: \(error.localizedDescription)") }
     }
     /// From the menu.
-    func now() { asked = true; if !desk.draftWaiting { desk.typing = false }; desk.note = "Let me look for a newer version."; desk.shown = true; Task { if ready == nil { await look() }; if ready != nil { desk.note = "Found one! I'll be right back."; try? await Task.sleep(for: .seconds(2)); if !busy() { switchOver() } } } }
+    func now() { asked = true; if !desk.draftWaiting { desk.typing = false }; desk.note = Self.looking; desk.shown = true; Task {
+        if ready == nil { await look() }
+        if ready != nil { desk.note = "Found one! I'll be right back."; try? await Task.sleep(for: .seconds(2)); if !busy() { switchOver() } else { desk.note = "Found one! I'll switch as soon as we finish this." } }
+        else if desk.note == Self.looking { desk.note = "You have the newest version that works on this Mac, \(Self.version)." }        // notes stay up now, so this one can't be left hanging
+    } }
+    private static let looking = "Let me look for a newer version."
 }

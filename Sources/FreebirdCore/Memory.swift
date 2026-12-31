@@ -24,6 +24,7 @@ public final class Memory {
     public init(folder: URL? = nil) {
         self.folder = folder ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird/Memory")
         knowHow = KnowHow(folder: self.folder.appending(path: "knowhow"))
+        knowHow.people = { [weak self] in self?.vocabulary ?? [] }
         try? fm.createDirectory(at: self.folder.appending(path: "journal"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 

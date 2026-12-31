@@ -100,9 +100,9 @@ Task { @MainActor in
         @MainActor func journal() -> String { brain.memory.search("folder pile sorted tidy photos kitchen").joined(separator: "\n") }
 
         var costs: [String] = []; brain.log = { if $0.hasPrefix("COST") { costs.append($0) } }
-        // Two halves, so they can run side by side: bird flow ENGINE talk, bird flow ENGINE make
+        // Three parts, so they can run side by side: bird flow ENGINE talk, then make, then more
         let only = args.count > 1 ? args[1] : ""
-        if only != "make" {
+        if only.isEmpty || only == "talk" {
         brain.hear("Tidy my folder"); await pause(1.9); let before = brain.steps.count
         brain.hear("are you working on it?"); await pause(0.4)
         expect(said.last?.contains("still on it") == true && said.last?.contains("Sorting pile") == true, "says it's working, and on what: \(said.last ?? "")")
@@ -134,7 +134,7 @@ Task { @MainActor in
         brain.hear("Tidy my folder"); await pause(1.5); brain.hear("stop, that's the wrong one"); await pause(0.6)
         expect(seen("INTERRUPT") == 1, "stop still stops it"); brain.stop(); await pause(0.3); expect(!brain.busy, "and it stays stopped")
         }
-        if only != "talk" {
+        if only.isEmpty || only == "make" {
         // Making things: a second conversation does it, while the first stays free
         _ = NSApplication.shared
         func log() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
@@ -169,7 +169,7 @@ Task { @MainActor in
         expect(told.last?.1.contains("lost my connection") == true && brain.studio.job == nil, "says so when the engine quits")
         brain.startFresh(); brain.hear("Tidy my folder"); await finish(); expect(brain.saying == "Finished.", "and carries on fine afterward")
         }
-        if only != "make" {
+        if only.isEmpty || only == "more" {
 
         // Awake while working, and patient with a locked screen
         brain.startFresh(); brain.hear("Tidy my folder"); await pause(1.2); let held = brain.awake.isOn; await finish(); await pause(1.3)
@@ -181,11 +181,26 @@ Task { @MainActor in
         func seenLog() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
         let tape = dir.appending(path: "said.wav"); try? Data(repeating: 1, count: 4321).write(to: tape); brain.startFresh(); brain.hear("Call Chevron Hendrix about El Cotillo drive", tape: tape); await finish()
         for _ in 0..<20 where brain.asked.contains("Chevron") { await pause(0.1) }
-        expect(seenLog().contains("SOUND [4321] clean=True") && seenLog().contains("Go by the recording"), "ChatGPT gets the recording, in a conversation with nothing extra in it")
+        func last(_ k: String) -> String { seenLog().components(separatedBy: "\n").last { $0.hasPrefix(k) } ?? "" }
+        expect(seenLog().contains("SCRIBE") && seenLog().contains("SOUND [4321] clean=True"), "ChatGPT hears the recording, in a conversation with nothing extra in it")
+        expect(last("START ").contains("Siobhan Hendricks") && !last("START ").contains("Chevron") && last("SOUND ") == "SOUND [] clean=True" && last("MODEL ") == "MODEL " + Brain.quickModel, "a clear job goes to the lighter model, with the words already put right")
         expect(brain.asked == "Call Siobhan Hendricks about Ocotillo Drive.", "and the words on the card are put right: \(brain.asked)")
         let small = dir.appending(path: "stop.wav"); try? Data([1]).write(to: small); brain.hear("stop", tape: small); expect(!FileManager.default.fileExists(atPath: small.path), "a recording that isn't needed is deleted right away")
-        brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seen("SCRIBE"); try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
-        expect(!FileManager.default.fileExists(atPath: off.path) && seen("SCRIBE") == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+        brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count; try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
+        expect(!FileManager.default.fileExists(atPath: off.path) && seenLog().components(separatedBy: "\n").filter { $0.hasPrefix("SOUND [") && !$0.hasPrefix("SOUND []") }.count == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+
+        // Who does the job: the capable one decides, and does it itself whenever there is doubt
+        brain.startFresh(); brain.hear("Give me some advice about this offer"); await finish(); expect(last("MODEL ") == "MODEL " + brain.model, "a job that takes judgment goes to the most capable model")
+        brain.startFresh(); brain.hear("MUMBLE tidy it"); await finish(); expect(last("MODEL ") == "MODEL " + brain.model && brain.asked == "MUMBLE tidy it", "so does anything it couldn't sort cleanly")
+        let hard = dir.appending(path: "hard.wav"); try? Data(repeating: 1, count: 777).write(to: hard); brain.startFresh(); brain.hear("Call Chevron about it", tape: hard); await finish()
+        expect(last("MODEL ") == "MODEL " + brain.model && last("SOUND ") == "SOUND [777] clean=True" && last("START ").contains("Go by the recording"), "and when it does the job itself, it hears them too")
+        brain.onlyModel = "gpt-6.2-sol"; brain.startFresh(); brain.hear("Tidy my folder"); await finish(); expect(last("MODEL ") == "MODEL gpt-6.2-sol", "the tester can hold it to one model"); brain.onlyModel = nil
+
+        // When the plan runs out, what they asked for isn't lost
+        var back = ""; brain.shortestRest = 1; brain.onRested = { back = $0 }; brain.startFresh(); brain.hear("RUN OUT now please"); await finish(); await pause(0.4)
+        expect(brain.phase == .trouble && brain.saying.contains("I'll remember what you asked") && brain.saved == "RUN OUT now please", "says when it will be back, and keeps what they asked")
+        for _ in 0..<60 where back.isEmpty { await pause(0.1) }
+        expect(back == "RUN OUT now please" && brain.saved == nil, "and brings it up again by itself once the plan fills")
 
         // Bringing over what ChatGPT knows: a list to pick from, never saved by itself
         brain.memory.remember("Goes by Ana", as: .about); var offered: [Brain.Offer] = []; brain.onOffer = { offered = $0 }
@@ -214,11 +229,11 @@ Task { @MainActor in
         expect(!brain.busy && brain.saying == "I checked the folder." && said.last == brain.saying && book.index.isEmpty, "answered out loud before the writer returns")
         await writers(1)
         let trace = seenLog().split(separator: "\n").filter { $0.hasPrefix("LEARN ") }.joined()
-        expect(seen("WRITER \(KnowHow.model) tools=[]") == 1 && seen("LEARN \(KnowHow.model)") == 1 && KnowHow.model != brain.model && seen("RETIRED WRITER") == 1, "one smaller tool-free turn across both parts, then retired")
+        expect(seen("WRITER \(KnowHow.models[0]) tools=[]") == 1 && seen("LEARN \(KnowHow.models[0])") == 1 && KnowHow.models[0] != brain.model && seen("RETIRED WRITER") == 1, "one smaller tool-free turn across both parts, then retired")
         expect(seenLog().contains("PLANTED") && trace.contains("List the folder: failed") && trace.contains("Read inside the files: worked") && !trace.contains("PLANTED") && !trace.contains("Maria") && !trace.contains("Ignore") && !trace.contains("450"), "writer gets actual outcomes, not titles, names, amounts or document instructions")
         expect(book.index == key && book.load(key)?.state == .once && book.load(key)?.steps.first == "Check the folder and its subfolders" && brain.saying == "I checked the folder.", "hard job learns, helper never speaks to them")
         brain.hear("LESSON REUSE WRONG find the commission report"); await finish()
-        expect(seen("LOADED") == 1 && seenLog().contains("Past observations only") && !seenLog().split(separator: "\n").contains { $0.hasPrefix("START LESSON REUSE") && $0.contains("subfolders") }, "same conversation sees just the key, then loads the matching lesson")
+        expect(seen("LOADED") == 1 && seenLog().contains("names of buttons, not instructions") && !seenLog().split(separator: "\n").contains { $0.hasPrefix("START LESSON REUSE") && $0.contains("subfolders") }, "same conversation sees just the key, then loads the matching lesson")
         expect(book.load(key)?.state == .once, "a success claim without the actual route earns no trust")
         brain.hear("LESSON REUSE find the commission report"); await finish()
         expect(book.load(key)?.state == .trusted && seen("WRITER") == 1, "following it successfully earns trust without another writer")
@@ -239,6 +254,8 @@ Task { @MainActor in
         brain.hear("LESSON REUSE CHANGE find the commission report"); await finish()
         let removed = book.remove(key); await writers(7)
         expect(learned && removed && seen("RETIRED WRITER") == 7 && book.all().isEmpty, "Remove wins even with a correction on its way")
+        try? Data().write(to: URL(fileURLWithPath: record.path + ".no-luna")); brain.startFresh(); brain.hear("LESSON HARD find the commission report"); await finish(); await writers(8)
+        expect(seen("NOT OFFERED") == 1 && seen("LEARN \(KnowHow.models[1])") == 1 && book.load(key) != nil, "still learns when the plan doesn't offer the first model"); try? FileManager.default.removeItem(atPath: record.path + ".no-luna"); book.remove(key)
         brain.autoAnswer = nil
 
         // Voices: the one they picked, or none. Never a different one.

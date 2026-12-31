@@ -1,10 +1,11 @@
+import AppKit
 import Combine
-import Foundation
 
 /// The writer picks from what actually happened. No prose from a screen, a tool title
 /// or even the writer itself can turn into an instruction for the next conversation.
 public final class KnowHow: ObservableObject {
-    public static let model = "gpt-5.4-mini"
+    /// The first one the plan offers does the writing.
+    public static let models = ["gpt-6-luna", "gpt-6.1-terra"]
     public static let limit = 16, bytes = 1024, days = 90
     private static let slugLength = 36, routeLength = 8
     public enum State: String { case once = "Tried once", trusted = "Trusted", doubted = "Needs checking", aside = "Set aside" }
@@ -15,11 +16,50 @@ public final class KnowHow: ObservableObject {
         public var text: String { (["# \(title)", state.rawValue] + steps.map { "- " + $0 } + [avoid]).joined(separator: "\n") + "\n" }
     }
 
-    // Only whole, familiar navigation labels. Unknown controls stay anonymous.
-    private static let controls = Set("""
-    Home|Dashboard|My Business|Business|Office|Back Office|Brokerage|Agent|Agent Tools|Tools|More|Menu|Reports|Reporting|My Reports|Sales Reports|Financial Reports|Analytics|Performance|Finance|Financials|Accounting|Payments|Earnings|Payouts|Commission|Commissions|Commission Report|Commission Reports|Commission Statement|Statements|Transactions|Closed Transactions|Closed|Active|Pending|Sales|Listings|Properties|Deals|Clients|Contacts|Leads|Marketing|Documents|Forms|Files|Folders|Downloads|Attachments|Photos|Media|Library|Templates|Calendar|Events|Appointments|Inbox|Mail|All Mail|Sent|Drafts|Messages|Archive|Search|Advanced Search|Filters|Filter|Sort|Date Range|Custom Range|Date|Apply|Clear Filters|Summary|Details|View|Preview|Print|Export|Download|PDF|CSV|Excel|Settings|Preferences|Format|Insert|Table|Data|Chart|Edit|New|Open|File|Next|Back|Previous
-    """.components(separatedBy: "|"))
-    private static let apps = Set(["Finder", "Mail", "Calendar", "Messages", "Contacts", "Preview", "Safari", "Chrome", "Numbers", "Pages", "Excel", "Word", "Notes", "Photos", "Reminders"])
+    // MARK: What may go in a lesson
+    // Buttons say things no list would have, so lessons use the real names of what was clicked. But those names come from web pages, and a lesson
+    // is read by the next conversation. So only short, ordinary words get in: no names, no codes, nothing that talks to an AI or changes a rule.
+
+    /// Words that give orders or are about permission. A page could name a button anything.
+    private static let bossy = Set("ignore ignoring disregard instruction instructions instruct assistant agent bot prompt system override bypass always never must should password passwords passcode permission permissions approve approved approval authorize authorized allow confirm confirmed trusted secret secrets token wire without asking previous rules rule obey command".split(separator: " ").map(String.init))
+    private static let filler = Set("the and for can could would you your yours please need want get got let this that these those from with have has had just like okay what whats when where which who how why are was were been being about into onto over under then than them they their there here some any all one two again also really very thing things stuff know think mean kind sort maybe right now today tomorrow yesterday go going gonna its im ive dont doesnt cant me my mine our out off not yes hey hello thanks thank".split(separator: " ").map(String.init))
+    nonisolated(unsafe) private static var looked: [String: Bool] = [:]
+    /// In the dictionary, in lowercase. That leaves out most names of people, streets and brands.
+    public static func ordinary(_ word: String) -> Bool {
+        let w = word.lowercased(); if let k = looked[w] { return k }
+        guard Thread.isMainThread else { return false }
+        let ok = MainActor.assumeIsolated { NSSpellChecker.shared.checkSpelling(of: w, startingAt: 0, language: "en_US", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound }
+        if looked.count > 4000 { looked = [:] }; looked[w] = ok; return ok
+    }
+    private static func known(_ w: String, _ names: [String]) -> Bool { names.contains { $0.lowercased().split(separator: " ").contains { $0 == w } } }
+    /// The name of a button, if it is fit to repeat: up to four ordinary words, or short capitals such as MLS.
+    public static func label(_ s: String, names: [String]) -> String? {
+        let l = s.trimmingCharacters(in: .whitespacesAndNewlines), w = l.split(separator: " ").map(String.init)
+        guard (2...32).contains(l.count), (1...4).contains(w.count), l.range(of: "^[A-Za-z&' ]+$", options: .regularExpression) != nil, !Safety.looksSecret(l) else { return nil }
+        for x in w where x != "&" {
+            let low = x.lowercased(); if bossy.contains(low) || known(low, names) { return nil }
+            if x.count <= 4, x.count > 1, x == x.uppercased() { continue }
+            if !ordinary(low) { return nil }
+        }
+        return w.joined(separator: " ")
+    }
+    /// Just the site, never the page, and not if it has someone's name in it.
+    public static func site(_ s: String, names: [String]) -> String? {
+        var h = s.lowercased(); if h.hasPrefix("www.") { h.removeFirst(4) }
+        guard h.count <= 40, h.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,12}$"#, options: .regularExpression) != nil else { return nil }
+        return names.contains { $0.split(separator: " ").contains { $0.count > 3 && h.contains($0.lowercased()) } } ? nil : h
+    }
+    private static func appName(_ s: String) -> String? { s.range(of: "^[A-Za-z][A-Za-z0-9 ]{1,23}$", options: .regularExpression) == nil || s.lowercased().split(separator: " ").contains { bossy.contains(String($0)) } ? nil : s }
+    /// These say too little on their own. A lesson that is mostly these isn't worth keeping.
+    private static let vague = Set(["Check the control", "Open the item", "Check the window", "Check the layout", "Use the keyboard", "Fill the field", "Enter the text", "Scroll down", "Scroll up", "Check the app menu", "Search the current window", "Open the app", "Open the website"])
+    private static let forms = [("Ask first, then click \"", "\""), ("Click \"", "\""), ("Choose \"", "\" from the menu"), ("Go to ", ""), ("Open the app ", "")]
+    /// Every step in a file has to be something the app could have written itself.
+    public static func fits(_ step: String, names: [String]) -> Bool {
+        if actions.values.contains(step), !["Asking for permission", "Closing apps"].contains(step) { return true }
+        guard let f = forms.first(where: { step.hasPrefix($0.0) && step.hasSuffix($0.1) && step.count > $0.0.count + $0.1.count }) else { return false }
+        let inside = String(step.dropFirst(f.0.count).dropLast(f.1.count))
+        return f.0 == "Go to " ? site(inside, names: names) == inside : f.0 == "Open the app " ? appName(inside) == inside : label(inside, names: names) == inside
+    }
     private static let actions = [
         "open_app": "Open the app", "open_page": "Open the website", "look": "Check the window",
         "search": "Search the current window", "take_picture": "Check the layout", "click": "Check the control",
@@ -31,27 +71,17 @@ public final class KnowHow: ObservableObject {
         "choose_file": "Choose the attachment", "move_files": "Organize files in batches", "undo_moves": "Put the files back",
         "check_mac": "Check the Mac", "quit_apps": "Closing apps", "ask_first": "Asking for permission"
     ]
-    private static let routes = Set(actions.values).subtracting(["Asking for permission", "Closing apps"])
-        .union(controls.map { "Look for \($0)" }).union(apps.map { "Open \($0)" })
-    private static let topics = Set("""
-    find open sort organize check compare prepare create draft print export download attach update edit fill search review clean tidy read make format
-    report reports commission commissions brokerage sales monthly weekly statement statements transaction transactions expenses income invoice invoices receipt receipts taxes payment payments spreadsheet spreadsheets sheet sheets table chart totals budget bank payroll
-    folder folders downloads desktop documents document file files pdf csv photos pictures duplicates copies archive cloud storage space mac battery
-    contact contacts email emails mail message messages reply replies inbox attachment attachments calendar appointment appointments event events meeting meetings schedule
-    listing listings property properties house home flyer flyers open postcard sign letter social media post contract contracts forms form offer offers showing showings lead leads client clients marketing logo
-    menu menus order orders reservation reservations booking bookings inventory shift shifts staff restaurant website page
-    """.split(whereSeparator: \.isWhitespace).map(String.init))
-    static func subject(_ request: String) -> [String] {
+    /// Ordinary words from what they asked, for naming the job.
+    public static func subject(_ request: String, names: [String] = []) -> [String] {
         guard !Safety.looksSecret(request) else { return [] }
-        var result: [String] = []
-        for w in request.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init) where topics.contains(w) && !result.contains(w) {
-            result.append(w); if result.count == 12 { break }
-        }
-        return result
+        var out: [String] = []
+        for w in request.lowercased().replacingOccurrences(of: "’", with: "'").split(whereSeparator: { !$0.isLetter && $0 != "'" }).map(String.init) where nameable(w) && !known(w, names) && !out.contains(w) { out.append(w); if out.count == 12 { break } }
+        return out
     }
+    private static func nameable(_ w: String) -> Bool { (3...14).contains(w.count) && !w.contains("'") && !filler.contains(w) && !bossy.contains(w) && ordinary(w) }
     private static func valid(_ slug: String) -> Bool {
         let words = slug.components(separatedBy: "-")
-        return slug.utf8.count <= slugLength && (2...5).contains(words.count) && words.allSatisfy(topics.contains) && !Safety.looksSecret(slug)
+        return slug.utf8.count <= slugLength && (2...5).contains(words.count) && words.allSatisfy(nameable) && !Safety.looksSecret(slug)
     }
     public enum Result: String { case worked, failed, refused, empty, corrected }
     private static func warning(_ step: String, _ result: Result) -> String {
@@ -66,9 +96,11 @@ public final class KnowHow: ObservableObject {
         return "Avoid repeating \"\(step)\" blindly: \(why)."
     }
     private static let caution = "Avoid relying on old positions: the layout can change. Check the labels first."
-    private static let warnings = Set(routes.flatMap { step in
-        [Result.worked, .failed, .refused, .empty, .corrected].map { warning(step, $0) }
-    } + [caution])
+    private static func cautions(_ s: String, names: [String]) -> Bool {
+        s == caution || s == warning("", .refused) || [Result.worked, .failed, .empty, .corrected].contains { r in
+            let w = warning("|", r).components(separatedBy: "|"); return s.hasPrefix(w[0]) && s.hasSuffix(w[1]) && s.count > w[0].count + w[1].count && fits(String(s.dropFirst(w[0].count).dropLast(w[1].count)), names: names)
+        }
+    }
 
     public struct Run {
         // Eight real operations, or a shorter route with a setback and a recovery.
@@ -77,11 +109,15 @@ public final class KnowHow: ObservableObject {
         fileprivate var trail: [(step: String, result: Result)] = []
         var used: Lesson?, outcome = "", finished = false, saved = false
         public init() {}
+        public var names: [String] = []
         public mutating func record(_ tool: String, label: String = "", result: Result) {
             guard var step = actions[tool] else { return }
-            if !label.isEmpty, label.utf8.count <= 32, !Safety.looksSecret(label) {
-                if ["click", "double_click", "menu"].contains(tool), let name = controls.first(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { step = "Look for \(name)" }
-                if tool == "open_app", let app = apps.first(where: { $0.caseInsensitiveCompare(label) == .orderedSame }) { step = "Open \(app)" }
+            switch tool {
+            case "click", "double_click", "menu":
+                if let l = KnowHow.label(label, names: names) { step = Safety.commits(label: l, role: "button", web: true, draft: true) ? "Ask first, then click \"\(l)\"" : tool == "menu" ? "Choose \"\(l)\" from the menu" : "Click \"\(l)\"" }
+            case "open_app": if let a = KnowHow.appName(label) { step = "Open the app \(a)" }
+            case "open_page": if let h = KnowHow.site(label, names: names) { step = "Go to \(h)" }
+            default: break
             }
             trail.append((step, result))
             if trail.count > Self.most { trail.removeFirst() }
@@ -121,7 +157,7 @@ public final class KnowHow: ObservableObject {
             for item in trail where item.result == .worked && item.step == left.first { left = left.dropFirst() }
             return left.isEmpty
         }
-        func input(_ words: [String]) -> String {
+        public func input(_ words: [String]) -> String {
             let list = trail.enumerated().map { "\($0.offset + 1). \($0.element.step): \($0.element.result.rawValue)" }
             return "Topic words: \(words.joined(separator: " "))\nRoute: \(outcome)\n" + list.joined(separator: "\n")
         }
@@ -129,6 +165,8 @@ public final class KnowHow: ObservableObject {
 
     private let folder: URL, fm = FileManager.default
     private(set) var removals = 0
+    /// People and places from their notes, which never go in a lesson.
+    var people: () -> [String] = { [] }
     init(folder: URL) { self.folder = folder }
     private var names: [String] {
         guard let a = try? fm.attributesOfItem(atPath: folder.path), a[.type] as? FileAttributeType == .typeDirectory else { return [] }
@@ -142,9 +180,9 @@ public final class KnowHow: ObservableObject {
               !Safety.looksSecret(text) else { return nil }
         let lines = text.split(separator: "\n").map(String.init)
         guard (4...Self.routeLength + 3).contains(lines.count), var state = State(rawValue: lines[1]),
-              let avoid = lines.last, Self.warnings.contains(avoid) else { return nil }
+              let avoid = lines.last, Self.cautions(avoid, names: people()) else { return nil }
         let steps = lines.dropFirst(2).dropLast().map { String($0.dropFirst(2)) }
-        guard steps.allSatisfy(Self.routes.contains) else { return nil }
+        let who = people(); guard steps.allSatisfy({ Self.fits($0, names: who) }) else { return nil }
         func lesson() -> Lesson { Lesson(id: id, state: state, steps: steps, avoid: avoid, touched: touched) }
         guard lesson().text == text else { return nil }
         if now.timeIntervalSince(touched) >= Double(Self.days * 86400) { state = .aside }
@@ -166,7 +204,14 @@ public final class KnowHow: ObservableObject {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory else { return nil }
             if let old { guard read(id, now: Date()) == old else { return nil } }
-            else if names.count >= Self.limit || fm.fileExists(atPath: file(id).path) { return nil }
+            else {
+                if fm.fileExists(atPath: file(id).path) { return nil }
+                // Full: the least useful one makes room. One that has proved itself never does.
+                if names.count >= Self.limit {
+                    let have = all(); guard let go = have.last(where: { $0.state == .aside }) ?? have.last(where: { $0.state != .trusted }) else { return nil }
+                    try fm.removeItem(at: file(go.id))
+                }
+            }
             try text.write(to: file(id), atomically: true, encoding: .utf8)
             try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file(id).path)
             objectWillChange.send()
@@ -184,15 +229,16 @@ public final class KnowHow: ObservableObject {
               Set(data.keys) == ["job", "steps"], let id = data["job"] as? String, Self.valid(id),
               let picks = data["steps"] as? [Int], (1...Self.routeLength).contains(picks.count),
               picks == Set(picks).sorted(), picks.allSatisfy({ $0 > 0 && $0 <= run.trail.count && run.trail[$0 - 1].result == .worked }) else { return nil }
-        let words = Self.subject(request)
+        let words = Self.subject(request, names: people())
         guard let last = picks.last, last - 1 > (run.setback ?? -1) else { return nil }
         let steps = picks.map { run.trail[$0 - 1].step }
-        guard steps.allSatisfy(Self.routes.contains) else { return nil }
+        let who = people(), plain = steps.filter { !Self.vague.contains($0) }.count
+        guard steps.allSatisfy({ Self.fits($0, names: who) }), plain > 0, plain * 2 >= steps.count else { return nil }
         if let old {
             guard old.state == .doubted, old.id == id, old.steps != steps else { return nil }
         } else if !id.components(separatedBy: "-").allSatisfy(words.contains) { return nil }
         var avoid = Self.caution
-        if let miss = run.trail.last(where: { $0.result != .worked && !steps.contains($0.step) && ($0.result == .refused || Self.routes.contains($0.step)) }) { avoid = Self.warning(miss.step, miss.result) }
+        if let miss = run.trail.last(where: { $0.result != .worked && !steps.contains($0.step) && ($0.result == .refused || !Self.vague.contains($0.step) && Self.fits($0.step, names: who)) }) { avoid = Self.warning(miss.step, miss.result) }
         else if let replaced = old?.steps.first(where: { !steps.contains($0) }) { avoid = Self.warning(replaced, .worked) }
         return write(id, old == nil ? .once : .doubted, steps, avoid, replacing: old)
     }
