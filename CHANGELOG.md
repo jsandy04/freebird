@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (December 31, 2026)
+## 0.4.0 (December 30, 2026)
 
 ### Your accounts
 

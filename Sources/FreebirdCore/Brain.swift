@@ -425,7 +425,7 @@ public final class Brain: ObservableObject {
                 using = with; bill.model = with
                 let sound: [JSON] = with == model && tape != nil ? [["type": "localAudio", "path": tape!.path]] : []
                 if let tape { Task { try? await Task.sleep(for: .seconds(sound.isEmpty ? 0 : 25)); try? FileManager.default.removeItem(at: tape) } }
-                let index = memory.knowHow.index, lessons = (index.isEmpty ? "" : "\n(Current know-how: \(index))") + (connections.names.isEmpty ? "" : "\n(Connected accounts: \(connections.names.joined(separator: ", ")))")
+                let index = memory.knowHow.index, lessons = (index.isEmpty ? "" : "\n(Current know-how: \(index))") + (connections.names.isEmpty ? "" : "\n(Connected accounts: \(connections.names.joined(separator: ", ")))") + (routines.all.contains(where: \.on) ? "\n(Scheduled: \(routines.all.filter(\.on).map(\.title).joined(separator: "; ")))" : "")
                 let r = try await client.call("turn/start", ["threadId": thread, "model": with, "effort": "low", "input": [["type": "text", "text": words + scene() + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
