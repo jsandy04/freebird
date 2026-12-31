@@ -45,8 +45,9 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 
 ## What leaves your Mac
 
-- What you say (as text), and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
-- **Your voice does not.** Speech is turned into words on your Mac.
+- What you say, and the text on screen in the apps it's using, go to OpenAI under your ChatGPT account. So do the names of files it finds for you and of apps that are running, when you ask about those. Sometimes it sends a picture of a window, if you've allowed that.
+- **When you talk, so does a recording of what you said,** because the Mac's own speech recognition mishears names and numbers. It's made only while the microphone is on for you, and it's deleted from your Mac as soon as it's been used. To keep your voice on your Mac, turn off **Let ChatGPT hear my voice** in Settings.
+- **Reports, only when you click Send.** "Tell us how it's going" shows you everything first. It's locked on your Mac before it leaves, and only the maker of Freebird has the key. The server in between can't read it. Unopened reports are deleted after 60 days.
 - Your memory is plain text files in `~/Library/Application Support/Freebird/Memory`. The notes are sent along so it knows you.
 - Nothing goes to the people who made Freebird. There's no tracking. It asks GitHub every few hours if there's a newer version, and says nothing about you or your Mac when it does.
 

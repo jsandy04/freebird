@@ -31,7 +31,33 @@ public final class Listener {
         }
         func connect(_ s: @escaping (AVAudioPCMBuffer) -> Void) { lock.lock(); defer { lock.unlock() }; early.forEach(s); early = []; sink = s }
     }
+    /// Keeps what was said long enough for ChatGPT to hear it too. Small, private, and deleted as soon as it has been used.
+    final class Tape: @unchecked Sendable {
+        static let start = "freebird-heard-"
+        let url = FileManager.default.temporaryDirectory.appending(path: Tape.start + UUID().uuidString + ".wav")
+        private let lock = NSLock(); private var file: AVAudioFile?, room: AVAudioFramePosition, went = false
+        init?(_ f: AVAudioFormat, minutes: Double = 5) {
+            room = AVAudioFramePosition(f.sampleRate * 60 * minutes)
+            let how: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: f.sampleRate, AVNumberOfChannelsKey: f.channelCount, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+            guard let x = try? AVAudioFile(forWriting: url, settings: how, commonFormat: f.commonFormat, interleaved: f.isInterleaved) else { return nil }
+            file = x; try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+        func add(_ b: AVAudioPCMBuffer) { lock.lock(); defer { lock.unlock() }; guard room > 0, let file else { return }; if (try? file.write(from: b)) != nil { room -= AVAudioFramePosition(b.frameLength); went = true } }
+        /// The finished recording, or nil if there was nothing on it.
+        func done() -> URL? { lock.lock(); defer { lock.unlock() }; file = nil; if went { return url }; try? FileManager.default.removeItem(at: url); return nil }
+        func drop() { lock.lock(); defer { lock.unlock() }; file = nil; try? FileManager.default.removeItem(at: url) }
+        /// Anything left behind by a crash.
+        static func sweep() { let d = FileManager.default.temporaryDirectory; for f in (try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? [] where f.hasPrefix(start) { try? FileManager.default.removeItem(at: d.appending(path: f)) } }
+    }
+    /// Whether to keep a recording for ChatGPT to hear.
+    public var keepsTape = false
+    /// The recording of what was just said. Whoever takes it deletes it.
+    public private(set) var tape: URL?
+    public func takeTape() -> URL? { defer { tape = nil }; return tape }
+    public static func sweepTapes() { Tape.sweep() }
+
     private final class Session {
+        var tape: Tape?
         let intake = Intake(); var cancelled = false, connected = false
         var engine: AVAudioEngine?, analyzer: SpeechAnalyzer?, feed: AsyncStream<AnalyzerInput>.Continuation?
         var reader: Task<Void, Never>?, nameReader: Task<String, Never>?
@@ -103,7 +129,7 @@ public final class Listener {
         s.analyzer = a; s.feed = cont
         return format
     }
-    private func discard(_ s: Session) async { s.cancelled = true; s.closeMicrophone(); await s.analyzer?.cancelAndFinishNow(); s.reader?.cancel(); s.nameReader?.cancel() }
+    private func discard(_ s: Session) async { s.cancelled = true; s.tape?.drop(); s.closeMicrophone(); await s.analyzer?.cancelAndFinishNow(); s.reader?.cancel(); s.nameReader?.cancel() }
 
     /// Returns false if it was ended before the microphone came on, which is normal and not an error.
     /// `playing` feeds it a recording at speaking speed, then silence, in place of the microphone.
@@ -139,8 +165,8 @@ public final class Listener {
             let want = try await open(s, vocabulary: vocabulary)
             guard !s.cancelled else { await discard(s); return false }
             guard let conv = AVAudioConverter(from: from, to: want) else { throw ListenError.noMicrophone }
-            let feed = s.feed
-            s.intake.connect { b in if let out = Self.convert(b, conv, want) { feed?.yield(AnalyzerInput(buffer: out)) } }
+            let feed = s.feed, tape = keepsTape ? Tape(want) : nil; s.tape = tape
+            s.intake.connect { b in if let out = Self.convert(b, conv, want) { tape?.add(out); feed?.yield(AnalyzerInput(buffer: out)) } }
             s.connected = true
             return now === s
         } catch {
@@ -160,7 +186,9 @@ public final class Listener {
         // They may have finished before the engine woke up. What they said is waiting, so wait for it.
         for _ in 0..<100 where !s.connected && !s.cancelled { try? await Task.sleep(for: .milliseconds(50)) }
         s.feed?.finish(); s.feed = nil
-        guard let a = s.analyzer, !s.cancelled else { return "" }
+        if let old = tape { try? FileManager.default.removeItem(at: old); tape = nil }
+        guard let a = s.analyzer, !s.cancelled else { s.tape?.drop(); return "" }
+        tape = s.tape?.done()
         try? await a.finalizeAndFinishThroughEndOfInput()
         await s.reader?.value
         let second = await s.nameReader?.value ?? "", first = s.heard

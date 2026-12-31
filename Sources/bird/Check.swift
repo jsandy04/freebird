@@ -152,6 +152,11 @@ func selfCheck() -> Bool {
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
     expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
+    // Reports are locked before they leave, and only the right key opens them
+    let mineKey = Curve25519.KeyAgreement.PrivateKey(), long = String(repeating: "Siobhan asked about the house. ", count: 4000), locked = try? Courier.seal(long, to: mineKey.publicKey.rawRepresentation.base64EncodedString())
+    expect(locked.flatMap { try? Courier.open($0, with: mineKey) } == long && locked!.count < 40_000 && locked!.range(of: Data("Siobhan".utf8)) == nil, "a report can only be read with the key")
+    expect((try? Courier.open(locked!, with: .init())) == nil && (try? Courier.open(locked!.dropLast() + [7], with: mineKey)) == nil && (try? Courier.seal("x"))?.isEmpty == false, "not with another key, and not if it was changed")
+    expect(Brain.better("Call Siobhan.", than: "Call Chevron") == "Call Siobhan." && Brain.better(" ", than: "Call") == nil && Brain.better(String(repeating: "word ", count: 80), than: "What time is it") == nil && Brain.better("Yes.", than: "I need you to find the email from last week about the house") == nil, "a correction has to look like what was said")
     // Time to read, and a way back to what was said
     expect(Patience.real(".").isEmpty && Patience.real(" … ").isEmpty && Patience.real("ok.") == "ok." && Patience.real("2").count == 1, "a quiet room isn't an answer")
     expect(Patience.seconds(heard: "Thursday works better for me.", yesNo: false, gettingToKnow: false) < 5 && Patience.seconds(heard: "okay let me", yesNo: false, gettingToKnow: false) == 10, "knows \"works for me\" is finished and \"let me\" isn't")

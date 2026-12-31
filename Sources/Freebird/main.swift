@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var desk: Desk!, panel: PillPanel!, item: NSStatusItem!
     let stage = Stage()
     private var lastPlace = Date.distantPast
-    var setup: NSWindow?, settings: NSWindow?, offer: NSWindow?, talk: NSWindow?
+    var setup: NSWindow?, settings: NSWindow?, offer: NSWindow?, talk: NSWindow?, report: NSWindow?
     var bag = Set<AnyCancellable>()
     let menu = NSMenu()
     private var asked = 0
@@ -69,10 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         desk.turnOn()
         if let i = CommandLine.arguments.firstIndex(of: "--hear"), i + 1 < CommandLine.arguments.count {
             let start = Date(); setvbuf(stdout, nil, _IOLBF, 0)
-            desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) }
+            if !CommandLine.arguments.contains("--send") { desk.rehearsal = { print(String(format: "%.1fs WOULD SEND: ", Date().timeIntervalSince(start)) + $0) } }       // only shows what it would send, unless told to
             if let k = CommandLine.arguments.firstIndex(of: "--keys"), k + 1 < CommandLine.arguments.count { desk.pretendToPress(CommandLine.arguments[k + 1].split(separator: ",").compactMap { Double($0) }) }
             desk.pretendToHear(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
         }
+        if Bundle.main.bundleIdentifier == nil, CommandLine.arguments.contains("--bring") { desk.brain.bringOver() }
         if Bundle.main.bundleIdentifier == nil, let i = CommandLine.arguments.firstIndex(of: "--answer"), i + 1 < CommandLine.arguments.count { desk.pretendToAnswer(URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
         if let i = CommandLine.arguments.firstIndex(of: "--ask"), i + 1 < CommandLine.arguments.count { let t = CommandLine.arguments[i + 1]; if CommandLine.arguments.contains("--answer") { desk.brain.hear(t) } else { desk.type(t) } }      // as if said out loud, or as if typed
         // Clicking in the box, or clicking away from it, counts too.
@@ -168,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let v = desk.update { add(m, "Update now to \(v)", #selector(checkNow)); m.addItem(.separator()) }
         add(m, "What we said…", #selector(openTalk)); add(m, "What I remember…", #selector(openNotes)); add(m, "Start fresh", #selector(fresh))
         m.addItem(.separator())
-        add(m, "Settings…", #selector(openSettingsWindow)); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
+        add(m, "Tell us how it's going…", #selector(openReport)); add(m, "Settings…", #selector(openSettingsWindow)); add(m, desk.shown ? "Put away" : "Show", #selector(pressToggle)); add(m, "Quit", #selector(quit))
         m.addItem(.separator()); let v = NSMenuItem(title: keeper.line, action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(v)
     }
     /// The speaker button: on, off, or pick another by hearing it.
@@ -189,8 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let levers = SettingsView.Levers(version: { [weak self] in self?.keeper.line ?? "" },
             updatesItself: Binding { [weak self] in self?.keeper.on ?? true } set: { [weak self] in self?.keeper.on = $0; self?.desk.objectWillChange.send() },
             opensAtStart: Binding { SMAppService.mainApp.status == .enabled } set: { [weak self] in if $0 { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }; self?.desk.objectWillChange.send() },
+            sendsVoice: Binding { [weak self] in self?.desk.sendsVoice ?? true } set: { [weak self] in self?.desk.sendsVoice = $0 },
             // It never switches versions while a window is open, so this one goes first.
-            check: { [weak self] in leave(); self?.checkNow() }, report: { [weak self] in self?.saveReport() }, setup: { [weak self] in leave(); self?.openSetup() },
+            check: { [weak self] in leave(); self?.checkNow() }, report: { [weak self] in leave(); self?.openReport() }, setup: { [weak self] in leave(); self?.openSetup() },
             bring: { [weak self] in leave(); self?.desk.note = nil; self?.desk.brain.bringOver() })
         settings = window("Freebird Settings", SettingsView(desk: desk, levers: levers, part: part))
         settings?.setContentSize(NSSize(width: 820, height: 620)); settings?.center()
@@ -199,11 +201,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func voiceOn() { desk.talksBack = true }
     @objc func voiceOff() { desk.wordsOnly() }
     @objc func checkNow() { desk.update == nil ? keeper.now() : keeper.updateNow() }
-    @objc func saveReport() {
-        do {
-            let u = try Report.save(desk.brain.memory, version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
-            NSWorkspace.shared.activateFileViewerSelecting([u]); desk.shown = true; desk.note = "It's on your Desktop, called Freebird report. It has what you asked me lately, so look it over before you share it."
-        } catch { desk.note = "I couldn't save it to your Desktop." }
+    @objc func openReport() {
+        report?.close()
+        report = window("Tell us how it's going", ReportView(memory: desk.brain.memory, version: Keeper.version.isEmpty ? "dev" : Keeper.version, done: { [weak self] in self?.report?.close(); self?.report = nil }, saved: { [weak self] u in
+            NSWorkspace.shared.activateFileViewerSelecting([u]); self?.desk.shown = true; self?.desk.note = "It's on your Desktop, called Freebird report. Look it over before you share it."
+        }))
     }
     @objc func pressToggle() { desk.toggle() }
     @objc func quit() { NSApp.terminate(nil) }

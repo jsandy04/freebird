@@ -66,7 +66,7 @@ struct SettingsView: View {
                 }
             }
             toggle("Wait until I say “I'm done”", "I won't answer until you say it or click it, however long you pause.", $desk.waitForDone)
-            if let v = levers.sendsVoice { toggle("Let ChatGPT hear my voice, so it gets me right", "When this is off, your voice is turned into words on this Mac and never leaves it.", v) }
+            if let v = levers.sendsVoice { toggle("Let ChatGPT hear my voice, so it gets me right", "It hears a recording of what you ask, and this Mac deletes it right after. When this is off, your voice never leaves this Mac, but I'll get more names wrong.", v) }
         case .voice:
             title("My voice", "Click one to hear it.")
             VoicePicker(desk: desk)
@@ -91,8 +91,8 @@ struct SettingsView: View {
             }
             rule
             VStack(alignment: .leading, spacing: 12) {
-                heading("Something not right?", "I can put a report on your Desktop for whoever helps you. It has what you asked me lately, so look it over first. Nothing is sent by itself.")
-                Big("Save a report", .outline, wide: false, levers.report)
+                heading("Something not right?", "Tell the person who makes Freebird, in your own words. You see everything before it goes, and nothing is sent by itself.")
+                Big("Tell us how it's going", .outline, wide: false, levers.report)
             }
             VStack(alignment: .leading, spacing: 12) {
                 heading("Did your Mac stop letting me help?", "Setup shows what's missing, one step at a time.")

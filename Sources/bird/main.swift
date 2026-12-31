@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 import PDFKit
 import FreebirdCore
 
@@ -175,6 +176,16 @@ Task { @MainActor in
         var locked = true; brain.isLocked = { locked }; let t0 = Date(); Task { await pause(1.6); locked = false }
         _ = await brain.rehearse("look", ["find": "nothing at all"]); let waited = Date().timeIntervalSince(t0); expect(waited > 1.5 && waited < 8, String(format: "waits for a locked Mac to come back (%.1fs)", waited)); brain.isLocked = { false }
 
+        // Hearing them: ChatGPT gets the recording, and the words on the card are put right
+        func seenLog() -> String { (try? String(contentsOf: record, encoding: .utf8)) ?? "" }
+        let tape = dir.appending(path: "said.wav"); try? Data(repeating: 1, count: 4321).write(to: tape); brain.startFresh(); brain.hear("Call Chevron Hendrix about El Cotillo drive", tape: tape); await finish()
+        for _ in 0..<20 where brain.asked.contains("Chevron") { await pause(0.1) }
+        expect(seenLog().contains("SOUND [4321] clean=True") && seenLog().contains("Go by the recording"), "ChatGPT gets the recording, in a conversation with nothing extra in it")
+        expect(brain.asked == "Call Siobhan Hendricks about Ocotillo Drive.", "and the words on the card are put right: \(brain.asked)")
+        let small = dir.appending(path: "stop.wav"); try? Data([1]).write(to: small); brain.hear("stop", tape: small); expect(!FileManager.default.fileExists(atPath: small.path), "a recording that isn't needed is deleted right away")
+        brain.mayHear = false; let off = dir.appending(path: "off.wav"), sounds = seen("SCRIBE"); try? Data([1]).write(to: off); brain.startFresh(); brain.hear("Tidy my folder", tape: off); await finish()
+        expect(!FileManager.default.fileExists(atPath: off.path) && seen("SCRIBE") == sounds && brain.asked == "Tidy my folder", "with it turned off, no recording is sent or kept"); brain.mayHear = true
+
         // Bringing over what ChatGPT knows: a list to pick from, never saved by itself
         brain.memory.remember("Goes by Ana", as: .about); var offered: [Brain.Offer] = []; brain.onOffer = { offered = $0 }
         brain.bringOver(); await finish(); let before2 = Memory.Kind.allCases.flatMap { brain.memory.notes($0) }
@@ -265,6 +276,26 @@ Task { @MainActor in
             let s = try await l.transcribe(file: URL(fileURLWithPath: f), vocabulary: Array(args.dropFirst()))
             print(String(format: "%.2fs (first words %.2fs): ", Date().timeIntervalSince(t), first ?? -1) + s + (l.nameHints.isEmpty ? "" : "  [names: \(l.nameHints.joined(separator: ", "))]")); exit(0)
         } catch { print("failed:", error); exit(1) }
+    case "report-key":      // makes the key that opens reports, once, and prints the public half
+        func keychain(_ a: [String], _ input: String? = nil) -> String? {
+            let p = Process(), o = Pipe(), i = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/security"); p.arguments = a; p.standardOutput = o; p.standardError = FileHandle.nullDevice; p.standardInput = i
+            try? p.run(); if let input { i.fileHandleForWriting.write(Data(input.utf8)) }; try? i.fileHandleForWriting.close(); let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+            return p.terminationStatus == 0 ? String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        }
+        func mine() -> Curve25519.KeyAgreement.PrivateKey? { keychain(["find-generic-password", "-s", "freebird-report-key", "-w"]).flatMap { Data(base64Encoded: $0) }.flatMap { try? .init(rawRepresentation: $0) } }
+        if let f = args.first {     // bird report-key FOLDER   opens every locked report in a folder
+            guard let k = mine() else { print("no report key on this Mac"); exit(1) }
+            for n in ((try? FileManager.default.contentsOfDirectory(atPath: f)) ?? []).sorted() where n.hasSuffix(".locked") {
+                let u = URL(fileURLWithPath: f).appending(path: n), to = u.deletingPathExtension().appendingPathExtension("txt")
+                do { try Courier.open(Data(contentsOf: u), with: k).write(to: to, atomically: true, encoding: .utf8); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: to.path); try? FileManager.default.removeItem(at: u); print("opened", to.lastPathComponent) }
+                catch { print("could not open \(n):", error.localizedDescription) }
+            }
+            exit(0)
+        }
+        if mine() == nil { _ = keychain(["-i"], "add-generic-password -a freebird -s freebird-report-key -l \"Freebird report key\" -w \(Curve25519.KeyAgreement.PrivateKey().rawRepresentation.base64EncodedString())\n") }
+        guard let k = mine() else { print("could not save the key"); exit(1) }; print(k.publicKey.rawRepresentation.base64EncodedString()); exit(0)
+    case "send":            // bird send http://127.0.0.1:PORT/report PUBLICKEY words   sends a test report
+        do { print(try await Courier.send(args[2], to: URL(string: args[0])!, key: args[1])); exit(0) } catch { print("not sent:", error.localizedDescription); exit(1) }
     case "check": exit(selfCheck() ? 0 : 1)
     default: print("bird ask | hear | check"); exit(2)
     }

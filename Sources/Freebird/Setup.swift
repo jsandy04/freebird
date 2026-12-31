@@ -139,7 +139,7 @@ struct SetupView: View {
             Task { do { if let u = try await desk.brain.signInPage() { NSWorkspace.shared.open(u) } } catch { problem = error.localizedDescription } }
         }
         case .hands: ask("Let me use your apps", "Your Mac opens a list called Accessibility. Find me in it and turn me on, so it looks like this:", "Open the list", picture: true) { opened = true; Hands.askForPermission() }
-        case .ears: ask("Let me hear you", "Your Mac will ask if that's okay. Click Allow. I listen when you're talking to me, or when I've just asked you something. What you say is turned into words right here on this Mac.", Listener.microphoneRefused && preview == nil ? "Open the list" : "Turn on my ears", later: "I'll just type") {
+        case .ears: ask("Let me hear you", "Your Mac will ask if that's okay. Click Allow. I listen when you're talking to me, or when I've just asked you something. Your words go to ChatGPT, and so does the recording, so I hear you right. You can turn that off in Settings.", Listener.microphoneRefused && preview == nil ? "Open the list" : "Turn on my ears", later: "I'll just type") {
             if Listener.microphoneRefused { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) } else { Task { mic = await Listener.askForMicrophone(); moveOn() } }
         } skip: { desk.mostlyTypes = true; go(.pictures) }
         case .pictures: ask("Let me see pictures too", "You can skip this one. It helps with pages that are mostly pictures. Your Mac calls it Screen Recording. I only take a picture of a window when a job needs it.", "Allow it", later: "Skip this") { CGRequestScreenCaptureAccess() } skip: { skipped = true; moveOn() }

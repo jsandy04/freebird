@@ -52,6 +52,8 @@ final class Desk: ObservableObject {
     private func stayOn() { on.set(Awake.stayOn(wanted: keepsMacOn, onBattery: Awake.onBattery, idle: Awake.idle)) }
     /// The microphone is really on.
     @Published private(set) var hearing = false
+    /// ChatGPT hears the recording of a request, not just the Mac's guess at the words.
+    @Published var sendsVoice: Bool { didSet { store.set(sendsVoice, forKey: "sendsVoice"); brain.mayHear = sendsVoice; listener.keepsTape = sendsVoice } }
     /// It asked something and is listening for the answer, but they haven't said anything yet. They are probably reading, so the question stays put.
     @Published private(set) var reading = false
     /// The size they picked. It starts out big: someone new needs to see the words and the steps, and that is what makes them trust it.
@@ -87,8 +89,10 @@ final class Desk: ObservableObject {
         keepsMacOn = UserDefaults.standard.object(forKey: "keepsMacOn") as? Bool ?? true
         compact = UserDefaults.standard.bool(forKey: "compact")
         offersIdeas = UserDefaults.standard.object(forKey: "offersIdeas") as? Bool ?? true
+        sendsVoice = UserDefaults.standard.object(forKey: "sendsVoice") as? Bool ?? true
         if given == nil, brain.memory.takeWaitRule() { waitForDone = true }
         speaker.isOn = talksBack
+        brain.mayHear = sendsVoice; listener.keepsTape = sendsVoice; Listener.sweepTapes()
         useVoice()
         brain.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         brain.studio.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
@@ -277,7 +281,8 @@ final class Desk: ObservableObject {
             else if t.isEmpty, !all.isEmpty { note = nil }          // only said "done"
             else if t.isEmpty { note = "I didn't catch that. Take your time, then hold \(keyChoice.label) and tell me." }
             else if let rehearsal { rehearsal(t) }
-            else { brain.hear(t, names: listener.nameHints, began: since) }
+            else { brain.hear(t, names: listener.nameHints, began: since, tape: listener.takeTape()) }
+            if let left = listener.takeTape() { try? FileManager.default.removeItem(at: left) }
             words = ""
         }
     }

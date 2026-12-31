@@ -2,7 +2,8 @@
 # Stands in for the ChatGPT engine so the conversation can be tested for free. It copies the real one's bad habit:
 # when spoken to in the middle of a job, it answers and ends its turn. Records what it receives in the file named by FAKE_LOG.
 import json, os, re, sys, threading, time
-lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set()
+lock = threading.Lock(); live = {}; n = [0]; waiting = {}; rounds = [0]; results = []; designers = set(); quitters = set(); scribes = set(); clean = set()
+def scribe(t, th, text): time.sleep(.3); say(t, th, 'Call Siobhan Hendricks about Ocotillo Drive.'); end(t, th)
 def out(o):
     with lock: sys.stdout.write(json.dumps(o) + '\n'); sys.stdout.flush()
 def rec(s): open(os.environ['FAKE_LOG'], 'a').write(s + '\n')
@@ -68,12 +69,13 @@ for line in sys.stdin:
     if i is None: continue
     r = {}
     if k == 'config/read': r = {'config': {}}
+    elif k == 'model/list': r = {'data': [{'id': 'gpt-6.3-astra', 'inputModalities': ['text', 'image', 'audio']}]}
     elif k == 'account/read': r = {'account': {'type': 'chatgpt', 'planType': 'plus'}}
     elif k == 'account/rateLimits/read': r = {'rateLimits': {'primary': {'usedPercent': 10}, 'secondary': {'usedPercent': 10}}}
-    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
+    elif k == 'thread/start': n[0] += 1; r = {'thread': {'id': f'th{n[0]}'}}; clean.add(r['thread']['id']) if p.get('isolatedDynamicTools') and p.get('environments') == [] and p.get('developerInstructions') else None; scribes.add(r['thread']['id']) if 'Write down what the person' in p.get('baseInstructions', '') else None; designers.add(r['thread']['id']) if 'graphic designer' in p.get('baseInstructions', '') else None
     elif k == 'turn/start':
-        n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec('START ' + x.replace('\n', ' ')); r = {'turn': {'id': t}}
-        threading.Thread(target=design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
+        n[0] += 1; t = f'tu{n[0]}'; live[t] = True; x = p['input'][0]['text']; rec(('SCRIBE ' if p['threadId'] in scribes else 'START ') + x.replace('\n', ' ')); rec('SOUND ' + str([os.path.getsize(i['path']) for i in p['input'] if i['type'] == 'localAudio']) + ' clean=' + str(p['threadId'] in clean)); r = {'turn': {'id': t}}
+        threading.Thread(target=scribe if p['threadId'] in scribes else design if p['threadId'] in designers else job, args=(t, p['threadId'], x), daemon=True).start()
     elif k == 'turn/steer':
         t = p['expectedTurnId']; rec('STEER ' + p['input'][0]['text'].replace('\n', ' '))
         def quit_early(t=t, th=p['threadId']): time.sleep(.3); live.get(t) and (say(t, th, 'Sure, got it.'), end(t, th))

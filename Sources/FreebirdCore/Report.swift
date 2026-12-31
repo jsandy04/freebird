@@ -13,14 +13,21 @@ public enum Report {
             d.append(Data(l.utf8)); try? d.write(to: file, options: .atomic); try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
     }
-    /// Puts one readable file on the Desktop: recent requests and answers, then what the app did.
-    public static func save(_ m: Memory, version: String) throws -> URL {
+    /// Everything in a report, exactly as it is sent: their own words, then what was asked and answered lately, then what the app did.
+    public static func text(_ m: Memory, version: String, words: String = "", history: Bool = true) -> String {
         line.sync {}
+        let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = "Freebird report, version \(version), \(ProcessInfo.processInfo.operatingSystemVersionString), \(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB\n\n"
+        if !w.isEmpty { s += "---- In their own words ----\n" + Safety.scrub(String(w.prefix(8000))) + "\n\n" }
+        guard history else { return s }
+        s += "---- What was said ----\n"
         let days = ((try? FileManager.default.contentsOfDirectory(atPath: m.folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.sorted().suffix(3)
-        var s = "Freebird report, version \(version), \(ProcessInfo.processInfo.operatingSystemVersionString), \(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded())) GB\n\nThis has what you asked lately and what it answered. Read it over before you send it to anyone.\n\n"
         for d in days { s += ((try? String(contentsOf: m.folder.appending(path: "journal/" + d), encoding: .utf8)) ?? "") + "\n" }
-        s += "\n---- What the app did ----\n" + ((try? String(contentsOf: file, encoding: .utf8)) ?? "").suffix(160_000)
+        return s + "\n---- What the app did ----\n" + ((try? String(contentsOf: file, encoding: .utf8)) ?? "").suffix(160_000)
+    }
+    /// For sharing it some other way.
+    public static func save(_ m: Memory, version: String, words: String = "", history: Bool = true) throws -> URL {
         let out = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0].appending(path: "Freebird report.txt")
-        try s.write(to: out, atomically: true, encoding: .utf8); return out
+        try text(m, version: version, words: words, history: history).write(to: out, atomically: true, encoding: .utf8); return out
     }
 }

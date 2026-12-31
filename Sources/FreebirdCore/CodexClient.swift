@@ -41,6 +41,8 @@ public final class CodexClient: @unchecked Sendable {
         ].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// For finding out where time goes, while developing: FREEBIRD_RAW=1 prints the kind of each message, never what is in it.
+    private static let raw = Bundle.main.bundleIdentifier == nil && ProcessInfo.processInfo.environment["FREEBIRD_RAW"] != nil, began = Date()
     public func start() async throws {
         guard let path = Self.locate() else { throw DeskError.notInstalled }
         signal(SIGPIPE, SIG_IGN)
@@ -107,6 +109,7 @@ public final class CodexClient: @unchecked Sendable {
         lock.unlock()
         for l in lines {
             guard let o = (try? JSONSerialization.jsonObject(with: l)) as? JSON else { continue }
+            if Self.raw { let p = o["params"] as? JSON; print(String(format: "RAW %.1f", Date().timeIntervalSince(Self.began)), o["method"] ?? "answer", (p?["item"] as? JSON)?["type"] ?? "", o["error"] ?? p?["error"] ?? p?["message"] ?? "") }
             if let method = o["method"] as? String {
                 let p = o["params"] as? JSON ?? [:]
                 let id = o["id"]

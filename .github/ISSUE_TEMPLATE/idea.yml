@@ -1,0 +1,20 @@
+name: An idea
+description: Something Freebird should be able to do for someone.
+body:
+  - type: textarea
+    id: who
+    attributes:
+      label: "Who is it for, and what do they need to get done?"
+      placeholder: "My aunt runs a restaurant. Every Sunday she..."
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: "How do they do it now?"
+  - type: checkboxes
+    id: help
+    attributes:
+      label: "Want to help build it?"
+      options:
+        - label: "Yes, I'd like to try"
