@@ -866,7 +866,7 @@ public final class Brain: ObservableObject {
         let run = route, book = memory.knowHow
         if !steps.isEmpty { recentLesson = nil }
         // On a short job it often doesn't stop to report. An answer that isn't a question means it got there.
-        let finished = run.saved ? run.finished : !final.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?")
+        let finished = run.saved ? run.finished : !Quick.asks(final)
         guard finished || run.outcome == "failed", run.outcome != "unused" else { return }
         let recent = RecentLesson()
         var replace: KnowHow.Lesson?
@@ -1036,7 +1036,7 @@ public final class Brain: ObservableObject {
                     if !savedProgress && !steps.isEmpty { memory.setLeftOff("Asked: \(asked) Result: \(final)") }
                 }
                 // Silence is not success. It once told someone "All done" when it had done nothing at all.
-                if final.isEmpty { saying = steps.isEmpty ? "I'm listening. Go ahead." : "I've stopped there. Tell me what you'd like next." } else { saying = final }
+                if final.isEmpty { saying = steps.isEmpty ? "Go ahead, I'm ready." : "I've stopped there. Tell me what you'd like next." } else { saying = final }
                 phase = .done; tally("done"); lastAsked = asked; lastSaid = saying; onSay?(saying, true)
                 if !bringing, !asked.isEmpty, !final.isEmpty, studio.job == nil { learn() }
             case "interrupted": tally("stopped"); if phase != .done { saying = "Okay, stopped."; phase = .done }

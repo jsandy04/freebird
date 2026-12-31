@@ -184,7 +184,7 @@ final class Desk: ObservableObject {
     func reply(_ t: String) { micOff(); speaker.stop(); clear(); lastUsed = Date(); speaker.getReady(); brain.hear(t) }
     /// Takes the small things off the card, because something new is starting.
     private func clear() { note = nil; news = nil; pickUp = nil; idea = nil; showPlan = false; typing = false; tucked = nil }
-    private var askedSomething: Bool { brain.question != nil || brain.phase == .done && brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") }
+    private var askedSomething: Bool { brain.question != nil || brain.phase == .done && Quick.asks(brain.saying) }
 
     // MARK: Ideas
 
@@ -325,10 +325,10 @@ final class Desk: ObservableObject {
         shown = true                        // an answer or a question is worth showing
         if listening { return }             // never talk over them, or into the open microphone
         // When it asks her something, it listens for the answer. The microphone is on this Mac only and closes by itself.
-        let expects = brain.question != nil || t.hasSuffix("?")
+        let expects = brain.question != nil || Quick.asks(t)
         lastUsed = Date()
         // A soft sound, so they can look away: one for finished, another for "I need you".
-        let needs = brain.question != nil || t.hasSuffix("?")
+        let needs = brain.question != nil || Quick.asks(t)
         if needs || !brain.steps.isEmpty, let s = NSSound(named: needs ? "Ping" : "Glass") { s.volume = 0.35; s.play() }
         // In a back-and-forth by typing, the cursor is ready for the next answer.
         let theirs = brain.question?.theirPart == true       // their hands are busy somewhere else, so keep out of the way

@@ -129,7 +129,7 @@ enum Pictures {
         d.typing = true; expect(d.open, "typing needs the box, so it opens"); d.typing = false; expect(!d.open, "and closes after")
         d.resize(); expect(d.open && !d.compact, "Bigger makes it big"); d.brain.pose(.resting); expect(d.open, "and it stays big")
         d.brain.pose(.done, asked: "a", saying: "It's 564."); expect(d.turn.title != "Done", "never says Done when nothing was done")
-        d.brain.pose(.done, asked: "a", saying: "I'm listening. Go ahead."); expect(d.turn.side == .you, "never looks finished when it is waiting for them")
+        d.brain.pose(.done, asked: "a", saying: "Go ahead, I'm ready."); expect(d.turn.side == .you, "never looks finished when it is waiting for them")
         for (q, yes) in [("Does that sound right?", true), ("Want me to send it?", true), ("Should I do Thursday or Friday?", false), ("Which day works?", false), ("All sorted.", false)] { d.brain.pose(.done, asked: "a", saying: q); expect(d.wantsYesOrNo == yes, "yes and no buttons for: \(q)") }
         d.brain.pose(.done, asked: "a", saying: "Sent."); d.listening = true; expect(d.turn.side == .nobody, "no coral until the microphone is on")
         d.pretendListening("hello"); expect(d.turn.side == .hearing, "coral when it is"); d.pretendReading(); d.listening = false

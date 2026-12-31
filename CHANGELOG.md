@@ -1,6 +1,25 @@
 # Changelog
 
-## Not released yet: whose turn is it
+## 0.3.0 (December 30, 2026)
+
+The biggest change yet. Most of it comes from watching one person use it for real work.
+
+### It hears you
+
+- ChatGPT now listens to the recording of what you said, not just the Mac's guess at the words, and the words on the card put themselves right. In tests on real people talking, a third fewer words were wrong. The recording is deleted from your Mac right after. You can turn this off in Settings, and then your voice never leaves your Mac.
+
+### Your plan lasts longer
+
+- The most capable model hears every request and decides who does it. Clear jobs go to a lighter one that did just as well on every test job, for about a ninth of the cost. See `docs/models.md`.
+- Conversations used to start with more than 10,000 words of tools and rules meant for programmers. They're gone. That also means the AI can't even see a tool for running commands. Before, it could see one and was refused.
+- If the plan runs out, what you asked for is kept, and it asks again once the plan fills.
+
+### It learns
+
+- After a job with several steps or a wrong turn, it writes down the way that worked. Next time the app takes the known steps itself, checking each button, with every lock still on. It spots wrong turns by itself. Lessons use the real names of buttons but only ordinary words, so names, codes and planted instructions stay out. They have to work again to be trusted. Designed and first built by Devin (GPT-6.3 Astra).
+- "Bring it over from ChatGPT" in What I remember is on. It asks ChatGPT what it knows about you and shows a checklist. Nothing is kept until you click.
+
+### Whose turn is it
 
 From watching real use: people couldn't always tell if it was listening, thinking, talking, working or waiting for them, or what to do next.
 
@@ -18,9 +37,16 @@ From watching real use: people couldn't always tell if it was listening, thinkin
 - Copy and paste work in the type box.
 - `--pictures` draws every new state, twice as sharp, and checks the rules for whose turn it is and when the small card opens.
 
-## Not released yet: learning the way
+### Fixed
 
-- After a tricky job, Freebird can remember the steps that worked so you don't have to watch it take the same wrong turns. It checks the route next time, corrects it when things move and sets it aside if it keeps failing or goes unused. Say "forget how you do that" or click Remove in What I remember. It still asks before anything that needs your yes.
+- "Please tell me her address" now counts as your turn. It only knew it was asking something if there was a question mark, so the card could say "Nothing you need to do" while it waited.
+- Pasting a long message into some apps, such as ChatGPT, froze it for a full minute.
+- Plans that don't offer every model work with what they have.
+
+### Telling us how it's going
+
+- "Tell us how it's going" has a place for your own words, shows exactly what gets sent, and sends it with one click. It's locked on your Mac first, and only the maker has the key. You get a short code to read to whoever is helping you.
+- There's a guide for anyone who wants to help: `CONTRIBUTING.md`.
 
 ## 0.2.4 (December 30, 2026)
 

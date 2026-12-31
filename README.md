@@ -36,11 +36,17 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 
 **To change anything:** the three dots, then **Settings**. Talk or type, which keys, the voice, what it remembers, and updates are all there.
 
-## Learning the way
+## It gets better at your work
 
-After a tricky job, a smaller model on your plan can pick out the steps worth remembering. It gets a short list of actions and how they went, not a copy of the page or your messages. The route stays in `Memory/knowhow`. Next time, Freebird sees the list of job names and can look up the one that fits.
+**It hears what you really said.** Your Mac's own speech recognition guesses, and it's bad at names and numbers. So ChatGPT listens too, and a couple of seconds later the words on the card put themselves right.
 
-It checks the screen again, even for a route it trusts. A changed route has to work again to earn that trust. Two misses in a row or 90 days without use put it aside. Say "forget how you do that" or open **What I remember** and click **Remove**, even for one that's set aside. A lesson never counts as your yes.
+**You never pick a model.** The smartest one hears every request and decides. If a job takes judgment, it does it. If the job is clear, a lighter one does it just as well for about a ninth of the cost, so your plan lasts. [Here's how that was tested](docs/models.md).
+
+**It learns the way.** The first time it finds something buried in a website, it may take a wrong turn. Then it writes down the way that worked, in plain words you can read. Next time it goes straight there, checking that every button is still where it was. A way has to work again before it's trusted, and one that stops working is set aside. It never writes down names, amounts or passwords, and a lesson never counts as your yes. They're all in **What I remember**, where you can remove any of them, or just say "forget how you do that."
+
+**It knows what ChatGPT already knows.** In **What I remember**, click **Bring it over from ChatGPT**. It asks, right in front of you, and shows you a checklist. You pick what it keeps.
+
+**If your plan runs out,** it tells you when it'll be back and keeps what you asked for. When the plan fills up again, it asks if you still want it done.
 
 ## What you need
 
@@ -59,7 +65,7 @@ It can't run on Intel Macs: OpenAI is [ending ChatGPT and Codex support for them
 
 ## Limits worth knowing
 
-- It shares your ChatGPT plan's limits. A little battery shows what's left, and clicking it shows when it fills up again. When you run low it says so, and when you run out it tells you when it'll be back. The natural voice uses a little of the plan while it's talking.
+- It shares your ChatGPT plan's limits. A little battery shows what's left, and clicking it shows when it fills up again. When you run low it says so, and when you run out it tells you when it'll be back and holds on to what you asked. The natural voice uses a little of the plan while it's talking.
 - These hold in code, whatever the AI decides: it can't open password managers, Keychain, System Settings or Terminal. It can't type in a password box. It can't press a button like Send, Post, Pay, Sign or Delete, or a key that does the same, without a clear yes for that one button. It keeps passwords, codes and account numbers out of its memory.
 - That lock goes by the words on the button. A misleading name could get past it, so watch when it matters.
 - It's new, it can make mistakes, and it isn't made by OpenAI or Apple.
@@ -71,7 +77,7 @@ Swift, no dependencies, and only Apple's Command Line Tools.
 ```sh
 swift build
 .build/debug/bird check                          # rules for the lock, stop, yes and no, secrets, memory
-.build/debug/bird flow "$PWD/scripts/fake-engine.py"   # whole conversations with a stand-in engine, for free
+.build/debug/bird flow "$PWD/scripts/fake-engine.py"   # whole conversations with a stand-in engine, for free (add talk, make or more for one part)
 .build/debug/bird hear clip.aiff "Maria Lopez"   # speech recognition, from a recording
 .build/debug/Freebird --hear clip.aiff           # watch the listening screen, without a microphone
 .build/debug/Freebird --pictures DIR             # draws every state of the card and every window, light and dark, and checks the card's rules
@@ -83,4 +89,8 @@ scripts/package.sh                               # the app and the zip
 
 `Sources/FreebirdCore` holds the engine link (`CodexClient`), the conversation (`Brain`), computer control (`Hands`), `Memory`, `Safety`, and the ears and voice. `Sources/Freebird` is what you see: `Turn` decides whose turn it is, `PillView` draws the card, and `Desk` joins it all together. The app starts `codex app-server` from inside the ChatGPT app, turns off its built-in tools for its own conversations, and gives it ours. Your ChatGPT settings aren't changed.
 
-MIT license. Built by [Jacob Sandy](https://github.com/jsandy04) with Claude Code.
+## Help make it better
+
+Most good changes start with one person you know getting stuck. [Here's how to help](CONTRIBUTING.md), whether or not you write code.
+
+MIT license. Made by [Jacob Sandy](https://github.com/jsandy04) with Claude Code. Learning the way was built with Devin (GPT-6.3 Astra).

@@ -47,7 +47,7 @@ public final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated public static func gist(_ s: String) -> String {
         var parts: [String] = []; spoken(s).enumerateSubstrings(in: spoken(s).startIndex..., options: .bySentences) { p, _, _, _ in if let p = p?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty { parts.append(p) } }
         guard parts.count > 1, let first = parts.first, let last = parts.last else { return spoken(s) }
-        if last.hasSuffix("?") { return first.count + last.count < 170 ? first + " " + last : last }
+        if Quick.asks(last) { return first.count + last.count < 170 ? first + " " + last : last }
         return first.count < 25 && parts.count > 1 ? first + " " + parts[1] : first
     }
     /// Nobody should hear two different voices. If the one they picked can't talk right now, it stays quiet and the words are on the screen.

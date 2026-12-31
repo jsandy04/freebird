@@ -124,7 +124,7 @@ Task { @MainActor in
         expect(brain.asked == "LONG JOB please", "and it is still one job on the screen")
 
         brain.startFresh(); brain.hear("BLANK"); await finish()
-        expect(brain.saying == "I'm listening. Go ahead." && !said.contains { $0.contains("All done") }, "silence is never called done")
+        expect(brain.saying == "Go ahead, I'm ready." && !said.contains { $0.contains("All done") }, "silence is never called done")
         brain.startFresh(); brain.hear("EMPTY PROMISE"); let e2 = Date().addingTimeInterval(8); while brain.saying != "It is all organized.", Date() < e2 { await pause(0.1) }; await pause(0.2)
         expect(brain.saying == "It is all organized." && brain.steps.count == 1 && !brain.busy, "says it will and then doesn't: sent back to really do it")
         brain.startFresh(); brain.hear("NEEDS ME"); while brain.question == nil, brain.busy { await pause(0.1) }

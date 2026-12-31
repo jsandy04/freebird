@@ -26,10 +26,10 @@ extension Desk {
     /// It finished by asking something, or by inviting them to say more, so it is waiting on them.
     var asksBack: Bool {
         guard brain.phase == .done, brain.studio.ready == nil else { return false }
-        let s = brain.saying.trimmingCharacters(in: .whitespacesAndNewlines); return s.hasSuffix("?") || Self.plainer[s] != nil
+        let s = brain.saying.trimmingCharacters(in: .whitespacesAndNewlines); return Quick.asks(s) || Self.plainer[s] != nil
     }
     /// Two things it says that would be wrong on the card. It isn't listening just because it said so.
-    static let plainer = ["I'm listening. Go ahead.": "Go ahead, I'm ready.", "I've stopped there. Tell me what you'd like next.": "I've stopped there. What would you like next?"]
+    static let plainer = ["Go ahead, I'm ready.": "Go ahead, I'm ready.", "I've stopped there. Tell me what you'd like next.": "I've stopped there. What would you like next?"]
     /// A question that a plain yes or no answers, so nobody has to say or type it. "Thursday or Friday?" isn't one.
     var wantsYesOrNo: Bool {
         guard asksBack, !making, let last = brain.saying.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: CharacterSet(charactersIn: ".!?\n")).last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })?.trimmingCharacters(in: .whitespaces) else { return false }
