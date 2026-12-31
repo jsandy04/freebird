@@ -145,7 +145,7 @@ public final class Hands: @unchecked Sendable {
     /// A short numbered description of the window. With `find`, searches the whole page, not just the part on screen.
     public func look(find: String = "", limit: Int = 6500) -> String {
         guard let w = window() else { return "\(appName.isEmpty ? "No app is open yet. Call open_app or open_page." : "\(appName) has no window open.")" }
-        items = [:]; host = ""
+        items = [:]; host = ""; address = nil
         let top = node(w), area = top.frame
         let want = find.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
         var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = []
@@ -169,7 +169,7 @@ public final class Hands: @unchecked Sendable {
             let show = !want.isEmpty || onScreen
             var web = web
             switch n.role {
-            case "AXWebArea": flush(); web = true; if host.isEmpty, let u = get(e, kAXURLAttribute) as? URL { host = u.host ?? "" }; if show { lines.append(("page: \(n.title.isEmpty ? n.desc : n.title)", false)) }
+            case "AXWebArea": flush(); web = true; if host.isEmpty, let u = get(e, kAXURLAttribute) as? URL { host = u.host ?? ""; address = u }; if show { lines.append(("page: \(n.title.isEmpty ? n.desc : n.title)", false)) }
             case kAXStaticTextRole: if show, !n.value.isEmpty { text += (text.isEmpty ? "" : " ") + n.value }; return
             case "AXHeading": if show { flush(); let t = n.title.isEmpty ? words(under: n.kids) : n.title; lines.append(("## \(t)", hit(t))) }
                 if n.kids.contains(where: { node($0).role == "AXLink" }) == false { return }
@@ -250,6 +250,73 @@ public final class Hands: @unchecked Sendable {
     public var halted = false
     /// The web site in the window, from the latest look.
     public private(set) var host = ""
+    /// The whole address of the page in front, for the app's own use.
+    public private(set) var address: URL?
+    /// Something on a page that leads somewhere: a link with its address, or a menu item that is only a button.
+    public struct Way { let el: AXUIElement; public let label: String, to: URL?, menu: Bool, frame: CGRect }
+    /// The ways around the site from here, menus first.
+    public func ways() -> [Way] {
+        guard let w = window() else { return [] }
+        var out: [Way] = [], seen = 0
+        func walk(_ e: AXUIElement, _ d: Int, web: Bool, menu: Bool) {
+            seen += 1; guard seen < 6000, d < 60 else { return }
+            let n = node(e); var web = web, menu = menu || n.sub == "AXLandmarkNavigation" || n.role == kAXMenuBarRole || n.role == "AXMenuBar" && web
+            if n.role == "AXWebArea" { web = true; menu = false }
+            if web, ["AXLink", kAXButtonRole, kAXMenuItemRole, "AXTab", kAXRadioButtonRole].contains(n.role), !n.frame.isEmpty {
+                var l = Self.name(n); if l.isEmpty { l = words(under: n.kids) }
+                let to = n.role == "AXLink" ? get(e, kAXURLAttribute) as? URL : nil
+                if !l.isEmpty, to != nil || menu || n.sub == "AXTabButton" { out.append(Way(el: e, label: l.trimmingCharacters(in: .whitespacesAndNewlines), to: to, menu: menu || n.sub == "AXTabButton", frame: n.frame)) }
+                return
+            }
+            for c in n.kids { walk(c, d + 1, web: web, menu: menu) }
+        }
+        walk(w, 0, web: false, menu: false)
+        return out.filter(\.menu) + out.filter { !$0.menu }
+    }
+    public func follow(_ w: Way) -> Bool { AXUIElementPerformAction(w.el, kAXPressAction as CFString) == .success }
+    /// A box for a password is on the page, so they have to sign in first.
+    public var asksForPassword: Bool { items.values.contains { $0.secure && $0.web } }
+    /// The names of the buttons and boxes on the page, never what is in them.
+    public var controls: (buttons: [String], fields: [String]) {
+        let web = items.sorted { $0.key < $1.key }.map(\.value).filter(\.web)
+        return (web.filter { ["button", "menu", "popup"].contains($0.role) }.map(\.label), web.filter { ["field", "text box"].contains($0.role) && !$0.secure }.map(\.label))
+    }
+
+    // MARK: Tabs
+
+    public struct Tab { let el: AXUIElement; public let title: String, on: Bool }
+    /// The tabs across the top of the browser window.
+    public func tabs() -> [Tab] {
+        guard let w = window() else { return [] }
+        var out: [Tab] = [], seen = 0
+        func walk(_ e: AXUIElement, _ d: Int, _ inTabs: Bool) {
+            seen += 1; guard seen < 1500, d < 14 else { return }
+            let n = node(e); if n.role == "AXWebArea" { return }
+            if n.sub == "AXTabButton" || inTabs && n.role == kAXRadioButtonRole { out.append(Tab(el: e, title: Self.name(n), on: n.value == "1" || n.picked)); return }
+            for c in n.kids { walk(c, d + 1, inTabs || n.role == kAXTabGroupRole) }
+        }
+        walk(w, 0, false); return out
+    }
+    /// Brings a tab up and reads where it is.
+    public func visit(_ t: Tab) async -> URL? {
+        AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(300))
+        guard let now = tabs().first(where: \.on), now.title == t.title else { return nil }
+        _ = look(); return address
+    }
+    /// Closes one tab, after making sure the one that came up is the one that was meant.
+    public func close(_ t: Tab) async -> Bool {
+        let n = tabs().count; guard n > 1 else { return false }       // the last one would close the window
+        AXUIElementPerformAction(t.el, kAXPressAction as CFString); try? await Task.sleep(for: .milliseconds(260))
+        guard let now = tabs().first(where: \.on), now.title == t.title else { return false }
+        key("cmd+w"); for _ in 0..<12 { try? await Task.sleep(for: .milliseconds(120)); if tabs().count < n { return true } }
+        return false
+    }
+    /// Goes to another page in the tab that's already there.
+    public func go(_ u: URL) async -> Bool {
+        guard key("cmd+l") else { return false }; try? await Task.sleep(for: .milliseconds(180))
+        await write(u.absoluteString); try? await Task.sleep(for: .milliseconds(80)); key("forwarddelete"); key("return")       // so the browser's own guess at the rest is dropped
+        try? await Task.sleep(for: .milliseconds(500)); await settle(); _ = look(); return host == (u.host ?? "")
+    }
     /// A box on this page has words in it, so "Reply" or "Comment" would post them.
     public var hasDraft: Bool { items.values.contains { ["text box", "field"].contains($0.role) && $0.web && !$0.secure && !node($0.el).value.isEmpty } }
     /// The "open a file" window, if one is showing.
@@ -505,7 +572,7 @@ public final class Hands: @unchecked Sendable {
         }
     }
     private static let codes: [String: CGKeyCode] = [
-        "return": 36, "enter": 36, "tab": 48, "space": 49, "escape": 53, "esc": 53, "delete": 51, "backspace": 51, "left": 123, "right": 124, "down": 125, "up": 126,
+        "forwarddelete": 117, "return": 36, "enter": 36, "tab": 48, "space": 49, "escape": 53, "esc": 53, "delete": 51, "backspace": 51, "left": 123, "right": 124, "down": 125, "up": 126,
         "home": 115, "end": 119, "pageup": 116, "pagedown": 121,
         "a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3, "g": 5, "h": 4, "i": 34, "j": 38, "k": 40, "l": 37, "m": 46, "n": 45, "o": 31, "p": 35, "q": 12, "r": 15,
         "s": 1, "t": 17, "u": 32, "v": 9, "w": 13, "x": 7, "y": 16, "z": 6, "0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25,

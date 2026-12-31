@@ -334,6 +334,12 @@ Task { @MainActor in
         FileManager.default.createFile(atPath: mark, contents: nil); brain.connectingLately = Date(); await pause(1.1)
         brain.startFresh(); brain.hear("VISIT CALENDAR"); await finish()
         expect(last("VISITED ").contains("Google Calendar is connected, so use the connection") && last("START ").contains("Google Calendar"), "connected a moment ago, so it goes straight there instead of to a sign-in page: \(last("VISITED ").prefix(260)) / \(last("START ").suffix(160))"); try? FileManager.default.removeItem(atPath: mark); await brain.noticeAccounts(every: 0)
+        // Lost track, and choices to click
+        brain.memory.setJob("Spring newsletter", state: "Two pages are done.", next: "Pick a photo for the front", open: true); brain.memory.setJob("Saturday flyer", state: "Finished and saved.", next: "", open: false); let before2 = seen("START ")
+        brain.startFresh(); brain.hear("What was I working on?"); await pause(0.2)
+        expect(seen("START ") == before2 && brain.saying.contains("Spring newsletter. Two pages are done. Next: Pick a photo for the front") && brain.saying.contains("Saturday flyer") && brain.choices == ["Go on with Spring newsletter"], "says what they were doing at once, without the plan, with a button to go on")
+        brain.startFresh(); brain.hear("OFFER ME SOME"); await finish(); expect(brain.choices == ["Make a flyer", "Check my website"] && last("OFFERED ").contains("buttons under your question"), "puts answers under a question to click")
+        brain.hear("thanks"); await finish(); expect(brain.choices.isEmpty, "and takes them away after")
         // Muting it, in the middle of things
         var flips: [Bool] = []; brain.onVoiceSwitch = { flips.append($0) }; let starts = seen("START "), stops = seen("INTERRUPT")
         brain.startFresh(); brain.hear("Sort my folder"); await pause(1); brain.hear("mute"); await pause(0.3); expect(brain.busy && flips == [false] && seen("INTERRUPT") == stops, "\"mute\" quiets it without stopping the work")
@@ -463,6 +469,25 @@ Task { @MainActor in
         let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); brain.log = { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), $0) }
         do { try await brain.connect() } catch { print(error.localizedDescription); exit(1) }
         let r = await brain.studio.toCanva(args[0]); print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), r.ok, r.place?.absoluteString ?? r.say); try? await Task.sleep(for: .seconds(1)); brain.shutDown(); exit(r.ok ? 0 : 1)
+    case "learn":           // bird learn URL [NAME]   looks around a site in the browser and prints what it remembers. No AI.
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-learn-\(UUID().uuidString)"))); brain.log = { print("  ", $0) }; brain.usesAnyApp = true
+        brain.autoAnswer = { q, _ in print("ASKS \(q)"); if q == "Sign in", let u = args.dropFirst(2).first.flatMap(URL.init) { NSWorkspace.shared.open(u); Thread.sleep(forTimeInterval: 2) }; return true }
+        let t0 = Date(), r = await brain.learnSite(args.count > 1 ? args[1] : "", args[0]); print(String(format: "%.1fs", Date().timeIntervalSince(t0)), r.0 ? "ok" : "FAIL"); print(r.1); try? FileManager.default.removeItem(at: brain.memory.folder); exit(r.0 ? 0 : 1)
+    case "tidy":            // bird tidy http://127.0.0.1:PORT/   opens pages of the practice site in the real browser, and checks it reuses and closes only its own tabs
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-tidy-\(UUID().uuidString)"))); brain.usesAnyApp = true; var asked: [String] = []; brain.autoAnswer = { q, _ in if q == "app" { return true }; asked.append(q); return false }
+        var bad = 0; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
+        let b = args[0]; NSWorkspace.shared.open(URL(string: b + "calendar")!); try? await Task.sleep(for: .seconds(2.5))      // theirs
+        func open(_ p: String, keep: Bool = false) async { _ = await brain.rehearse("open_page", ["address": b + p, "title": "", "keep_open": keep]) }
+        await open("dashboard"); let n = brain.hands.tabs().count; await open("transactions"); await open("forms")
+        expect(brain.hands.tabs().count == n && brain.hands.address?.path == "/forms", "three pages in one job, one tab: \(n) then \(brain.hands.tabs().count), at \(brain.hands.address?.path ?? "nowhere")")
+        await open("contacts", keep: true); expect(brain.hands.tabs().count == n + 1, "unless the first one has to stay open")
+        let list = await brain.rehearse("tabs", ["close": [Int]()]); expect(list.screen.contains("(showing)") && list.screen.contains("you opened it"), "knows which tabs are its own")
+        let mine = list.screen.split(separator: "\n").filter { $0.contains("you opened it") && !$0.contains("(showing)") }.compactMap { Int($0.prefix { $0.isNumber }) }; let shut = await brain.rehearse("tabs", ["close": mine])
+        expect(shut.ok && brain.hands.tabs().count == n && brain.hands.address?.path == "/contacts" && asked.isEmpty, "closes its own without asking, and goes back to what was showing: \(shut.screen.prefix(150))")
+        var left: [String] = []; for t in brain.hands.tabs() where t.title.contains("Practice Desk") { left.append(await brain.hands.visit(t)?.path ?? "?") }; expect(left.sorted() == ["/calendar", "/contacts"], "and leaves theirs alone, even with the same title: \(left)")
+        try? FileManager.default.removeItem(at: brain.memory.folder); exit(bad == 0 ? 0 : 1)
+    case "links":           // bird links URL   goes through a public website
+        let t0 = Date(), r = await SiteCheck.run(URL(string: args[0])!); print(String(format: "%.1fs", Date().timeIntervalSince(t0))); print(r.text); exit(r.ok ? 0 : 1)
     case "comfort":         // bird comfort FILE|URL [0-2]   opens it the way the app would, and says what size it ended up
         Comfort.size = .init(rawValue: args.count > 1 ? Int(args[1]) ?? 0 : 0) ?? .normal; let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-comfort-\(UUID().uuidString)")))
         brain.show(args[0].contains("://") ? URL(string: args[0])! : URL(fileURLWithPath: args[0])); for _ in 0..<30 where brain.hands.appID.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }; try? await Task.sleep(for: .seconds(2)); print(brain.hands.where_); if args[0].contains("canva.com") { for _ in 0..<16 where brain.question == nil { try? await Task.sleep(for: .milliseconds(500)) }; print("asks:", brain.question?.text ?? "nothing") }; Comfort.size = .normal; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)
@@ -486,7 +511,7 @@ Task { @MainActor in
         guard let k = mine() else { print("could not save the key"); exit(1) }; print(k.publicKey.rawRepresentation.base64EncodedString()); exit(0)
     case "send":            // bird send http://127.0.0.1:PORT/report PUBLICKEY words   sends a test report
         do { print(try await Courier.send(args[2], to: URL(string: args[0])!, key: args[1])); exit(0) } catch { print("not sent:", error.localizedDescription); exit(1) }
-    case "check": exit(selfCheck() ? 0 : 1)
+    case "check": exit(await selfCheck() ? 0 : 1)
     default: print("bird ask | hear | check"); exit(2)
     }
 }

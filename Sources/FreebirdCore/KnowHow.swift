@@ -43,6 +43,12 @@ public final class KnowHow: ObservableObject {
         }
         return w.joined(separator: " ")
     }
+    /// The name of a menu on a site they work in. Product names aren't in any dictionary, so those are let in, but nothing that gives orders and no one they know.
+    public static func menu(_ s: String, names: [String]) -> String? {
+        let l = s.trimmingCharacters(in: .whitespacesAndNewlines), w = l.lowercased().split { !$0.isLetter }.map(String.init)
+        guard (2...32).contains(l.count), (1...4).contains(w.count), l.range(of: "^[A-Za-z][A-Za-z0-9&' /-]+$", options: .regularExpression) != nil, !Safety.looksSecret(l), !w.contains(where: { bossy.contains($0) || known($0, names) }) else { return nil }
+        return l
+    }
     /// Just the site, never the page, and not if it has someone's name in it.
     public static func site(_ s: String, names: [String]) -> String? {
         var h = s.lowercased(); if h.hasPrefix("www.") { h.removeFirst(4) }

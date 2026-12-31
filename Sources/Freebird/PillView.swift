@@ -285,7 +285,8 @@ struct PillView: View {
                 progress
             case .done, .trouble:
                 say(brain.saying)
-                if desk.wantsYesOrNo { pair("Yes", "No", .filled(Look.yours, Look.night)) { desk.reply($0 ? "Yes, please." : "No, thank you.") } }
+                if !brain.choices.isEmpty, brain.phase == .done { VStack(spacing: 9) { ForEach(brain.choices, id: \.self) { c in Big(c, .outline) { desk.reply(c) } } } }
+                else if desk.wantsYesOrNo { pair("Yes", "No", .filled(Look.yours, Look.night)) { desk.reply($0 ? "Yes, please." : "No, thank you.") } }
                 if brain.phase == .trouble, !desk.allUsedUp, !desk.needsSetup, !brain.asked.isEmpty { Big("Try that again") { desk.reply(brain.asked) } }
                 let filed = brain.studio.ready == nil && brain.studio.job == nil && brain.filing.latest != nil
                 if brain.putBackable > 0, filed { pair("Show me where", "Put it all back", .outline) { $0 ? desk.showWhere() : brain.putBack() } }

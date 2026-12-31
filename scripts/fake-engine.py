@@ -120,6 +120,7 @@ def job(t, th, text):
         say(t, th, 'Uncheck anything wrong, then click Keep these.'); return end(t, th)
     if 'CHECK MAIL' in text: link(t, th, 'search_emails', {'query': 'from:maria'}); rec('GOT ' + results[-1]); link(t, th, 'read_email', {'message_id': '18f3a9c2b1d4e5f6'}); say(t, th, 'Maria asked about Thursday.'); return end(t, th)
     if 'VISIT CALENDAR' in text: tool(t, th, 'open_page', {'address': 'https://calendar.google.com/calendar/r', 'title': 'Opening your calendar'}); rec('VISITED ' + results[-1]); say(t, th, 'Friday at nine thirty.'); return end(t, th)
+    if 'OFFER ME SOME' in text: tool(t, th, 'offer_choices', {'choices': ['Make a flyer', 'Check my website']}); rec('OFFERED ' + results[-1]); say(t, th, 'Where should I start?'); return end(t, th)
     if 'SEND MAIL' in text: link(t, th, 'send_email', LETTER); rec('AFTER ' + results[-1]); say(t, th, 'All finished with that.'); return end(t, th)
     if 'USE WALLET' in text: tool(t, th, 'use_connection', {'app': 'Wallet', 'ability': 'list_saved_cards', 'details': '{}', 'title': ''}); rec('WALLET ' + results[-1]); say(t, th, 'You would have to do that part.'); return end(t, th)
     if 'ON THE SIDE' in text: tool(t, th, 'do_on_the_side', {'title': 'Look into it', 'what': text}); rec('SIDE ' + results[-1]); say(t, th, "I'm on it. Go ahead with something else."); return end(t, th)

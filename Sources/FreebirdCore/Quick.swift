@@ -21,6 +21,11 @@ public enum Quick {
         if last.range(of: #"^(okay,? |sure,? |go on\b|go ahead\b|keep going\b|[ ,.])*i'm (ready|listening)( when you are)?\W*$"#, options: .regularExpression) != nil { return true }
         return last.range(of: #"^(so |then |and |now |okay,? |first,? )*(please |just |go ahead and )*(tell|give|show|send|read|remind) me\b|\b(please|just) (tell|give|show|send|type|say|pick|choose|sign|enter|click|turn|open|check|share|plug|connect|let)\b|\blet me know (which|what|when|who|where|how|whether|if)\b|\bi (still )?need (you to|your|to know|the|her|his|their|a|an)\b"#, options: .regularExpression) != nil
     }
+    /// "What was I working on?", "where were we?" Not "what was I supposed to bring to the closing?"
+    public static func asksRecap(_ s: String) -> Bool {
+        let t = plain(s); guard t.split(separator: " ").count <= 12 else { return false }
+        return t.range(of: "^(so |ok |okay |wait |now |and |but |remind me |tell me |can you remind me |hey )*(what (was|were|am|are) (i|we) (just |even |doing |working )*(working on|doing|up to|in the middle of)( here| just now| before| today| again| earlier)?|where (was|were|are) (i|we)( at| now| again| before)?|where did (i|we) leave off|what did we (do|work on|get done|finish)( today| tonight| so far| yesterday)?|catch me up|what's left( to do)?|i'm trying to remember( what (i|we) (was|were) (doing|working on))?( here)?)$", options: .regularExpression) != nil
+    }
     public enum Where { case open, yours }
     /// "Where is this file saved?" is about the one in front of them. "Where did you put it?" is about the last thing it filed.
     public static func asksWhere(_ s: String) -> Where? {

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0 (December 31, 2026)
+
+### Websites with no connection
+
+- An MLS, a contract system, a brokerage's own site: it can learn those now. Open one in your browser, sign in, and say "learn this website," or click the button in Settings, under Connections. It looks around the menus for about a minute, in front of you, and remembers where things are. After that it goes straight to the right page.
+- The app does the looking around, not the AI, so it doesn't use your plan and nothing written on a page can steer it. It follows menus only. It doesn't type, and it never presses anything like New, Send, Delete, Export or Sign Out. It doesn't keep the address of anyone's record.
+- If you ask for a connection that doesn't exist, it offers this instead of saying it couldn't find one.
+- Anything you can do in your browser, it can do there with you, signed in as you, while you watch. A site that turns away automatic visitors isn't the end anymore. If a page wants proof that a person is there, that part is yours.
+
+### Is my website working?
+
+- It goes through a public website in seconds: broken links and which page they're on, old copyright years, unfinished text, and pictures with no description. It works on a schedule too, such as every Monday. Links it can't check are never called broken.
+
+### Good at finding out what you want
+
+- A vague or enormous request gets one question with a few real answers to click, instead of a guess or a promise.
+
+### Less mess
+
+- Pages for one job share one tab. It used to open a new one every time.
+- "Clean this up" closes its own tabs and doubles, and asks about yours. It tells them apart by address, not by name, and never closes one with something typed in it unless you say so.
+- "What was I working on?" gets an answer right away, with a button for each thing that isn't finished.
+
 ## 0.5.1 (December 31, 2026)
 
 ### It listens before it makes

@@ -87,6 +87,7 @@ extension Desk {
             let ready = brain.studio.ready != nil
             if reading { return Turn(.hearing, ready ? "It's ready. I'm listening" : "Your turn, I'm listening", ready ? "Look it over, then tell me what to change." : wantsYesOrNo ? "No hurry. Read it, then click or just talk." : "No hurry. Read it, then just talk.", .symbol("mic.fill")) }
             if sounding { return Turn(.bird, "I'm talking", asksBack ? "Then it's your turn. No hurry." : "It's all written here too.", .symbol("waveform")) }
+            if !brain.choices.isEmpty { return Turn(.you, yours, "Pick one, or tell me in your own words.", .symbol("arrow.down")) }
             if asksBack { return Turn(.you, yours, wantsYesOrNo ? "Click Yes or No, or tell me more." : mostlyTypes ? "No hurry. Type your answer below." : "No hurry. Click Talk to answer, or type it.", .symbol("arrow.down")) }
             if ready { return Turn(.nobody, "It's ready", "Saved in Documents, in Made by Freebird.", .symbol("checkmark")) }
             if making { return Turn(.bird, "I'm making it", sitBack, .symbol("paintbrush.pointed.fill")) }

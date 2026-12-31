@@ -67,6 +67,7 @@ enum Pictures {
             ("24-made", making("Saturday open house flyer", "", 2, page, done: true)),
             ("47-long-ask", desk { $0.brain.pose(.working, asked: String(repeating: "Make sure our website is current, all the links are working, and the seminar campaign goes out every month. ", count: 9), saying: "I'm checking every link on your website first.", steps: [Brain.Step(id: "1", text: "Opening your website", finished: true, app: "com.apple.Safari"), Brain.Step(id: "2", text: "Checking the links", finished: false, app: "com.apple.Safari")]) }),
             ("48-mixed", desk { $0.pretendListening("and then tell him I said"); $0.draft = "Send Tom the gate code, it's 4419" }),
+            ("49-choices", desk { $0.brain.pose(.done, asked: "Can you just handle all my marketing", saying: "I can plan it and make it, and I'll always ask before anything goes public. What should I start with?", choices: ["Make a flyer for a listing", "Write a week of posts", "Check my website for broken links"]) }),
             ("44-picture", desk { $0.typing = true; $0.hand.pose(Self.sample(), offer: nil) }),
             ("45-copied-one", desk { $0.pretendListening("Can you put this on the"); $0.hand.pose([], offer: .picture) }),
             ("46-with-picture", desk { $0.brain.pose(.done, asked: "Who is this from?", saying: "It's from Saguaro Title. They want your signature on page 3.", given: Self.sample()) }),

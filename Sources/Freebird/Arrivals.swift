@@ -123,6 +123,7 @@ let have = Connections.known.filter(links.has), rest = Connections.known.filter 
             let some = rest.filter { $0.group == g }
             if !some.isEmpty { VStack(alignment: .leading, spacing: 2) { Text(g.rawValue).font(.round(16)).foregroundStyle(Look.soft).padding(.top, 8); ForEach(some) { row($0, on: false) } } }
         }
+        SitesPart(desk: desk, sites: desk.brain.sites)
         Text("Connect opens ChatGPT in your browser. Click Connect there, and pick your account. I never see your password, and I still ask before I send, share or delete anything. You can disconnect any time in ChatGPT.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
             .task { desk.brain.connectingLately = Date(); while !Task.isCancelled { await desk.brain.noticeAccounts(every: 2); if !desk.brain.connections.looked { await desk.brain.lookForConnections() }; try? await Task.sleep(for: .seconds(3)) } }
     }
@@ -135,6 +136,27 @@ let have = Connections.known.filter(links.has), rest = Connections.known.filter 
             else if desk.connecting == k.name { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for you").font(.system(size: 14)).foregroundStyle(Look.soft) }.fixedSize() }
             else { Big("Connect", .outline, wide: false) { desk.connect(k) }.fixedSize() }
         }.padding(.vertical, 9)
+    }
+}
+
+/// Work websites with no connection. It learns them by looking around once.
+struct SitesPart: View {
+    @ObservedObject var desk: Desk
+    @ObservedObject var sites: Sites
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Websites with no connection").font(.round(16)).foregroundStyle(Look.soft).padding(.top, 8)
+            ForEach(sites.all) { s in
+                HStack(spacing: 14) {
+                    Image(systemName: "safari.fill").font(.system(size: 18)).foregroundStyle(Look.calm).frame(width: 40, height: 40).background(Look.calm.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) { Text(s.name).font(.round(17)).foregroundStyle(Look.ink); Text("I know \(s.pages.count) places in it.").font(.system(size: 14)).foregroundStyle(Look.soft) }
+                    Spacer(minLength: 8)
+                    Button("Forget it") { sites.forget(s) }.buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(Look.soft)
+                }
+            }
+            Text("Your MLS, your contract system, your company's own site: I can learn those. Open one in your browser, sign in, and click this. I look around the menus for about a minute. I don't type, and I don't press anything that sends or changes something.").font(.system(size: 15)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            Big("Learn the website I have open", .outline, wide: false) { desk.shown = true; desk.reply("Learn the website I have open in my browser, so you know your way around it.") }.fixedSize()
+        }
     }
 }
 

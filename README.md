@@ -26,6 +26,8 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **Nothing disappears while you're reading.** Its words stay until you talk, type or close them. If it's quiet and you're not sure what to ask, it offers one idea.
 - **Big or small.** The tab on top of the card makes it smaller, and it opens up by itself when it needs you. Clicking the bird puts the whole thing away, and the bird by the clock brings it back.
 - **It goes straight to your email and calendar.** Connect Gmail, Google Calendar, Outlook, Canva and a few others once, and it doesn't have to click through websites. "Did anyone write me who needs an answer?" takes seconds, and then it puts that email in front of you.
+- **It learns the websites you work in.** Your MLS, your contract system, your company's site: no connection needed. It looks around once, then goes straight to the right page. It works in your own browser, signed in as you, while you watch.
+- **It checks your website.** Broken links, old dates, unfinished pages, in seconds or every Monday.
 - **It remembers for you.** "Remind me at three to call Tom." "Set a timer for twenty minutes." "Brief me every weekday at eight."
 - **It can look into things on the side.** "While I finish this, find out who still owes me a reply." You keep working, and it tells you when it has something.
 - **Things open at a size you can read.** A PDF fits the window, and nothing hangs off the edge of the screen. If you like things bigger, say so once in Settings.

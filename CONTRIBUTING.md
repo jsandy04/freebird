@@ -52,6 +52,7 @@ If you used an AI to write a change, that's fine. Say so, read it yourself first
 | `Sources/FreebirdCore/Ears.swift` | When the microphone may come on by itself, and whose voice counts |
 | `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
 | `Sources/FreebirdCore/Connections.swift` | Connected accounts, and what each may do |
+| `Sources/FreebirdCore/Sites.swift`, `SiteCheck.swift` | Learning a website by its menus, and checking one for broken links |
 | `Sources/FreebirdCore/Filing.swift` | Where everything it made or moved went |
 | `Sources/FreebirdCore/CanvaCopy.swift` | Taking a finished design apart so Canva can edit it |
 | `Sources/FreebirdCore/Routines.swift`, `Errands.swift` | Reminders, briefs and side jobs |
