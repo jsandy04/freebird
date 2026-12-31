@@ -4,6 +4,7 @@ import Foundation
 ///   about.md, preferences.md, people.md, howto.md   lasting notes, one per line
 ///   left-off.md                                     where the last piece of work stopped
 ///   journal/2026-12-30.md                           what was asked and what happened, by day
+///   knowhow/                                       short routes through jobs that took some doing
 public final class Memory {
     public enum Kind: String, CaseIterable {
         case about, preferences, people, howto
@@ -17,10 +18,12 @@ public final class Memory {
         }
     }
     public let folder: URL
+    public let knowHow: KnowHow
     private let fm = FileManager.default
 
     public init(folder: URL? = nil) {
         self.folder = folder ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Freebird/Memory")
+        knowHow = KnowHow(folder: self.folder.appending(path: "knowhow"))
         try? fm.createDirectory(at: self.folder.appending(path: "journal"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 

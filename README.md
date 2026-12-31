@@ -31,6 +31,12 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 **It won't cut you off:** hold the keys as long as you like and pause all you want. Or click the round button and click "I'm done" when you are.
 **To stop it:** say "stop," click **Stop**, or press Escape twice.
 
+## Learning the way
+
+After a tricky job, a smaller model on your plan can pick out the steps worth remembering. It gets a short list of actions and how they went, not a copy of the page or your messages. The route stays in `Memory/knowhow`. Next time, Freebird sees the list of job names and can look up the one that fits.
+
+It checks the screen again, even for a route it trusts. A changed route has to work again to earn that trust. Two misses in a row or 90 days without use put it aside. Say "forget how you do that" or open **What I remember** and click **Remove**, even for one that's set aside. A lesson never counts as your yes.
+
 ## What you need
 
 - A Mac with an Apple chip (M1 or newer, including MacBook Neo) on macOS 26 or later

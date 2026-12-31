@@ -61,6 +61,10 @@ public final class Brain: ObservableObject {
     private var overrides: JSON = [:]
     private var thread: String?, turn: String?, lastUsed = Date.distantPast, contextTokens = 0
     private var final = "", savedProgress = false, starting = false
+    private var route = KnowHow.Run(), removalCount = 0
+    // "Forget how you do that" can arrive before the writer finishes.
+    private final class RecentLesson { var id: String?, forgotten = false }
+    private var recentLesson: RecentLesson?
     private var early: String?          // said while a task was still starting
     private var allowed: Set<String>
     private let allowedKey = "allowedApps"
@@ -175,6 +179,12 @@ public final class Brain: ObservableObject {
         if Safety.isStop(text) { stop(); return }
         if let q = question { answer(text, early: began.map { $0 < q.shown } ?? false); return }
         if busy, Quick.asksIfWorking(text) { reassure(); return }
+        if !busy, text.lowercased().trimmingCharacters(in: .punctuationCharacters) == "forget how you do that", let recent = recentLesson {
+            recent.forgotten = true; recentLesson = nil
+            let removed = recent.id.map { memory.knowHow.remove($0) } ?? true
+            announce(removed ? "I've forgotten that way of doing it." : "I don't have that lesson anymore.", about: text)
+            return
+        }
         if !busy, let onVersion, Quick.asksVersion(text) { log?("ASKED version"); onVersion(text); return }
         if !busy, putBackable > 0, Quick.wantsUndo(text) { putBack(); return }
         if !busy, let m = Quick.move(text), let a = hers, let id = a.bundleIdentifier, Hands.allowed, usesAnyApp || allowed.contains(id), !Safety.isOffLimits(id) {
@@ -183,6 +193,7 @@ public final class Brain: ObservableObject {
         if busy, Safety.interrupts(text) { stop(quietly: true); begin(text + "\n(They just stopped you. Don't carry on with the old steps. Answer this first.)", shown: text); return }
         let full = names.isEmpty ? text : text + "\n(Heard by speech recognition. They may have said: \(names.joined(separator: ", ")).)"
         if let turn, let thread, let client {
+            route.correction(text)
             nudged = true; nudgedAt = steps.count; bill.spoke += 1
             let full = full + "\n(They said this while you were in the middle of the job. Take it into account and carry on with the same job until all of it is finished. Do not stop to reply unless they asked you to stop or asked something that needs an answer, and then keep it to one sentence and keep going.)"
             let sound: [JSON] = waiting.map { w in waiting = nil; Task { try? await Task.sleep(for: .seconds(30)); try? FileManager.default.removeItem(at: w) }; return [["type": "localAudio", "path": w.path]] } ?? []
@@ -341,7 +352,8 @@ public final class Brain: ObservableObject {
         return "read \(n("inputTokens")) (\(n("cachedInputTokens")) again) wrote \(n("outputTokens")), \(plan)"
     }
 
-    private func begin(_ text: String, shown: String? = nil) {
+    private func begin(_ text: String, shown: String? = nil, continuing: Bool = false) {
+        if !continuing { route = KnowHow.Run() }
         tally("cut short"); bill = Bill(open: true)
         attempt += 1; let mine = attempt, before = starter
         studio.clear(); askOnce = false; typed = ""
@@ -360,10 +372,12 @@ public final class Brain: ObservableObject {
                 guard mine == attempt else { return }
                 atStart = energy?.left
                 if let e = energy, e.left == 0 || e.weekLeft == 0 { starting = false; outOfEnergy(); return }
-                if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 { try await openThread(model) }
+                if thread == nil || contextTokens > 120_000 || Date().timeIntervalSince(lastUsed) > 1800 || removalCount != memory.knowHow.removals { try await openThread(model) }
                 guard mine == attempt, let thread, let client else { return }
                 bill.tokens = lastTokens; bill.energy = energy
-                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news() + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound])
+                let index = memory.knowHow.index
+                let lessons = index.isEmpty ? "" : "\n(Current know-how: \(index))"
+                let r = try await client.call("turn/start", ["threadId": thread, "model": model, "effort": "low", "input": [["type": "text", "text": text + scene() + news() + lessons + (sound.isEmpty ? "" : Self.aboutTheTape)]] + sound])
                 let id = (r["turn"] as? JSON)?["id"] as? String
                 guard mine == attempt else {        // they said stop while this was on its way
                     if let id { dead.insert(id); if turn == id { turn = nil }; _ = try? await client.call("turn/interrupt", ["threadId": thread, "turnId": id]) }
@@ -377,18 +391,20 @@ public final class Brain: ObservableObject {
     /// A conversation with nothing in it but our own words and tools. The engine is made for programmers and normally adds its coding tools,
     /// file rules and skills to every conversation: over 10,000 words' worth, paid for each time, and none of it any use here.
     private var clean = true
-    private func newThread(_ m: String, _ base: String, _ tools: [JSON], _ cwd: URL) async throws -> String {
+    private func newThread(_ m: String, _ base: String, _ tools: [JSON], _ cwd: URL, isolatedOnly: Bool = false) async throws -> String {
         var p: JSON = ["model": m, "cwd": cwd.path, "sandbox": "read-only", "approvalPolicy": "on-request", "approvalsReviewer": "user", "ephemeral": true, "baseInstructions": base, "dynamicTools": tools, "config": overrides]
         if clean {
             var c = p; c["isolatedDynamicTools"] = true; c["environments"] = [String](); c["developerInstructions"] = "Use only the tools you are given."
             do { if let id = (try await voiceCall("thread/start", c)["thread"] as? JSON)?["id"] as? String { return id } }
-            catch let e as DeskError { guard case .server = e else { throw e }; clean = false; log?("ENGINE can't start clean, so it starts the usual way") }     // an older ChatGPT app
+            catch let e as DeskError { guard !isolatedOnly, case .server = e else { throw e }; clean = false; log?("ENGINE can't start clean, so it starts the usual way") }     // an older ChatGPT app
         }
+        if isolatedOnly { throw DeskError.stopped }
         p["config"] = overrides
         guard let id = (try await voiceCall("thread/start", p)["thread"] as? JSON)?["id"] as? String else { throw DeskError.server("I couldn't start a conversation.") }
         return id
     }
     private func openThread(_ m: String) async throws {
+        removalCount = memory.knowHow.removals
         let work = memory.folder.deletingLastPathComponent().appending(path: "Work")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         thread = try await newThread(m, Prompt.instructions(memory: memory) + studio.briefing, Prompt.tools.filter { CGPreflightScreenCaptureAccess() || $0["name"] as? String != "take_picture" } + (bringing ? [Prompt.offerNotes] : []), work)
@@ -419,6 +435,7 @@ public final class Brain: ObservableObject {
         let a: Safety.Answer = early ? .other : q.isAppAccess && Safety.meansAll(text) ? .yes : Safety.answer(text)
         if q.isAppAccess && a == .other { onSay?("Sorry, was that a yes or a no? " + q.text, true); return }
         question = nil; phase = .working
+        if a == .other { route.correction(text) }
         if q.theirPart { q.answer(Safety.didIt(text) ? .yes : .other, text); return }
         q.answer(a, text)
     }
@@ -461,7 +478,18 @@ public final class Brain: ObservableObject {
             }
             if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make"].contains(name) {
                 let mine = turn
-                Task { let r = await self.work(name, args, mine); send(r.0, r.1) }
+                Task {
+                    let r = await self.work(name, args, mine)
+                    if let mine, turn == mine {
+                        route.finished = false
+                        if name == "open_app", r.0 { route.record(name, label: hands.appName, result: .worked) }
+                        else {
+                            let searching = name == "look" && !(args["find"] as? String ?? "").isEmpty
+                            route.completed(searching ? "search" : name, ok: r.0, reply: r.1)
+                        }
+                    }
+                    send(r.0, r.1)
+                }
             } else { tool(name, args, send) }
         case "mcpServer/elicitation/request": client?.reply(id, ["action": "decline", "content": NSNull()])     // none of those tools are on
         case "item/tool/requestUserInput": client?.reply(id, ["answers": [:] as JSON])
@@ -631,6 +659,9 @@ public final class Brain: ObservableObject {
                 guard await mayUse(hands.appID, hands.appName) else { return (false, "They said no to using \(hands.appName).") }
                 for (n, s) in list.enumerated() {
                     if stopped() { return (false, "They stopped this.") }
+                    let label = s.kind == .menu ? s.text.components(separatedBy: ">").last?.trimmingCharacters(in: .whitespaces) : hands.item(s.on)?.label
+                    var result = KnowHow.Result.failed
+                    defer { if !stopped() { route.record(s.kind.rawValue, label: label ?? "", result: result) } }
                     // Judge the button by what it says now, not by what it said when we looked.
                     if [.click, .double_click].contains(s.kind), let it = hands.item(s.on), !["row", "field", "text box", "tab"].contains(it.role) {
                         let now = hands.labelNow(it)
@@ -639,6 +670,7 @@ public final class Brain: ObservableObject {
                     if askOnce, needsYes(s) != nil, Self.isTheQuestion(typed, app: hands.appID, host: hands.host) { askOnce = false; log?("ASKED ChatGPT what it knows") }
                     else if let why = needsYes(s) {
                         guard let g = grant, Self.same(g.button, why) else {
+                            result = .refused
                             log?("LOCKED \(why)")
                             await hands.settle(atMost: 1)
                             return (false, "Stopped before step \(n + 1): \(why) needs their yes. Call ask_first with button set to exactly \(why), and if they say yes do only that step. The earlier steps are done. Now on screen:\n" + (await seen()))
@@ -650,6 +682,7 @@ public final class Brain: ObservableObject {
                     if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
                     if stopped() { return (false, "They stopped this.") }
                     try await hands.perform(s)
+                    result = .worked
                     if let clip, let t = await clip.taken() { return (true, "Copied. All of its words:\n" + String(t.prefix(14_000))) }
                     if s.kind == .fill { typed = s.text } else if s.kind == .type { typed += s.text }
                     if [.key, .menu, .click, .double_click].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
@@ -698,11 +731,11 @@ public final class Brain: ObservableObject {
             // They clicked a button to ask ChatGPT this one question, so they aren't asked again.
             if askOnce, Self.isTheQuestion(typed, app: hands.appID, host: hands.host) { done(true, "They already said yes to exactly this when they clicked the button. Send it now, as your next step."); return }
             let q = s("question"), b = s("button"); grant = nil
-            if let autoAnswer { let ok = autoAnswer(q, nil); if ok { grant = (b, q) }; done(true, ok ? "They said yes. Go ahead with exactly that." : "They said no. Don't do it."); return }
+            if let autoAnswer { let ok = autoAnswer(q, nil); if ok { grant = (b, q) } else { route.record(name, result: .refused) }; done(true, ok ? "They said yes. Go ahead with exactly that." : "They said no. Don't do it."); return }
             put(q, press: b) { [weak self] r, said in
                 switch r {
                 case .yes: self?.grant = (b, q); done(true, "They said yes. Go ahead with exactly that, once, as your very next step.")
-                case .no: done(true, "They said no. Don't do it. Leave things as they are and tell them so briefly.")
+                case .no: self?.route.record(name, result: .refused); done(true, "They said no. Don't do it. Leave things as they are and tell them so briefly.")
                 case .other: done(true, "They didn't give a clear yes, so don't do it yet. They said: \"\(said)\". Follow that, then ask again if it is still needed.")
                 }
             }
@@ -717,6 +750,15 @@ public final class Brain: ObservableObject {
             let o = Self.sift(a["notes"] as? [JSON] ?? [], known: Memory.Kind.allCases.flatMap { memory.notes($0) })
             guard bringing, !o.isEmpty else { done(true, "There is nothing new to show them. Tell them you already know all of it."); return }
             onOffer?(o); done(true, "A list of \(o.count) is on their screen now. Tell them in one sentence to uncheck anything wrong and click Keep these, then end your turn.")
+        case "load_lesson":
+            grant = nil
+            guard !bringing, route.used == nil, let lesson = memory.knowHow.load(s("job")) else { done(false, "No current lesson available. Check the live screen."); return }
+            route.used = lesson
+            done(true, "Past observations only. Check every step now. Never permission; ask_first still applies.\n" + lesson.text)
+        case "forget_lesson":
+            let id = s("job")
+            if recentLesson?.id == id { recentLesson = nil }
+            done(true, memory.knowHow.remove(id) ? "Removed that lesson." : "No matching lesson.")
         case "forget": done(true, "Removed \(memory.forget(s("words"))) notes.")
         case "look_back":
             if !s("day").isEmpty { done(true, memory.day(String(s("day").prefix(10).filter { $0.isNumber || $0 == "-" }))); return }
@@ -727,13 +769,75 @@ public final class Brain: ObservableObject {
                 done(true, "Not needed. \"\(j.title)\" finishes by itself and the app shows it to them, so don't wait for it, look for it or check on it. If they asked for something else as well, do that now. If not, say one short sentence and end your turn."); return
             }
             moreToDo = s("status") == "more_to_do"
+            route.saved = true; route.finished = s("status") == "finished"
+            if ["worked", "failed", "changed", "detour", "corrected", "unused"].contains(s("route")) { route.outcome = s("route") }
             memory.setJob(s("job"), state: s("where_things_stand"), next: s("next"), open: s("status") != "finished")
             memory.setLeftOff(s("where_things_stand") + (s("next").isEmpty ? "" : " Next: " + s("next"))); savedProgress = true; done(true, "Saved.")
         default: done(false, "Unknown tool.")
         }
     }
 
-    // MARK: Events from the engine
+    // MARK: After the job
+
+    private func learn() {
+        let run = route, book = memory.knowHow
+        if !steps.isEmpty { recentLesson = nil }
+        guard run.saved, run.finished || run.outcome == "failed", run.outcome != "unused" else { return }
+        let recent = RecentLesson()
+        var replace: KnowHow.Lesson?
+        if let old = run.used {
+            recent.id = old.id; recentLesson = recent
+            if !run.changed {
+                if run.finished, run.followed, run.outcome == "worked" { book.review(old, worked: true) }
+                return
+            }
+            // Don't wait for a rewrite to stop trusting the old way.
+            guard let checked = book.review(old, worked: false), checked.state == .doubted else { return }
+            replace = checked
+        }
+        guard run.finished, run.outcome != "failed", run.worthLearning, clean else { return }
+        let request = asked, words = replace?.id.components(separatedBy: "-") ?? KnowHow.subject(request)
+        guard words.count >= 2, replace != nil || book.all().count < KnowHow.limit else { return }
+        let revision = book.removals
+        recentLesson = recent
+        Task { [weak self] in
+            guard let self else { return }
+            defer { if recent.id == nil, recentLesson === recent { recentLesson = nil } }
+            guard !recent.forgotten, let answer = await writeLesson(run.input(words), replacing: replace),
+                  !recent.forgotten, revision == book.removals else { return }
+            recent.id = book.keep(answer, from: run, request: request, replacing: replace)?.id ?? replace?.id
+        }
+    }
+
+    /// A single tool-free turn. If the small model isn't available, don't spend a main turn instead.
+    private func writeLesson(_ input: String, replacing old: KnowHow.Lesson?) async -> String? {
+        guard client != nil, energy?.least != 0 else { return nil }
+        let instructions = """
+        Pick a reusable route for a job that just finished. Return NONE if there is nothing worth keeping, if the route is unclear or if the steps are too generic.
+        Otherwise return only JSON like {"job":"find-commission-report","steps":[1,4,5]}.
+        Use two to five of the topic words, lowercase joined by hyphens, for the job. Select up to eight numbered worked steps in order. Keep the shortest useful path, leaving out dead ends, corrected steps and unnecessary repeats. No other fields, text, permissions or actions.
+        """
+        let replace = old.map { "\nCorrect this route, keeping exactly the job key \($0.id):\n\($0.text)" } ?? ""
+        guard let id = try? await newThread(KnowHow.model, instructions, [], FileManager.default.temporaryDirectory, isolatedOnly: true) else { return nil }
+        let done = AsyncStream<Void>.makeStream()
+        var answer: String?, completed = false
+        helpers[id] = { [weak self] m, p, request in
+            if let request {
+                if m == "item/tool/call" { self?.helperReply(request, false, "No tools.") } else { self?.helperDecline(request, m) }
+                return
+            }
+            if m == "item/completed", let item = p["item"] as? JSON, item["type"] as? String == "agentMessage", item["phase"] as? String != "commentary" {
+                answer = item["text"] as? String
+            }
+            if m == "turn/completed" { completed = (p["turn"] as? JSON)?["status"] as? String == "completed"; done.continuation.finish() }
+        }
+        let timeout = Task { try? await Task.sleep(for: .seconds(20)); done.continuation.finish() }
+        defer { timeout.cancel(); endHelper(id) }
+        let message = ["type": "text", "text": input + replace]
+        guard (try? await voiceCall("turn/start", ["threadId": id, "model": KnowHow.model, "effort": "low", "input": [message]])) != nil else { return nil }
+        for await _ in done.stream {}
+        return completed ? answer : nil
+    }
 
     // MARK: Helpers. Other conversations on the same engine, each with only the tools it is given.
 
@@ -829,7 +933,7 @@ public final class Brain: ObservableObject {
                 let spoke = nudged, since = startedAt, behind = inBackground, moved = putBackable
                 nudged = false; moreToDo = false; carriedOn += 1; turn = nil; log?("CARRIED ON \(carriedOn)"); tally("carried on"); let job = asked, before = steps
                 if !final.isEmpty { onSay?(final, false) }
-                begin("(From the app: " + (empty ? "you said you would do that, but you ended your turn without doing anything, and they are sitting there waiting. Do it now. Don't announce it again.)" : spoke ? "they spoke while you were working and you stopped. If the job is not completely finished, carry on with it now from where you were. If it is finished, say so in one sentence.)" : "you said there is more to do. Carry on with the same job right now, without asking or greeting them, until all of it is finished.)"), shown: job)
+                begin("(From the app: " + (empty ? "you said you would do that, but you ended your turn without doing anything, and they are sitting there waiting. Do it now. Don't announce it again.)" : spoke ? "they spoke while you were working and you stopped. If the job is not completely finished, carry on with it now from where you were. If it is finished, say so in one sentence.)" : "you said there is more to do. Carry on with the same job right now, without asking or greeting them, until all of it is finished.)"), shown: job, continuing: true)
                 steps = before; startedAt = since; putBackable = moved; if behind { inBackground = true; hands.quiet = true }
                 return
             }
@@ -845,6 +949,7 @@ public final class Brain: ObservableObject {
                 // Silence is not success. It once told someone "All done" when it had done nothing at all.
                 if final.isEmpty { saying = steps.isEmpty ? "I'm listening. Go ahead." : "I've stopped there. Tell me what you'd like next." } else { saying = final }
                 phase = .done; tally("done"); onSay?(saying, true)
+                if !bringing, !asked.isEmpty, !final.isEmpty, studio.job == nil { learn() }
             case "interrupted": tally("stopped"); if phase != .done { saying = "Okay, stopped."; phase = .done }
             default:
                 let e = (t["error"] as? JSON)?["message"] as? String ?? ""

@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- After a tricky job, Freebird can remember the steps that worked so you don't have to watch it take the same wrong turns. It checks the route next time, corrects it when things move and sets it aside if it keeps failing or goes unused. Say "forget how you do that" or click Remove in What I remember. It still asks before anything that needs your yes.
+
 ## 0.2.4 (December 30, 2026)
 
 - Time to read. When it asks you something, the question stays on the card, full size, while it listens quietly. Before, the question disappeared as soon as the microphone came on, and if the voice couldn't play, that was right away.

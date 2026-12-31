@@ -15,7 +15,7 @@ public enum Files {
         for w in name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(6) { q.append("kMDItemDisplayName == '*\(w)*'cdw") }
         guard !q.isEmpty || places[place] != nil else { return [] }
         if q.isEmpty { q = ["kMDItemDisplayName == '*'"] }
-        let home = NSHomeDirectory(), base = places[place].map { home + "/" + $0 } ?? home
+        let home = Tidy.home, base = places[place].map { home + "/" + $0 } ?? home
         let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind"); p.arguments = ["-onlyin", base, q.joined(separator: " && ")]; p.standardOutput = o; p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return [] }
         let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()

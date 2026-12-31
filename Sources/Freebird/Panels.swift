@@ -38,16 +38,18 @@ final class PillPanel: NSPanel {
 struct MemoryView: View {
     let memory: Memory
     let bring: () -> Void
+    @ObservedObject private var book: KnowHow
     @State private var notes: [Memory.Kind: [String]]
-    init(memory: Memory, bring: @escaping () -> Void) { self.memory = memory; self.bring = bring; _notes = State(initialValue: Self.load(memory)) }
+    init(memory: Memory, bring: @escaping () -> Void) { self.memory = memory; self.bring = bring; book = memory.knowHow; _notes = State(initialValue: Self.load(memory)) }
     private static func load(_ m: Memory) -> [Memory.Kind: [String]] { Dictionary(uniqueKeysWithValues: Memory.Kind.allCases.map { ($0, m.notes($0)) }) }
 
     var body: some View {
+        let lessons = book.all()
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("What I remember").font(.system(size: 26, weight: .bold)).foregroundStyle(Look.ink)
                 Text("Just tell me when something is wrong, or remove it here.").font(.system(size: 15)).foregroundStyle(Look.soft)
-                if notes.values.allSatisfy(\.isEmpty) { Text("Nothing yet. I'll learn as we go.").font(.system(size: 17)).foregroundStyle(Look.ink) }
+                if notes.values.allSatisfy(\.isEmpty), lessons.isEmpty { Text("Nothing yet. I'll learn as we go.").font(.system(size: 17)).foregroundStyle(Look.ink) }
                 ForEach(Memory.Kind.allCases, id: \.self) { k in
                     if let n = notes[k], !n.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
@@ -59,6 +61,21 @@ struct MemoryView: View {
                                     Button("Remove") { memory.forget(line); notes = Self.load(memory) }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(Look.listen)
                                 }.padding(.vertical, 5)
                             }
+                        }
+                    }
+                }
+                if !lessons.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Ways I've learned").font(.system(size: 17, weight: .semibold)).foregroundStyle(Look.calm)
+                        ForEach(lessons) { lesson in
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(lesson.title + " - " + lesson.state.rawValue).font(.system(size: 16, weight: .medium))
+                                    Text(lesson.steps.joined(separator: ". ") + ".\n" + lesson.avoid).font(.system(size: 16)).fixedSize(horizontal: false, vertical: true)
+                                }.foregroundStyle(Look.ink)
+                                Spacer()
+                                Button("Remove") { book.remove(lesson.id) }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(Look.listen)
+                            }.padding(.vertical, 5)
                         }
                     }
                 }
