@@ -1,6 +1,6 @@
 # Changelog
 
-## Next (not out yet)
+## 0.6.1.1 (December 31, 2026)
 
 ### It teaches, and it waits for you
 

@@ -94,6 +94,7 @@ import FreebirdCore
 
     // Updates: only newer, only the maker's, only untouched
     expect(Updater.newer("0.1.10", than: "0.1.9") && Updater.newer("0.2", than: "0.1.9") && Updater.newer("1.0.0", than: "0.9.9"), "newer versions")
+    expect(Updater.newer("0.6.1.1", than: "0.6.1") && Updater.newer("0.7.0", than: "0.6.1.1") && !Updater.newer("0.6.1", than: "0.6.1.1"), "a small release in between counts, and the next big one comes after it")
     expect(!Updater.newer("0.1.5", than: "0.1.5") && !Updater.newer("0.1.4", than: "0.1.5") && !Updater.newer("0.1", than: "0.1.0") && !Updater.newer("nightly", than: "0.1.0") && !Updater.newer("", than: "0.1.0") && !Updater.newer("9.x", than: "0.1.0"), "same, older or odd versions")
     do {
         let mine = Curve25519.Signing.PrivateKey(), other = Curve25519.Signing.PrivateKey(), zip = Data("pretend app".utf8), pub = mine.publicKey.rawRepresentation.base64EncodedString()
