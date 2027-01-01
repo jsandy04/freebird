@@ -170,6 +170,7 @@ final class Desk: ObservableObject {
             NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.theyLeft(sure) } }
         }
         key.use(keyChoice)
+        if voice == "mac", talksBack { Task { [weak self] in try? await Task.sleep(for: .seconds(2)); self?.speaker.readyMac() } }      // so the first line doesn't wait for it
         Task {
             try? await brain.connect()
             let speech = (try? await Listener.prepare()) != nil
@@ -184,7 +185,7 @@ final class Desk: ObservableObject {
 
     private func useVoice() {
         if voice == "mac" { chatVoice?.close(); chatVoice = nil } else if let c = chatVoice { c.voice = voice } else { chatVoice = ChatVoice(brain: brain, voice: voice) }
-        speaker.natural = chatVoice
+        speaker.natural = chatVoice; speaker.log = { [weak self] in self?.brain.log?($0) }
         chatVoice?.onSound = { [weak self] on in self?.sounding = on }; speaker.onSound = { [weak self] on in self?.sounding = on }
         chatVoice?.onChoppy = { [weak self] in
             guard let self, let c = self.chatVoice else { return }
@@ -193,14 +194,23 @@ final class Desk: ObservableObject {
     }
     func tryVoice(_ v: String) {
         if !talksBack { talksBack = true }
-        speaker.stop(); voice = v; trying = v
-        speaker.say("Hi, I'm Freebird. What can I do for you today?") { [weak self] in if self?.trying == v { self?.trying = nil } }
+        speaker.stop(); voice = v; trying = v; if v == "mac" { speaker.readyMac() }
+        voiceTrouble = false; heardIt = false
+        speaker.say("Hi, I'm Freebird. What can I do for you today?", patient: true) { [weak self] in
+            guard let self, self.trying == v else { return }; self.trying = nil
+            if !self.heardIt { self.voiceTrouble = true }
+        }
     }
     /// Stops reading this one out loud. The words stay, and the voice stays on for next time.
     func hush() { speaker.stop(); talking = false; sounding = false }
     @Published private(set) var talking = false
     /// Sound is really coming out.
-    @Published private(set) var sounding = false
+    @Published private(set) var sounding = false { didSet { if sounding { heardIt = true } } }
+    private var heardIt = false
+    /// The voice they just picked never made a sound. It used to say nothing about that.
+    @Published private(set) var voiceTrouble = false
+    /// A Siri voice is free and sounds far better, but it's set on a page nobody finds alone.
+    func betterMacVoice() { voice = "mac"; if !talksBack { talksBack = true }; shown = true; type("Set this Mac up with a Siri voice, so you sound better without using my plan.") }
     func wordsOnly() { trying = nil; talksBack = false }
 
     // MARK: Talking

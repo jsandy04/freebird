@@ -19,7 +19,7 @@ import FreebirdCore
     for s in ["She likes short emails", "Maria Lopez is a buyer from Chicago", "Call 602-555-0148 for the lender", "The listing is $489,000 at 14210 W Via Montoya", "She keeps passwords in her own notebook"] { expect(!Safety.looksSecret(s), "not secret: \(s)") }
     expect(!Safety.scrub("card 4111 1111 1111 1111 ok").contains("4111"), "scrub")
 
-    for s in ["com.apple.Passwords", "com.apple.keychainaccess", "com.apple.systempreferences", "com.1password.1password", "com.apple.Terminal"] { expect(Safety.isOffLimits(s), "off limits: \(s)") }
+    for s in ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password", "com.apple.Terminal"] { expect(Safety.isOffLimits(s), "off limits: \(s)") }
     for s in ["com.apple.Safari", "com.apple.mail", "com.google.Chrome", "com.apple.calculator"] { expect(!Safety.isOffLimits(s), "allowed: \(s)") }
 
     // What must be locked
@@ -147,8 +147,14 @@ import FreebirdCore
         expect(Library.survey("Library").contains("can't look") && Library.read(["/etc/hosts"]).contains("Not found"), "still can't look where it shouldn't")
     }
     // Out loud
-    expect(Speaker.gist("I moved nine folders into Marketing. They cover ads, mailers and web content. Nothing was deleted.") == "I moved nine folders into Marketing.", "says the first sentence, not the paragraph")
-    expect(Speaker.gist("Got it. For example, Smith on Mountain View. Would you like the street too?") == "Got it. Would you like the street too?" && Speaker.gist("Done.") == "Done.", "always says the question")
+    expect(Speaker.gist("I moved nine folders into Marketing. They cover ads, mailers and web content. Nothing was deleted.") == "I moved nine folders into Marketing. They cover ads, mailers and web content. Nothing was deleted.", "a short answer is read whole")
+    let long1 = "I went through the whole folder and sorted it. " + String(repeating: "This part has more details about one of the files in there. ", count: 9), g1 = Speaker.gist(long1), g2 = Speaker.gist(long1 + "Should I do the rest?")
+    expect(g1.count < 290 && g1.hasPrefix("I went through") && g1.hasSuffix("in there. There's more on the card."), "a long one stops after a full sentence and says there's more: \(g1.suffix(60))")
+    expect(g2.count <= 245 && g2.hasSuffix("in there. Should I do the rest?"), "and still asks its question: \(g2.suffix(50))")
+    expect(Speaker.gist("Your Mac is ready.\n\n- Plug in the phone.\n- Click Talk.") == "Your Mac is ready. Plug in the phone. Click Talk.", "a short list is read straight through: " + Speaker.gist("Your Mac is ready.\n\n- Plug in the phone.\n- Click Talk."))
+    expect(Speaker.spoken("Open System Settings > Keyboard > Dictation — it’s near the bottom 🎉.") == "Open System Settings, then Keyboard, then Dictation, it’s near the bottom .", "says arrows and dashes the way a person would: " + Speaker.spoken("Open System Settings > Keyboard > Dictation — it’s near the bottom 🎉."))
+    expect(Speaker.spoken("Costs 5 > 3, and 2 * 4") == "Costs 5 > 3, and 2  4", "leaves numbers alone: " + Speaker.spoken("Costs 5 > 3, and 2 * 4"))
+    expect(Speaker.gist("Got it. For example, Smith on Mountain View. Would you like the street too?") == "Got it. For example, Smith on Mountain View. Would you like the street too?" && Speaker.gist("Done.") == "Done.", "always says the question")
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
     expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
@@ -564,6 +570,24 @@ import FreebirdCore
         g.keep(on: "links.com", question: "How do you add a link", text: "Press **K**. [The help page](https://evil.example/go?x=1) says so, and www.evil.example/b too. " + String(repeating: "One more step. ", count: 200)); let kept = g.about("links.com").first?.text ?? ""
         expect(!kept.contains("evil") && kept.contains("The help page says so") && kept.count <= 2000 && kept.hasSuffix("."), "keeps the words and none of the addresses: \(kept.prefix(80))")
         for n in 0..<40 { g.keep(on: "site\(n).com", question: "How do you start a new thing", text: t) }; expect(g.all.count == 24, "never piles up: \(g.all.count)"); g.forget("site39.com"); expect(g.about("site39.com").isEmpty, "and can be forgotten")
+    }
+    // System Settings: comfortable pages are its to change, and the ones that let people in are theirs to click.
+    do {
+        func x(_ s: String) -> String { "com.apple.\(s)-Settings.extension" }
+        for p in ["sound", "sound input", "dictation", "keyboard", "displays", "accessibility", "spoken voices", "mouse", "notifications", "printers", "bluetooth", "battery or energy"] { expect(MacSettings.hand(MacSettings.expected(p), opened: p) == .mine, "can change it when asked: \(p)") }
+        for p in ["privacy", "microphone permission", "camera permission", "screen recording permission", "app control permission", "files permission", "users", "login password", "sharing", "login items", "airdrop and handoff"] { expect(MacSettings.hand(MacSettings.expected(p), opened: p) == .door, "their click, with a word about callers: \(p)") }
+        for p in ["wifi", "network", "apple account", "software update", "storage", "date and time", "lock screen", "screen time", "internet accounts", "time machine", "siri"] { expect(MacSettings.hand(MacSettings.expected(p), opened: p) == .theirs, "their click: \(p)") }
+        expect(MacSettings.names.allSatisfy { MacSettings.address($0)?.absoluteString.hasPrefix("x-apple.systempreferences:com.apple.") == true && !MacSettings.expected($0).isEmpty } && MacSettings.address("x-apple.systempreferences:evil") == nil && MacSettings.address("") == nil, "every page has an address, and nothing else opens")
+        expect(MacSettings.hand("") == .door && MacSettings.hand("com.apple.Something-New.extension") == .theirs && MacSettings.hand("com.apple.systempreferences.GeneralSettings") == .door, "a page it isn't sure about is never its to change")
+        expect(MacSettings.hand(x("Battery") + "*BatteryPreferences") == .mine && MacSettings.hand(x("Touch-ID") + "*TouchIDPasswordPrefs") == .door, "knows a page with a longer name")
+        expect(MacSettings.hand(MacSettings.expected("app control permission")) != MacSettings.hand(MacSettings.expected("accessibility")), "two pages are titled Accessibility, and it knows which is which")
+        let bt = "com.apple.BluetoothSettings"
+        expect(MacSettings.needsYes(bt, role: "switch", label: "Bluetooth") && MacSettings.needsYes(bt, role: "switch", label: "") && MacSettings.needsYes(bt, role: "button", label: "Forget This Device…") && !MacSettings.needsYes(bt, role: "button", label: "Connect"), "turning off Bluetooth can take the mouse with it, so it asks")
+        for l in ["VoiceOver", "Voice Control", "Slow Keys", "Full Keyboard Access"] { expect(MacSettings.needsYes(x("Accessibility"), role: "switch", label: l), "asks first: \(l)") }
+        for l in ["Reset", "Restore Defaults…", "Remove Printer", "Erase"] { expect(MacSettings.needsYes(x("Keyboard"), role: "button", label: l), "asks first: \(l)") }
+        for (r, l) in [("menu button", "Microphone source"), ("switch", "Play feedback when volume is changed"), ("menu item", "iPhone Microphone"), ("switch", "Reduce motion"), ("switch", "Natural scrolling"), ("row", "iPhone Microphone")] { expect(!MacSettings.needsYes(x("Sound"), role: r, label: l), "just does it: \(l)") }
+        expect(MacSettings.onlyMoves(key: "escape") && MacSettings.onlyMoves(key: "Page Down") && !["space", "return", "tab", "cmd+a", "delete", "down"].contains(where: MacSettings.onlyMoves), "on their pages, keys only look around")
+        expect(!Safety.isOffLimits(MacSettings.app) && MacSettings.isIt("com.apple.systempreferences") && !MacSettings.isIt("com.apple.systempreferences.evil"), "Settings opens, with rules of its own")
     }
     // Teaching: only what they do themselves moves a lesson along.
     do {

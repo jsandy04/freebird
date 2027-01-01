@@ -4,7 +4,7 @@ import Foundation
 public enum Safety {
     /// Apps the helper can never open, even if asked. She does these herself.
     static let offLimits = [
-        "com.apple.passwords", "com.apple.keychainaccess", "com.apple.systempreferences", "com.apple.terminal",
+        "com.apple.passwords", "com.apple.keychainaccess", "com.apple.terminal",       // System Settings has its own rules, page by page: MacSettings
         "com.googlecode.iterm2", "com.1password", "com.agilebits", "com.lastpass", "com.bitwarden", "com.dashlane",
         "uk.jsandy.freebird",       // itself, so it can never press its own Yes button
         "com.apple.wallet", "com.apple.migrateassistant", "com.apple.diskutility",

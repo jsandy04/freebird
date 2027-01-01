@@ -9,6 +9,29 @@
 - If a step is for real, such as Send, it says so before you click.
 - Say you're stuck and it asks which you want: **Do it for me** or **Show me how**.
 
+### It can use System Settings
+
+- It was locked out of System Settings completely, so the one place people get lost most was the one place it couldn't help. It would say "I can't open that" and send you looking. On one real microphone job it went through two other apps instead.
+- **Now it opens the exact page and does it with you.** Sound, dictation, keyboard, screens, mouse, notifications, printers and the other everyday pages are its to change when you ask. It tells you what a setting was and what it is now.
+- **Pages that decide who gets into your Mac stay yours.** Privacy, passwords, accounts, sharing, Wi-Fi and updates: it opens the page, puts the circle on the switch, and waits for your click. The app enforces this, whatever the AI wants. It goes by the page's own code name and never its title, because two pages are both called Accessibility and one of them decides which apps can control your Mac.
+- On the pages a scammer would ask for, the card adds: "Only if this was your own idea, not something a caller or a message told you to do." If you say Microsoft is on the phone, it tells you to hang up.
+- Turning off Bluetooth or turning on VoiceOver asks first, since either one can leave you stuck.
+- It can now read switches and lists that have no name of their own, as in "Microphone source: Automatic."
+
+### Its voice
+
+- **The Mac's voice sounds much better, for free.** If your Mac is set to a Siri voice, Freebird now speaks with that one. It starts in about a tenth of a second, works offline, and never uses your ChatGPT plan. Before, it always used one of the Mac's basic voices, even when a far better one was right there. If your Mac isn't set to one, Settings has a button that takes you there.
+- **ChatGPT voices no longer go silent.** If the connection took more than about three seconds, the line was thrown away and nothing said so. In one long report, 11 of 67 calls connected and never spoke. Now it waits longer, and if the voice you picked really can't connect, it tells you.
+- **Short answers are read whole.** It used to say only the first sentence, which often didn't make sense alone. Anything up to about fifteen seconds is now read in full. A longer one stops after a full sentence, asks its question, and says there's more on the card.
+- It no longer cuts itself off in the middle of a word when the answer arrives.
+- When it walks you through a page, it says each bubble out loud and waits until it's done before it moves on. It also speaks up during a lesson.
+- "Settings > Sound" and long dashes are said the way a person would say them.
+
+### It checks before it recommends
+
+- Ask "what is this?" and it reads the page and looks it up elsewhere too, so you hear more than what the company says about itself.
+- It won't send you to a course, a download or a service without saying if it needs an account, costs money, or is partly locked.
+
 ### It looks closer
 
 - Some screens have nothing to read: a map, a chart, a drawing board, a row of icons with no names. It used to go by names and took a picture only when it thought of it. Now a picture comes by itself when there's hardly anything to read, and it can enlarge one part to see small things.

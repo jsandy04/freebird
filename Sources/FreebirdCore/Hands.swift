@@ -15,6 +15,8 @@ public final class Hands: @unchecked Sendable {
     public struct Item {
         let el: AXUIElement
         public let role: String, label: String, frame: CGRect, secure: Bool, web: Bool
+        /// The words next to a switch or a list of choices that has no name itself, as in System Settings.
+        public var beside = ""
     }
     public struct Failure: LocalizedError { public let errorDescription: String?; init(_ s: String) { errorDescription = s } }
 
@@ -171,7 +173,7 @@ public final class Hands: @unchecked Sendable {
         items = [:]; host = ""; address = nil; plain = .init()
         let top = node(w), area = top.frame
         let want = find.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 1 }
-        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = [], busy = false, letters = 0, empty: CGFloat = 0, bare: CGFloat = 0, pageArea = CGRect.zero
+        var lines: [(text: String, hit: Bool)] = [], count = 0, seen = 0, text = "", tabs: [String] = [], busy = false, letters = 0, empty: CGFloat = 0, bare: CGFloat = 0, pageArea = CGRect.zero, near: [(words: String, at: CGRect)] = []
 
         func hit(_ s: String) -> Bool { let l = s.lowercased(); return !want.isEmpty && want.allSatisfy(l.contains) }
         func flush() { let t = text.trimmingCharacters(in: .whitespaces); if !t.isEmpty { lines.append(("\"" + String(t.prefix(600)) + "\"", hit(t))) }; text = "" }
@@ -179,11 +181,19 @@ public final class Hands: @unchecked Sendable {
             flush(); count += 1; if kind == "row" { letters += label.count }
             let secure = n.sub == kAXSecureTextFieldSubrole
             items[count] = Item(el: e, role: kind, label: label, frame: n.frame, secure: secure, web: web)
+            var beside = ""
+            if !web, label.isEmpty, ["switch", "checkbox", "menu button", "slider"].contains(kind) {
+                beside = near.filter { $0.at.minX < n.frame.minX && $0.at.insetBy(dx: 0, dy: -12).minY < n.frame.maxY && $0.at.insetBy(dx: 0, dy: -12).maxY > n.frame.minY }.min { $0.at.minY < $1.at.minY }.map { String($0.words.prefix(100)) } ?? ""
+                items[count]?.beside = beside
+            }
+            if kind != "row" { near = [] }
             var s = "\(count) \(kind) \"\(label.prefix(160))\""
             if ["field", "text box", "slider"].contains(kind), !n.value.isEmpty { s += secure ? " = (hidden)" : " = \"\(n.value.prefix(300))\"" }
             if ["checkbox", "choice", "switch"].contains(kind) { s += n.value == "1" ? " (on)" : " (off)" }
+            if !beside.isEmpty { s += " for \"\(beside)\"" }
+            if kind == "menu button", !web, !n.value.isEmpty, n.value != label { s += " = \"\(n.value.prefix(120))\"" }
             if n.focused { s += " (cursor here)" }; if n.picked { s += " (selected)" }; if !n.on { s += " (greyed out)" }
-            lines.append((s + extra, hit(label + " " + (secure ? "" : n.value))))
+            lines.append((s + extra, hit(label + " " + beside + " " + (secure ? "" : n.value))))
         }
         func walk(_ e: AXUIElement, _ depth: Int, web: Bool, inTabs: Bool) {
             seen += 1; if seen > 9000 || depth > 70 { return }
@@ -202,7 +212,7 @@ public final class Hands: @unchecked Sendable {
             if n.role == "AXWebArea", pageArea.isEmpty { page = n.frame; pageArea = n.frame.intersection(area) }
             switch n.role {
             case "AXWebArea": flush(); web = true; if host.isEmpty, let u = get(e, kAXURLAttribute) as? URL { host = u.host ?? ""; address = u }; if show { lines.append(("page: \(n.title.isEmpty ? n.desc : n.title)", false)) }
-            case kAXStaticTextRole: if show, !n.value.isEmpty { text += (text.isEmpty ? "" : " ") + n.value }; return
+            case kAXStaticTextRole: if show, !n.value.isEmpty { text += (text.isEmpty ? "" : " ") + n.value; if !web { near.append((n.value, n.frame)) } }; return
             case "AXHeading": if show { flush(); let t = n.title.isEmpty ? words(under: n.kids) : n.title; lines.append(("## \(t)", hit(t))) }
                 if n.kids.contains(where: { node($0).role == "AXLink" }) == false { return }
             case kAXRowRole where !web:
@@ -230,7 +240,7 @@ public final class Hands: @unchecked Sendable {
         for m in (get(AXUIElementCreateApplication(pid), kAXChildrenAttribute) as? [AXUIElement] ?? []) where str(m, kAXRoleAttribute) == kAXMenuRole { walk(m, 1, web: false, inTabs: false) }
         flush()
         let room = pageArea.isNull || pageArea.isEmpty ? area : pageArea, whole = max(1, room.width * room.height), share = empty / whole
-        plain.nameless = items.filter { ["button", "link", "menu button", "tab", "switch", "checkbox"].contains($0.value.role) && ($0.value.web || !Comfort.browsers.contains(appID)) && $0.value.label.trimmingCharacters(in: .whitespaces).isEmpty && $0.value.frame.width > 6 && $0.value.frame.intersects(area) }.map(\.key).sorted()
+        plain.nameless = items.filter { ["button", "link", "menu button", "tab", "switch", "checkbox"].contains($0.value.role) && ($0.value.web || !Comfort.browsers.contains(appID)) && $0.value.label.trimmingCharacters(in: .whitespaces).isEmpty && $0.value.beside.isEmpty && $0.value.frame.width > 6 && $0.value.frame.intersects(area) }.map(\.key).sorted()
         plain.blank = share > 0.12
         plain.blind = !busy && room.width > 260 && room.height > 180 && (bare / whole > 0.3 && letters < 400 || letters < 40 && (share > 0 || !pageArea.isEmpty) && items.values.filter { $0.web || !Comfort.browsers.contains(appID) }.count < 4)
 
@@ -438,17 +448,51 @@ public final class Hands: @unchecked Sendable {
         guard let i, let it = items[i] else { return false }
         let n = node(it.el); if !n.role.isEmpty, !n.frame.isEmpty { return true }
         let h = Hands(); h.pid = pid; h.appID = appID; h.appName = appName; _ = h.look()
-        let same = h.items.values.filter { $0.role == it.role && $0.label == it.label && $0.web == it.web && $0.secure == it.secure && !$0.frame.isEmpty }
+        let same = h.items.values.filter { $0.role == it.role && $0.label == it.label && $0.beside == it.beside && $0.web == it.web && $0.secure == it.secure && !$0.frame.isEmpty }
         let near = same.filter { abs($0.frame.midX - it.frame.midX) < 14 && abs($0.frame.midY - it.frame.midY) < 14 }
-        guard let new = same.count == 1 && !it.label.isEmpty ? same.first : near.count == 1 ? near.first : nil else { return false }
+        guard let new = same.count == 1 && !(it.label + it.beside).isEmpty ? same.first : near.count == 1 ? near.first : nil else { return false }
         items[i] = new; return true
+    }
+
+    // MARK: System Settings
+
+    /// The list of pages on the left. It's the first one whose rows carry Apple's own names for the pages.
+    private func settingsList() -> AXUIElement? {
+        guard MacSettings.isIt(appID), let w = window() else { return nil }
+        var found: AXUIElement?, seen = 0
+        func walk(_ e: AXUIElement, _ d: Int) {
+            seen += 1; guard found == nil, d < 12, seen < 400 else { return }
+            if str(e, kAXRoleAttribute) == kAXOutlineRole { if (get(e, kAXRowsAttribute) as? [AXUIElement] ?? []).prefix(12).contains(where: { !pageName($0).isEmpty }) { found = e }; return }
+            for k in get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { walk(k, d + 1) }
+        }
+        walk(w, 0); return found
+    }
+    private func pageName(_ e: AXUIElement, _ d: Int = 0) -> String {
+        let id = str(e, "AXIdentifier"); if id.hasPrefix("com.apple.") { return id }
+        guard d < 5 else { return "" }
+        for k in get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { let s = pageName(k, d + 1); if !s.isEmpty { return s } }
+        return ""
+    }
+    /// Apple's own name for the page that is open, such as com.apple.Sound-Settings.extension. Empty when that isn't certain.
+    public var settingsPage: String {
+        guard let l = settingsList(), let r = get(l, kAXSelectedRowsAttribute) as? [AXUIElement], r.count == 1 else { return "" }
+        return pageName(r[0])
+    }
+    /// Only goes to another page: the list on the left, and Back and Forward.
+    public func onlyTurnsPage(_ i: Int?) -> Bool {
+        guard let it = item(i) else { return false }
+        if ["go back", "go forward"].contains(str(it.el, "AXIdentifier")) { return true }
+        guard it.role == "row", let l = settingsList() else { return false }
+        var e = it.el
+        for _ in 0..<4 { guard let p = get(e, kAXParentAttribute) else { return false }; e = p as! AXUIElement; if CFEqual(e, l) { return true } }
+        return false
     }
 
     // MARK: Teaching
 
     /// One thing they were asked to use, watched while they do it.
-    public struct Mark: @unchecked Sendable { let el: AXUIElement; public let role: String, label: String; let first: String }
-    public func mark(_ i: Int?) -> Mark? { item(i).map { Mark(el: $0.el, role: $0.role, label: $0.label, first: node($0.el).value) } }
+    public struct Mark: @unchecked Sendable { let el: AXUIElement; public let role: String, label: String; let first: String; var beside = "" }
+    public func mark(_ i: Int?) -> Mark? { item(i).map { Mark(el: $0.el, role: $0.role, label: $0.label, first: node($0.el).value, beside: $0.beside) } }
     /// Where it is now, whether it changed, and whether the cursor is in it. nil when it's gone.
     public func check(_ m: Mark) -> (spot: CGRect, value: Int, changed: Bool, filled: Bool, inBox: Bool, inView: Bool)? {
         let n = node(m.el); guard !n.role.isEmpty, !n.frame.isEmpty else { return nil }
@@ -459,10 +503,10 @@ public final class Hands: @unchecked Sendable {
     }
     /// Pages like dashboards redraw their buttons all the time. Finds the same one again by its name, only if there is exactly one.
     public func refind(_ m: Mark) -> (mark: Mark, on: Int)? {
-        _ = look(); guard !m.label.isEmpty else { return nil }
-        let f = items.filter { $0.value.role == m.role && $0.value.label == m.label && !$0.value.frame.isEmpty }
+        _ = look(); guard !(m.label + m.beside).isEmpty else { return nil }
+        let f = items.filter { $0.value.role == m.role && $0.value.label == m.label && $0.value.beside == m.beside && !$0.value.frame.isEmpty }
         guard f.count == 1, let i = f.first else { return nil }
-        return (Mark(el: i.value.el, role: m.role, label: m.label, first: m.first), i.key)
+        return (Mark(el: i.value.el, role: m.role, label: m.label, first: m.first, beside: m.beside), i.key)
     }
     /// Scrolls it back into view after they scrolled away.
     public func bringBack(_ m: Mark) -> CGRect? {

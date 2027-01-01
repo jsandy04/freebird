@@ -25,6 +25,7 @@ let command = args.isEmpty ? "" : args.removeFirst()
 Task { @MainActor in
     switch command {
     case "ask":
+        _ = NSApplication.shared       // pictures of the screen need this, and only a real app gets it by itself
         let allow = Set((flag("--allow") ?? "").split(separator: ",").map(String.init))
         let temp = FileManager.default.temporaryDirectory.appending(path: "desk-\(UUID().uuidString)/Memory")
         let given = flag("--memory").map { URL(fileURLWithPath: $0) }
@@ -52,6 +53,8 @@ Task { @MainActor in
             args.remove(at: i); brain.showSpot = { r, l in spot = r; print(at(), "SHOWS \(l)") }; brain.clickedAt = { defer { clicked = nil }; return clicked }
             Task { while true { try? await Task.sleep(for: .milliseconds(200)); guard brain.question?.teaching == true, let q = brain.question?.text else { continue }; print(at(), "LESSON \(q)"); lessons += 1; let mine = brain.question?.shown; try? await Task.sleep(for: .seconds(1.2)); if let r = spot, brain.question?.shown == mine { let p = CGPoint(x: r.midX, y: r.midY); pressAt(p); clicked = p }; while brain.question?.shown == mine, mine != nil { try? await Task.sleep(for: .milliseconds(100)) } } }
         }
+        // What a card asks them to do, as they would read it. Nothing clicks it.
+        if lessons == 0, brain.clickedAt == nil { Task { var last = ""; while true { try? await Task.sleep(for: .milliseconds(200)); let q = brain.question?.text ?? ""; if q != last, !q.isEmpty { print(at(), "CARD \(q)") }; last = q } } }
         for line in args {
             // +FILE words: hands over a file with it
             if line.hasPrefix("+") { let p = line.dropFirst().split(separator: " ", maxSplits: 1).map(String.init); let g = Handed.take([URL(fileURLWithPath: p[0])]); t0 = Date(); print("\n> \(line) \(g.sorry ?? "")"); brain.hear(p.count > 1 ? p[1] : "", gave: g.got); while brain.busy { try? await Task.sleep(for: .milliseconds(100)) }; print(at(), "=> \(brain.saying)"); continue }
@@ -323,7 +326,7 @@ Task { @MainActor in
         // Voices: the one they picked, or none. Never a different one.
         @MainActor final class Pretend: NaturalVoice { var isReady = false, speaking = false, lines: [String] = []; func open() {}; func hush() {}; func say(_ t: String, done: @escaping (Bool) -> Void) { lines.append(t); done(false) } }
         let v = Pretend(), sp = Speaker(); sp.natural = v; var went = 0
-        sp.say("The voice never connects.") { went += 1 }; await pause(3.8); expect(went == 1 && v.lines.isEmpty && sp.usedMacVoice == 0, "if their voice can't connect, it stays quiet instead of using another")
+        sp.say("The voice never connects.") { went += 1 }; await pause(3.8); expect(went == 0, "gives a slow connection time, instead of dropping the line without a word"); await pause(2.4); expect(went == 1 && v.lines.isEmpty && sp.usedMacVoice == 0, "if their voice can't connect, it stays quiet instead of using another")
         v.isReady = true; sp.say("Now it does.") { went += 1 }; await pause(0.4); expect(went == 2 && v.lines == ["Now it does."] && sp.usedMacVoice == 0, "even if a line fails halfway")
         sp.rest(minutes: 1); sp.say("Resting.") { went += 1 }; await pause(0.3); expect(went == 3 && v.lines.count == 1 && sp.usedMacVoice == 0, "and rests without swapping")
         }
@@ -517,7 +520,7 @@ Task { @MainActor in
     case "teach":           // bird teach http://127.0.0.1:PORT/ LOG [--mouse]   a lesson on the hard practice page (scripts/dash-site.py), in the real browser, with a pretend learner. --mouse clicks with the real pointer.
         let mouse = args.contains("--mouse"), log = args[1], brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-teach-\(UUID().uuidString)"))); brain.usesAnyApp = true
         var bad = 0, shown: [CGRect] = [], bubbles: [String] = [], next: CGPoint?; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
-        brain.showSpot = { r, _ in shown.append(r) }; brain.onQuiet = { bubbles.append($0) }; if !mouse { brain.clickedAt = { defer { next = nil }; return next } }
+        brain.showSpot = { r, _ in shown.append(r) }; brain.onQuiet = { bubbles.append($0) }; brain.onNudge = { bubbles.append($0) }; if !mouse { brain.clickedAt = { defer { next = nil }; return next } }
         func felt() -> [String] { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
         func number(_ s: String, _ what: String) -> Int { s.split(separator: "\n").first { $0.contains(what) }.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1 }
         // The learner: presses what is really under the point, the way a click would.
@@ -531,6 +534,7 @@ Task { @MainActor in
         }
         func middle(_ r: CGRect?) -> CGPoint { CGPoint(x: r?.midX ?? 0, y: r?.midY ?? 0) }
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        try? FileManager.default.removeItem(atPath: log + ".move")        // left by an earlier run, the page would have moved before we begin
         let home = CGEvent(source: nil)?.location
         _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); let opened = Date(); var r = await brain.rehearse("look", ["find": ""])
         while !r.screen.contains("Dates: "), Date().timeIntervalSince(opened) < 8 { await wait(0.3); r = await brain.rehearse("look", ["find": ""]) }; print(String(format: "     its buttons came up after %.1fs", Date().timeIntervalSince(opened)))
@@ -658,6 +662,33 @@ Task { @MainActor in
         while Date().timeIntervalSince(t0) < (args.count > 1 ? Double(args[1]) ?? 6 : 6) { let n = brain.hands.parts(); if n != was { grew.append(String(format: "%.1fs %d", Date().timeIntervalSince(t0), n)); was = n }; try? await Task.sleep(for: .milliseconds(400)) }
         let s = brain.hands.sight(); print("grew: " + grew.joined(separator: ", "))
         print("host \(brain.hands.host)  sign-in \(brain.hands.asksForPassword)\nright away: \(first)\nlater:      \(s)\nnames here: \(brain.hands.has(["Reports", "Explore", "Advertising", "Admin", "Home", "Campaigns", "Ad sets", "Ads", "Columns", "Breakdown", "Create", "Sign in", "Log in", "Login", "Start measuring", "Get started", "Continue", "Create new account", "Forgot password?"]))"); if let t = brain.hands.tabs().first(where: \.on) { print("closed its tab: \(await brain.hands.close(t))") }; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)
+    case "settings":        // bird settings   goes through the real System Settings without AI: the right pages, who may click where, and one harmless switch flipped and put back
+        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-settings-\(UUID().uuidString)"))); brain.usesAnyApp = true; brain.log = { if $0.hasPrefix("SETTINGS") || $0.hasPrefix("THEIRS") || $0.hasPrefix("LOCKED") { print("      \($0)") } }
+        _ = NSApplication.shared
+        let was = NSWorkspace.shared.frontmostApplication, open = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == MacSettings.app }, h = brain.hands; var bad = 0, titles: [String: String] = [:]
+        func ok(_ y: Bool, _ s: String) { print(y ? "ok   \(s)" : "FAIL \(s)"); if !y { bad += 1 } }
+        func at(_ beside: String, _ role: String) -> Int? { (1...300).first { h.item($0)?.beside == beside && h.item($0)?.role == role } }
+        let volume = "Play feedback when volume is changed"
+        func click(_ n: Int?...) async -> (ok: Bool, screen: String) { await brain.rehearse("act", ["title": "", "steps": n.map { ["do": "click", "on": $0 as Any, "text": ""] as JSON }]) }
+        func on(_ name: String) -> Bool? { let t = h.look(); return at(name, "switch").flatMap { n in t.split(separator: "\n").first { $0.hasPrefix("\(n) switch") }.map { $0.contains("(on)") } } }
+        for p in args.isEmpty ? ["sound", "accessibility", "app control permission", "microphone permission", "sharing", "bluetooth", "date and time", "dictation"] : args {
+            let t0 = Date(), r = await brain.rehearse("open_settings", ["page": p, "title": ""]); titles[p] = h.pageTitle
+            ok(r.ok, "opens \(p): \(h.settingsPage) \"\(h.pageTitle)\" \(MacSettings.hand(h.settingsPage, opened: p)) " + String(format: "%.1fs", Date().timeIntervalSince(t0)))
+        }
+        ok(titles["accessibility"] == titles["app control permission"], "(two pages really do share one title, so the title can't be what it goes by)")
+        ok(at("Microphone source", "menu button") != nil && h.look().contains(#"for "Microphone source" = ""#), "reads which microphone dictation uses")
+        _ = await brain.rehearse("open_settings", ["page": "date and time", "title": ""]); _ = h.look(); let day = at("24-hour time", "switch"), before = on("24-hour time")
+        let no = await click(at("24-hour time", "switch")); ok(day != nil && !no.ok && no.screen.contains("clicks are theirs") && before != nil && on("24-hour time") == before, "won't flip a switch on one of their pages")
+        let key = await brain.rehearse("act", ["title": "", "steps": [["do": "key", "on": NSNull(), "text": "space"] as JSON]]); ok(!key.ok, "nor with the keyboard")
+        _ = await brain.rehearse("open_settings", ["page": "sound", "title": ""])
+        let side = (1...300).first { h.item($0)?.role == "row" && h.item($0)?.label.hasPrefix("Privacy") == true }, flip = at("Play feedback when volume is changed", "switch")
+        let turned = await click(side, flip); ok(side != nil && turned.screen.contains("opened another page") && MacSettings.hand(h.settingsPage) == .door, "going to another page ends the steps meant for this one")
+        _ = await brain.rehearse("open_settings", ["page": "sound", "title": ""]); let first = on(volume)
+        _ = await click(at("Play feedback when volume is changed", "switch")); try? await Task.sleep(for: .milliseconds(400)); let second = on(volume)
+        _ = await click(at("Play feedback when volume is changed", "switch")); try? await Task.sleep(for: .milliseconds(400)); let third = on(volume)
+        ok(first != nil && second == !(first!) && third == first, "flips a harmless switch on a comfortable page, and back: \(String(describing: first)) \(String(describing: second)) \(String(describing: third))")
+        if !open { NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == MacSettings.app }?.terminate() }; was?.activate()
+        print(bad == 0 ? "Settings are safe." : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)
     case "links":           // bird links URL   goes through a public website
         let t0 = Date(), r = await SiteCheck.run(URL(string: args[0])!); print(String(format: "%.1fs", Date().timeIntervalSince(t0))); print(r.text); exit(r.ok ? 0 : 1)
     case "paper":           // bird paper FILE.html FOLDER TITLE   writes a Word document the way the app does

@@ -39,8 +39,14 @@ struct VoicePicker: View {
                 chip("The Mac's voice", desk.talksBack && desk.voice == "mac", desk.trying == "mac") { desk.tryVoice("mac") }
                 chip("No voice", !desk.talksBack, false, quiet: true) { desk.wordsOnly() }
             }
+            if desk.voiceTrouble { Text("That one couldn't connect just now. Click it again, or use the Mac's voice.").font(.system(size: 15, weight: .medium)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true) }
+            if !Speaker.hasNaturalVoice, desk.brain.signedIn, !desk.brain.memory.isNew {
+                Button { desk.betterMacVoice() } label: { Label("Make the Mac's voice sound better", systemImage: "arrow.down.circle").font(.round(16, .medium)) }.buttonStyle(.plain).foregroundStyle(Look.calm)
+                Text("A Siri voice is free, works without the internet, and never uses your ChatGPT plan. I'll take you there.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+            }
             Text("The first one takes a couple of seconds. They use a little of your ChatGPT plan while they talk, except the Mac's voice. My words are always on the screen too.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
         }
+        .onAppear { desk.speaker.readyMac() }
     }
     private func chip(_ t: String, _ on: Bool, _ playing: Bool, quiet: Bool = false, _ go: @escaping () -> Void) -> some View {
         Button(action: go) {

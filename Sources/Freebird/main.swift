@@ -43,11 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.panel.makeRoom(for: r); Task { await self.stage.stay(on: r, saying: label, from: self.doorstep) }
         }
         desk.brain.onQuiet = { [weak self] t in guard let self, !self.desk.brain.inBackground else { return }; self.stage.speak(t, from: self.doorstep) }
+        desk.brain.onNudge = { [weak self] t in guard let self, !self.desk.brain.inBackground else { return }; self.stage.speak(t, from: self.doorstep); if !self.desk.listening { self.desk.speaker.murmur(t) } }
         desk.brain.remark = { [weak self] place, words in
             guard let self else { return }
             await self.point(place, "")
             self.stage.speak(words, from: self.doorstep)
-            try? await Task.sleep(for: .seconds(0.5 + Double(words.count) / 30))
+            // Said out loud as well as shown. Before, it flew around a whole page without a sound.
+            let from = Date(); if !self.desk.listening { await self.desk.speaker.beside(words) }
+            let left = 0.5 + Double(words.count) / 30 - Date().timeIntervalSince(from); if left > 0 { try? await Task.sleep(for: .seconds(left)) }
         }
         desk.brain.point = { [weak self] place, title in await self?.point(place, title) }
         desk.brain.isOurs = { [weak self] p in self.map { $0.panel.isVisible && $0.panel.frame.contains(p) } ?? false }
@@ -120,6 +123,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try? await Task.sleep(for: .milliseconds(8))
                 }
                 desk.brain.log?("TYPED")
+            }
+        }
+        // The Mac's voice in real situations, for testing, turned down: --lines
+        if CommandLine.arguments.contains("--log"), CommandLine.arguments.contains("--lines") {
+            Speaker.volume = 0.03; let d = desk!, s = d.speaker; func say(_ t: String) { d.brain.log?(t) }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4)); let was = d.voice; d.voice = "mac"; s.isOn = true
+                s.murmur("I'll open the Dictation settings and check which microphone is selected."); try? await Task.sleep(for: .seconds(1.2)); say("ANSWER comes in the middle")
+                await withCheckedContinuation { c in s.say("Dictation is on. It's using the wrong microphone. Want me to switch it to your iPhone?") { c.resume() } }; say("ANSWER finished")
+                for b in ["Your board is here", "New item adds a task", "Filter by person"] { let t = Date(); await s.beside(b); say(String(format: "BUBBLE said in %.1fs", Date().timeIntervalSince(t))) }
+                let t = Date(); await withCheckedContinuation { c in s.say("I went through the folder and sorted it. " + String(repeating: "This part has more details about one of the files. ", count: 12)) { c.resume() } }; say(String(format: "LONG one said in %.1fs", Date().timeIntervalSince(t)))
+                s.murmur("This one gets stopped in the middle, because they clicked Mute."); try? await Task.sleep(for: .seconds(0.8)); s.stop(); try? await Task.sleep(for: .seconds(0.3)); say("STOPPED, still talking: \(s.isSpeaking)")
+                d.voice = was; try? await Task.sleep(for: .seconds(0.5)); exit(0)
+            }
+        }
+        // Each voice says hello, for testing, turned down: --voices marin,vale,mac
+        // Works in the packaged app as well, because that's where voices once went silent when the test tool was fine.
+        if CommandLine.arguments.contains("--log"), let i = CommandLine.arguments.firstIndex(of: "--voices"), i + 1 < CommandLine.arguments.count {
+            ChatVoice.volume = 0.03; Speaker.volume = 0.03; if let k = CommandLine.arguments.firstIndex(of: "--slow"), k + 1 < CommandLine.arguments.count { ChatVoice.slow = Double(CommandLine.arguments[k + 1]) ?? 0 }; let list = CommandLine.arguments[i + 1].split(separator: ",").map(String.init), d = desk!, was = d.voice
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                for v in list { let t = Date(); var heard: Double?; d.brain.log?("TRY \(v)"); d.tryVoice(v); while d.trying == v, Date().timeIntervalSince(t) < 15 { if heard == nil, d.sounding { heard = Date().timeIntervalSince(t) }; try? await Task.sleep(for: .milliseconds(30)) }
+                    d.brain.log?("\(v): sound after \(heard.map { String(format: "%.1fs", $0) } ?? "NEVER"), \(d.trying == v ? "STUCK" : "finished") at \(String(format: "%.1fs", Date().timeIntervalSince(t)))") }
+                d.voice = was; try? await Task.sleep(for: .seconds(0.5)); exit(0)
             }
         }
         if Bundle.main.bundleIdentifier == nil, CommandLine.arguments.contains("--bring") { desk.brain.bringOver() }

@@ -416,6 +416,8 @@ public final class Brain: ObservableObject {
     }
     /// A small sign of life for the bird's bubble. Never read aloud.
     public var onQuiet: ((String) -> Void)?
+    /// A word during a lesson. It shows, and it's said out loud too, because their eyes are on the page.
+    public var onNudge: ((String) -> Void)?
     /// The first conversation. People are still finding out how this works, so everything waits longer.
     private var metAt: Date?
     public var gettingToKnow: Bool { metAt.map { Date().timeIntervalSince($0) < 900 } ?? false }
@@ -908,14 +910,14 @@ public final class Brain: ObservableObject {
                 let picture = text.hasPrefix("data:image/"), extra = sheet; sheet = nil
                 client?.reply(id, ["success": ok, "contentItems": [picture ? ["type": "inputImage", "imageUrl": text] : ["type": "inputText", "text": text]] + (extra.map { [["type": "inputImage", "imageUrl": "data:image/jpeg;base64," + $0.base64EncodedString()]] } ?? [])])
             }
-            if ["open_app", "open_page", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "teach_step", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "read_up", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
+            if ["open_app", "open_page", "open_settings", "look", "act", "take_picture", "check_mac", "quit_apps", "point_out", "teach_step", "find_files", "show_file", "list_folder", "move_files", "undo_moves", "your_turn", "survey_folder", "find_duplicates", "read_files", "find_mentions", "choose_file", "make", "to_canva", "learn_site", "site_map", "check_website", "search_web", "read_up", "write_document", "offer_choices", "tabs", "page_pictures", "snip", "use_connection", "connection_help"].contains(name) {
                 let mine = turn
                 Task {
                     sheet = nil; var r = await self.work(name, args, mine)
                     if r.0, !whisper.isEmpty { r.1 += "\n\n" + whisper; whisper = "" }     // what it was reading about has come in
                     if let mine, turn == mine {
                         route.finished = false
-                        if ["open_app", "open_page"].contains(name), r.0 { route.record(name, label: name == "open_app" ? hands.appName : URL(string: { let s = args["address"] as? String ?? ""; return s.contains("://") ? s : "https://" + s }())?.host ?? "", result: .worked) }
+                        if ["open_app", "open_page", "open_settings"].contains(name), r.0 { route.record(name == "open_settings" ? "open_app" : name, label: name != "open_page" ? hands.appName : URL(string: { let s = args["address"] as? String ?? ""; return s.contains("://") ? s : "https://" + s }())?.host ?? "", result: .worked) }
                         else {
                             let searching = name == "look" && !(args["find"] as? String ?? "").isEmpty
                             route.completed(searching ? "search" : name, ok: r.0, reply: r.1)
@@ -1038,7 +1040,7 @@ public final class Brain: ObservableObject {
             if stopped() { return (false, "They stopped this.") }
             NSRunningApplication.runningApplications(withBundleIdentifier: hands.appID).first?.activate()      // so it is right in front of them
             let said: String = await withCheckedContinuation { c in
-                put(what, theirPart: true) { r, said in
+                put(what + doorNote, theirPart: true) { r, said in
                     c.resume(returning: r == .yes ? "They say they did it. Look at the screen to make sure, thank them, and carry on." : r == .no ? "They stopped this." : "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence, then call your_turn again if it is still needed.")
                 }
                 if let place { showSpot?(place, a["label"] as? String ?? "Right here") }
@@ -1164,6 +1166,25 @@ public final class Brain: ObservableObject {
                 if let h = page?.host?.lowercased() { await hands.arrive(expecting: Sites.slow(h) ? 100 : 4) }
                 if page != nil { toShow = nil; _ = await seen(); ours = hands.address; let t = hands.pageTitle; if !t.isEmpty { openedTabs = Array((openedTabs + [t]).suffix(80)) }; for x in [page, hands.address] where x != nil { openedPages = Array((openedPages + [Self.page(x)]).suffix(120)) } }
                 if !inBackground { await hands.makeComfortable() }
+            case "open_settings":
+                dud = nil
+                let p = (a["page"] as? String ?? "").lowercased()
+                guard let to = MacSettings.address(p) else { return (false, "There's no page by that name. These are the pages: \(MacSettings.names.joined(separator: ", ")).") }
+                guard let found = Hands.find(MacSettings.app), await mayUse(found.id, found.name) else { return (false, "They said no to using System Settings.") }
+                guard !inBackground else { return (false, "System Settings only shows itself in front of them. Do this when they have a moment.") }
+                if stopped() { return (false, "They stopped this.") }
+                app = found.id; phase = .working; await point?(nil, title); settingsOpened = ""
+                // The first time it opens, it may still be on the page from last time. So it goes by what is really there.
+                for _ in 0..<3 {
+                    try await hands.open(found, page: to)
+                    for _ in 0..<12 where MacSettings.expected(p) != hands.settingsPage.prefix(while: { $0 != "*" }) { try? await Task.sleep(for: .milliseconds(150)) }
+                    if MacSettings.expected(p) == hands.settingsPage.prefix(while: { $0 != "*" }) { settingsOpened = p; break }
+                    if stopped() { return (false, "They stopped this.") }
+                }
+                await hands.settle(); settingsTitle = hands.pageTitle
+                if settingsOpened.isEmpty { log?("SETTINGS isn't on that page"); return (false, "System Settings is open, but not on that page. Find it in the list on the left. " + (await view())) }
+                log?("SETTINGS \(p)")
+                return (true, (MacSettings.hand(hands.settingsPage, opened: p) == .mine ? "" : "On this page the clicks are theirs. Show them with teach_step.\n") + (await view()))
             case "act":
                 let list = (a["steps"] as? [JSON] ?? []).compactMap { s -> Hands.Step? in
                     Hands.Step.Kind(rawValue: s["do"] as? String ?? "").map { .init(kind: $0, on: s["on"] as? Int, text: s["text"] as? String ?? "") }
@@ -1177,7 +1198,7 @@ public final class Brain: ObservableObject {
                     let eye = s.byEye; if eye { byEye = true }
                     var close = Hands.Close()
                     // A button with no name: it has to say what it is, and any words painted on it are read. Before, only a guess from the page's code stood in the way.
-                    if let on = s.on, [.click, .double_click].contains(s.kind), let it = hands.item(on), ["button", "link", "menu button"].contains(it.role), it.label.trimmingCharacters(in: .whitespaces).isEmpty, Hands.maySee {
+                    if let on = s.on, [.click, .double_click].contains(s.kind), let it = hands.item(on), ["button", "link", "menu button"].contains(it.role), it.label.trimmingCharacters(in: .whitespaces).isEmpty, it.beside.isEmpty, Hands.maySee {
                         close.words = await hands.painted(on: on)
                         if s.text.trimmingCharacters(in: .whitespaces).isEmpty, close.words.isEmpty { return (false, "Stopped before step \(n + 1). Number \(on) has no name, so say what it is in text, such as the funnel. If you don't know, look: here it is with its number. " + (await view(picture: true))) }
                     }
@@ -1195,6 +1216,8 @@ public final class Brain: ObservableObject {
                     let there = s.kind == .click ? hands.names : [], page = s.kind == .click ? hands.pageTitle : ""
                     defer { if !stopped() { route.record(s.kind.rawValue, label: label ?? "", result: result, seen: there, page: page) } }
                     if let on = s.on { _ = await Task.detached { h.revive(on) }.value }
+                    // Checked again before every single step, by which page is really open right now.
+                    if MacSettings.isIt(hands.appID), !maySet(s) { result = .refused; log?("THEIRS, in System Settings"); return (false, "Stopped before step \(n + 1). " + MacSettings.theirs + "\nNow on screen:\n" + (await seen())) }
                     // Judge the button by what it says now, not by what it said when we looked.
                     if [.click, .double_click].contains(s.kind), let it = hands.item(s.on), !["row", "field", "text box", "tab"].contains(it.role) {
                         let now = hands.labelNow(it)
@@ -1210,6 +1233,7 @@ public final class Brain: ObservableObject {
                         }
                         grant = nil
                     }
+                    let wasOn = MacSettings.isIt(hands.appID) ? hands.settingsPage : ""
                     let copying = bringing && s.kind == .click && (hands.item(s.on)?.label.lowercased().hasPrefix("copy") ?? false), clip = copying ? Clip() : nil
                     let place = try await hands.target(s)
                     if !inBackground || hands.canBeSeen(place) { await point?(place, title) }
@@ -1219,9 +1243,16 @@ public final class Brain: ObservableObject {
                         if n + 1 == list.count, !["field", "text box"].contains(hands.item(s.on)?.role ?? "") { before = await hands.glance(); pressed = place }
                     }
                     if Self.telling { log?("AT \(place ?? .zero) \(hands.where_) front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "") mouse \(CGEvent(source: nil)?.location ?? .zero) \(hands.shotSays)") }
+                    // The bird takes a moment to get there, and they may have gone to another page in the meantime.
+                    if MacSettings.isIt(hands.appID), hands.settingsPage != wasOn || !maySet(s) { result = .refused; return (false, "Stopped before step \(n + 1), and nothing was pressed: they went to another page. Now on screen:\n" + (await seen())) }
                     try await hands.perform(s)
                     result = .worked
                     if let clip, let t = await clip.taken() { return (true, "Copied. All of its words:\n" + String(t.prefix(14_000))) }
+                    if MacSettings.isIt(hands.appID), n + 1 < list.count, ![.scroll_down, .scroll_up, .hover_at].contains(s.kind) {
+                        // The rest was meant for the page it could see then, not for the one that may have opened now.
+                        let was = wasOn; await hands.settle(atMost: 1.5)
+                        if hands.settingsPage != was || hands.onlyTurnsPage(s.on) || s.kind == .menu { return (true, "That opened another page, so the other steps weren't done. Carry on from here:\n" + (await view())) }
+                    }
                     if s.kind == .fill { typed = s.text } else if s.kind == .type { typed += s.text }
                     if [.key, .menu, .click, .double_click, .click_at, .drag].contains(s.kind), n + 1 < list.count { try? await Task.sleep(for: .milliseconds(140)) }
                 }
@@ -1333,7 +1364,7 @@ public final class Brain: ObservableObject {
         let real = kind == .click ? needsYes(.init(kind: .click, on: on, text: "")) : nil
         let watch = ClickWatch(); defer { watch.stop() }
         var reply: (ok: Bool, did: Bool, text: String)?
-        put(say + (real == nil || real == "a button with no name" ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
+        put(say + (!doorNote.isEmpty && !hands.onlyTurnsPage(on) ? doorNote : real == nil || real == "a button with no name" ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
             reply = r == .yes ? (true, true, "They say they did it. Check the screen to make sure.") : r == .no ? (false, false, "They stopped this.")
                 : (true, false, "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence. If they asked you to do it for them, do it. Otherwise call teach_step again.")
         }
@@ -1366,7 +1397,7 @@ public final class Brain: ObservableObject {
             case .missed:
                 misses += 1; log?("TEACH a click somewhere else")
                 // Only the first few times. After that they may just be looking around, and that's allowed.
-                if misses <= 3 { onQuiet?("It's this one, with the circle."); showSpot?(spot, label) }
+                if misses <= 3 { onNudge?("It's this one, with the circle."); showSpot?(spot, label) }
             case .waiting: break
             }
             guard reply == nil, let c else { continue }
@@ -1378,7 +1409,7 @@ public final class Brain: ObservableObject {
         clickLater = nil; ended(step)
         guard let r = reply, r.ok, !stopped() else { return (false, "They stopped this.") }
         log?("TEACH \(r.did ? "they did it" : "not yet")")
-        if r.did { onQuiet?("That's it!") }
+        if r.did { onNudge?("That's it!") }
         await hands.settle(); return (true, r.text + " " + (await screen()))
     }
     private var clickLater: CGPoint?
@@ -1391,7 +1422,7 @@ public final class Brain: ObservableObject {
         log?("DOES teach_step at a spot"); app = hands.appID
         let step = begun(say), watch = ClickWatch(); defer { watch.stop() }; NSRunningApplication.runningApplications(withBundleIdentifier: hands.appID).first?.activate()
         var reply: (ok: Bool, did: Bool, text: String)?
-        put(say + (needsYes(aim, close) == nil ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
+        put(say + (!doorNote.isEmpty ? doorNote : needsYes(aim, close) == nil ? "" : " This one is for real, so only if you want to."), theirPart: true) { r, said in
             reply = r == .yes ? (true, true, "They say they did it. Check the picture to make sure.") : r == .no ? (false, false, "They stopped this.")
                 : (true, false, "They haven't done it yet. They said: \"\(said)\". Help them in one simple sentence. If they asked you to do it for them, do it. Otherwise call teach_step again.")
         }
@@ -1401,12 +1432,31 @@ public final class Brain: ObservableObject {
             guard let p = clickedAt?() ?? watch.take(), hands.canBeSeen(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)) else { continue }
             var now = Teach.Moment(spot: spot); now.click = p
             if Teach.judge(.click, now) == .did { question = nil; phase = .working; reply = (true, true, "They did it themselves."); break }
-            misses += 1; log?("TEACH a click somewhere else"); if misses <= 3 { onQuiet?("It's this one, with the circle."); showSpot?(spot, label) }
+            misses += 1; log?("TEACH a click somewhere else"); if misses <= 3 { onNudge?("It's this one, with the circle."); showSpot?(spot, label) }
         }
         ended(step); guard let r = reply, r.ok, !stopped() else { return (false, "They stopped this.") }
-        if r.did { onQuiet?("That's it!") }
+        if r.did { onNudge?("That's it!") }
         await hands.settle(); await hands.still(); return (true, r.text + " " + (await view(picture: true)))
     }
+    // MARK: System Settings
+
+    /// Which page it opened last and what that page was titled, so moving to another one doesn't keep the old one's good name.
+    private var settingsOpened = "", settingsTitle = ""
+    private var settingsHand: MacSettings.Hand { MacSettings.hand(hands.settingsPage, opened: hands.pageTitle == settingsTitle ? settingsOpened : "") }
+    /// Whether it can do this itself here. Anything it isn't sure about is theirs.
+    private func maySet(_ s: Hands.Step) -> Bool {
+        if [.scroll_down, .scroll_up, .hover_at].contains(s.kind) { return true }
+        if settingsHand == .mine { return true }
+        switch s.kind {
+        case .click: return !s.byEye && hands.onlyTurnsPage(s.on)
+        case .key: return MacSettings.onlyMoves(key: s.text)
+        case .menu: return s.text.lowercased().trimmingCharacters(in: .whitespaces).hasPrefix("view")
+        default: return false
+        }
+    }
+    /// Someone on the phone who wants to get into a Mac asks for exactly these pages. So the card says this, whatever the AI says.
+    private var doorNote: String { MacSettings.isIt(hands.appID) && settingsHand == .door ? MacSettings.warning : "" }
+
     /// The yes has to be for this button. "Send" covers "Send now", and nothing covers "Pay" but "Pay".
     nonisolated public static func same(_ a: String, _ b: String) -> Bool {
         func plain(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "+" }.trimmingCharacters(in: .whitespaces) }
@@ -1416,6 +1466,16 @@ public final class Brain: ObservableObject {
     private func needsYes(_ s: Hands.Step, _ close: Hands.Close = .init()) -> String? {
         // A click on a spot in the picture is judged as one, whatever kind of click it is called.
         if s.byEye, [.click, .double_click].contains(s.kind) { return needsYes(.init(kind: .click_at, on: nil, text: s.text), close) }
+        if MacSettings.isIt(hands.appID), [.click, .double_click].contains(s.kind), let i = hands.item(s.on) {
+            let label = i.label.isEmpty ? i.beside : i.label
+            if MacSettings.needsYes(hands.settingsPage, role: i.role, label: label) { return label.isEmpty ? "the on/off switch" : label }
+        }
+        // By its spot in a picture, or with a key, there may be no name to go by. So everything known about it counts, and a nameless spot counts as a switch.
+        if MacSettings.isIt(hands.appID), [.click_at, .drag].contains(s.kind) {
+            let u = hands.under(s), called = Eyes.place(s.text)?.name ?? "", label = u?.label ?? ""
+            if MacSettings.needsYes(hands.settingsPage, role: ["button", "row", "slider", "tab", "menu button", "menu item"].contains(u?.role ?? "") ? "button" : "switch", label: ([label, called] + close.words).joined(separator: " ")) { return !label.isEmpty ? label : !called.isEmpty ? called : "the on/off switch" }
+        }
+        if MacSettings.isIt(hands.appID), s.kind == .key, ["space", "return", "enter"].contains(s.text.lowercased()), MacSettings.needsYes(hands.settingsPage, role: "switch", label: "") { return s.text }
         switch s.kind {
         case .click, .double_click:
             guard let i = hands.item(s.on) else { return nil }

@@ -7,6 +7,10 @@ import FreebirdCore
 @MainActor
 final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigationDelegate {
     static let voices = ["marin", "vale", "juniper", "maple", "breeze", "sol", "cove", "ember", "arbor", "spruce"]
+    /// Turned down only while testing.
+    static var volume = 1.0
+    /// Pretends the connection is slow, for testing.
+    static var slow = 0.0
     private enum State { case closed, opening, ready }
     private let brain: Brain
     private var state = State.closed { didSet { if state != .ready { speaking = false; sounding = false } } }
@@ -58,7 +62,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
     func say(_ text: String, done: @escaping (Bool) -> Void) {
         guard state == .ready, let t = thread else { done(false); return }
         hangUp?.cancel(); line = (text, done); speaking = true
-        web?.evaluateJavaScript("a.muted=false")
+        web?.evaluateJavaScript("a.muted=false;a.volume=\(Self.volume)")
         let g = generation
         Task { do { try await brain.voiceCall("thread/realtime/appendText", ["threadId": t, "role": "user", "text": "Read this line aloud exactly as written, and say nothing else: \(text)"]) } catch { if self.generation == g { self.fail() } } }
         // If the line never starts or never ends, give up on it and use the Mac's voice next time.
@@ -96,6 +100,7 @@ final class ChatVoice: NSObject, NaturalVoice, WKScriptMessageHandler, WKNavigat
             let g = generation
             Task {
                 do {
+                    if Self.slow > 0 { try? await Task.sleep(for: .seconds(Self.slow)) }
                     let t = try await brain.voiceThread(); guard self.generation == g else { return }
                     self.thread = t
                     try await brain.voiceCall("thread/realtime/start", ["threadId": t, "outputModality": "audio", "version": "v3", "voice": voice, "includeStartupContext": false, "clientManagedHandoffs": true,
