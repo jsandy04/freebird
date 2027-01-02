@@ -9,6 +9,10 @@ import FreebirdCore
 //   bird hear recording.aiff [name to expect …]
 //   bird check
 setvbuf(stdout, nil, _IOLBF, 0)
+// Everything a test writes goes in one folder that goes away with it, and so do its copies of pictures.
+let scrapRoot = URL(fileURLWithPath: NSTemporaryDirectory()).appending(path: "bird-run-\(getpid())")
+try? FileManager.default.createDirectory(at: scrapRoot, withIntermediateDirectories: true)
+atexit { try? FileManager.default.removeItem(at: scrapRoot); Handed.clear() }
 var args = Array(CommandLine.arguments.dropFirst())
 func flag(_ n: String) -> String? {
     guard let i = args.firstIndex(of: n), i + 1 < args.count else { return nil }
@@ -27,7 +31,7 @@ Task { @MainActor in
     case "ask":
         _ = NSApplication.shared       // pictures of the screen need this, and only a real app gets it by itself
         let allow = Set((flag("--allow") ?? "").split(separator: ",").map(String.init))
-        let temp = FileManager.default.temporaryDirectory.appending(path: "desk-\(UUID().uuidString)/Memory")
+        let temp = scrapRoot.appending(path: "desk-\(UUID().uuidString)/Memory")
         let given = flag("--memory").map { URL(fileURLWithPath: $0) }
         let brain = Brain(memory: Memory(folder: given ?? temp))
         if let m = flag("--model") { brain.model = m }
@@ -67,7 +71,7 @@ Task { @MainActor in
             }
             // "%file.wav rough words" is said out loud: a recording, and what the Mac made of it.
             if line.hasPrefix("%"), let sp = line.firstIndex(of: " ") {
-                let from = URL(fileURLWithPath: String(line[line.index(after: line.startIndex)..<sp])), copy = FileManager.default.temporaryDirectory.appending(path: "bird-\(UUID().uuidString).wav"); try? FileManager.default.copyItem(at: from, to: copy)
+                let from = URL(fileURLWithPath: String(line[line.index(after: line.startIndex)..<sp])), copy = scrapRoot.appending(path: "bird-\(UUID().uuidString).wav"); try? FileManager.default.copyItem(at: from, to: copy)
                 try? await brain.connect(); brain.hear(String(line[line.index(after: sp)...]), tape: copy)
             } else if line == "--meet" { brain.getToKnowHer() } else { brain.hear(line) }
             while brain.busy && Date().timeIntervalSince(t0) < limit { try? await Task.sleep(for: .milliseconds(50)) }
@@ -83,7 +87,7 @@ Task { @MainActor in
         if given == nil { try? FileManager.default.removeItem(at: temp.deletingLastPathComponent()) }
         exit(0)
     case "lock":        // bird lock http://127.0.0.1:PORT/ sent.txt   (with scripts/lock-page.py running)
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-lock-\(UUID().uuidString)")))
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "desk-lock-\(UUID().uuidString)")))
         defer { try? FileManager.default.removeItem(at: brain.memory.folder) }
         brain.autoAnswer = { _, app in app == "com.apple.Safari" }
         func sent() -> Int { ((try? String(contentsOfFile: args[1], encoding: .utf8)) ?? "").split(separator: "\n").count }
@@ -115,7 +119,7 @@ Task { @MainActor in
         print(Files.find(name: args.count > 1 ? args[1] : "", kind: args.first ?? "any", place: args.count > 2 ? args[2] : "anywhere").map(\.url.lastPathComponent).joined(separator: "\n")); exit(0)
     case "mac": print(Checkup.report()); exit(0)
     case "flow":        // bird flow scripts/fake-engine.py   conversations with a stand-in engine. Free, and needs no screen.
-        let dir = FileManager.default.temporaryDirectory.appending(path: "bird-flow-\(UUID().uuidString)"), record = dir.appending(path: "seen.txt")
+        let dir = scrapRoot.appending(path: "bird-flow-\(UUID().uuidString)"), record = dir.appending(path: "seen.txt")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); setenv("FAKE_LOG", record.path, 1)
         CodexClient.standIn = args[0]
         Tidy.home = dir.path
@@ -206,7 +210,7 @@ Task { @MainActor in
         let sent = await brain.studio.toCanva("open house flyer"), again = await brain.studio.toCanva("Saturday open house flyer")
         expect(sent.ok && sent.place?.absoluteString == "https://www.canva.com/design/DAHtest1234/edit" && log().contains("CARRIED True index.html"), "goes into their Canva as a page and its pictures: \(sent.text.prefix(120))")
         expect(again.place == sent.place && count("CARRIED") == 1, "asking twice opens the same one, with no second copy")
-        let scrap = FileManager.default.temporaryDirectory.appending(path: "carry-\(UUID().uuidString).zip"); try? Data([80, 75, 5, 6] + [UInt8](repeating: 0, count: 18)).write(to: scrap); defer { try? FileManager.default.removeItem(at: scrap) }
+        let scrap = scrapRoot.appending(path: "carry-\(UUID().uuidString).zip"); try? Data([80, 75, 5, 6] + [UInt8](repeating: 0, count: 18)).write(to: scrap); defer { try? FileManager.default.removeItem(at: scrap) }
         for n in ["SNEAKY", "CHANGED", "LATE LIE"] { let r = await brain.tryHandOver(scrap, n); expect(!r.0 && count("CARRIED") == 1, "refuses a hand over that isn't exactly what it asked for: \(n)") }
         let late = await brain.tryHandOver(scrap, "FORGETFUL"); expect(late.0 && count("CARRIED") == 2, "asks once more if nothing was sent the first time")
         await pause(0.3); expect(costs.contains { $0.hasPrefix("COST done making flyer") && $0.contains("drafts, read ") }, "notes what making it took")
@@ -412,7 +416,7 @@ Task { @MainActor in
         }
         exit(0)
     case "attach":      // bird attach http://127.0.0.1:PORT/ "Desktop/file.txt"   picks a file on the test page
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-attach-\(UUID().uuidString)")))
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-attach-\(UUID().uuidString)")))
         brain.autoAnswer = { _, app in app == "com.apple.Safari" }
         var r = await brain.rehearse("open_page", ["address": args[0], "title": ""])
         let n = r.screen.split(separator: "\n").first { $0.contains("Attach a file") || $0.contains("Choose File") }.flatMap { Int($0.prefix { $0.isNumber }) } ?? -1
@@ -422,7 +426,7 @@ Task { @MainActor in
         let good = r.screen.contains("Attached: " + (args[1] as NSString).lastPathComponent); print(good ? "ok   the file is attached" : "FAIL " + String(r.screen.prefix(500)))
         try? FileManager.default.removeItem(at: brain.memory.folder); exit(good ? 0 : 1)
     case "press":       // bird press   tries the printing on good and bad pages. No AI. Add a folder to keep the results.
-        _ = NSApplication.shared; let keep = args.first.map { URL(fileURLWithPath: $0) }, d = keep ?? FileManager.default.temporaryDirectory.appending(path: "bird-press-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        _ = NSApplication.shared; let keep = args.first.map { URL(fileURLWithPath: $0) }, d = keep ?? scrapRoot.appending(path: "bird-press-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         let press = Press(); var bad = 0
         func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         let sky = NSImage(size: .init(width: 1600, height: 1000), flipped: false) { r in NSGradient(colors: [.systemOrange, .systemPink, .systemIndigo])!.draw(in: r, angle: 80); return true }
@@ -449,7 +453,7 @@ Task { @MainActor in
         if keep == nil { try? FileManager.default.removeItem(at: d) }; print(bad == 0 ? "The press works." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "swap": print(Updater.swap); exit(0)
     case "quiet":       // bird quiet http://127.0.0.1:PORT/mail   shows which steps pull an app to the front
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "desk-quiet-\(UUID().uuidString)")))
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "desk-quiet-\(UUID().uuidString)")))
         defer { try? FileManager.default.removeItem(at: brain.memory.folder) }
         brain.autoAnswer = { _, app in app == "com.apple.Safari" }
         func front() -> String { NSWorkspace.shared.frontmostApplication?.localizedName ?? "?" }
@@ -484,28 +488,28 @@ Task { @MainActor in
     case "pictures":        // bird pictures URL FOLDER   saves the pictures from a web page, and one of them all
         let r = await WebPictures.save(from: URL(string: args[0])!, in: URL(fileURLWithPath: args[1])); print(r.text); if let s = r.sheet { try? s.write(to: URL(fileURLWithPath: args[1]).appending(path: "sheet.jpg")) }; exit(r.ok ? 0 : 1)
     case "make":            // bird make SIZE FOLDER "what" "facts" PICTURE...   only the designer, for judging its work. Saves in FOLDER.
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); func at() -> String { String(format: "%6.1fs", Date().timeIntervalSince(t0)) }; brain.studio.out = URL(fileURLWithPath: args[1]); brain.log = { print(at(), $0) }
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); func at() -> String { String(format: "%6.1fs", Date().timeIntervalSince(t0)) }; brain.studio.out = URL(fileURLWithPath: args[1]); brain.log = { print(at(), $0) }
         do { try await brain.connect() } catch { print(error.localizedDescription); exit(1) }
         let r = await brain.studio.start(.init(title: "Try \(args[0])", what: args[2], facts: args[3], size: args[0], files: Array(args.dropFirst(4)), link: "", change: "")); print(at(), r.0, r.1.prefix(80))
         while brain.studio.job != nil { try? await Task.sleep(for: .milliseconds(200)) }
         try? await Task.sleep(for: .seconds(1)); brain.shutDown(); exit(0)
     case "reach":           // bird reach APP ABILITY '{"json": 1}' [--yes]   one ability of a connected account, the way the AI would use it. --yes answers the app's question.
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-reach-\(UUID().uuidString)"))); brain.autoAnswer = { q, _ in print("ASKS \(q)"); return args.contains("--yes") }; brain.log = { print("  ", $0) }
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-reach-\(UUID().uuidString)"))); brain.autoAnswer = { q, _ in print("ASKS \(q)"); return args.contains("--yes") }; brain.log = { print("  ", $0) }
         do { try await brain.connect() } catch { print(error.localizedDescription); exit(1) }
         let r = await brain.rehearse("use_connection", ["app": args[0], "ability": args[1], "details": args[2], "title": ""]); print(r.ok, r.screen); brain.shutDown(); exit(r.ok ? 0 : 1)
     case "pieces":          // bird pieces FOLDER WIDTHxHEIGHT   how a finished design is taken apart for Canva. Leaves canva.html in the folder.
         _ = NSApplication.shared; let wh = args[1].split(separator: "x").compactMap { Int($0) }, f = URL(fileURLWithPath: args[0])
         let (ok, how) = await Press().tryPieces(f, w: wh[0], h: wh[1]); print(ok ? "ok  " : "FAIL", how); exit(ok ? 0 : 1)
     case "canva":           // bird canva "TITLE"   puts something "bird make" made into the real Canva
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); brain.log = { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), $0) }
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-make-\(UUID().uuidString)"))); let t0 = Date(); brain.log = { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), $0) }
         do { try await brain.connect() } catch { print(error.localizedDescription); exit(1) }
         let r = await brain.studio.toCanva(args[0]); print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), r.ok, r.place?.absoluteString ?? r.say); try? await Task.sleep(for: .seconds(1)); brain.shutDown(); exit(r.ok ? 0 : 1)
     case "learn":           // bird learn URL [NAME]   looks around a site in the browser and prints what it remembers. No AI.
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-learn-\(UUID().uuidString)"))); brain.log = { print("  ", $0) }; brain.usesAnyApp = true
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-learn-\(UUID().uuidString)"))); brain.log = { print("  ", $0) }; brain.usesAnyApp = true
         brain.autoAnswer = { q, _ in print("ASKS \(q)"); if q == "Sign in", let u = args.dropFirst(2).first.flatMap(URL.init) { NSWorkspace.shared.open(u); Thread.sleep(forTimeInterval: 2) }; return true }
         let t0 = Date(), r = await brain.learnSite(args.count > 1 ? args[1] : "", args[0]); print(String(format: "%.1fs", Date().timeIntervalSince(t0)), r.0 ? "ok" : "FAIL"); print(r.1); try? FileManager.default.removeItem(at: brain.memory.folder); exit(r.0 ? 0 : 1)
     case "tidy":            // bird tidy http://127.0.0.1:PORT/   opens pages of the practice site in the real browser, and checks it reuses and closes only its own tabs
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-tidy-\(UUID().uuidString)"))); brain.usesAnyApp = true; var asked: [String] = []; brain.autoAnswer = { q, _ in if q == "app" { return true }; asked.append(q); return false }
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-tidy-\(UUID().uuidString)"))); brain.usesAnyApp = true; var asked: [String] = []; brain.autoAnswer = { q, _ in if q == "app" { return true }; asked.append(q); return false }
         var bad = 0; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         let b = args[0]; NSWorkspace.shared.open(URL(string: b + "calendar")!); try? await Task.sleep(for: .seconds(2.5))      // theirs
         func open(_ p: String, keep: Bool = false) async { _ = await brain.rehearse("open_page", ["address": b + p, "title": "", "keep_open": keep]) }
@@ -518,7 +522,7 @@ Task { @MainActor in
         var left: [String] = []; for t in brain.hands.tabs() where t.title.contains("Practice Desk") { left.append(await brain.hands.visit(t)?.path ?? "?") }; expect(left.sorted() == ["/calendar", "/contacts"], "and leaves theirs alone, even with the same title: \(left)")
         try? FileManager.default.removeItem(at: brain.memory.folder); exit(bad == 0 ? 0 : 1)
     case "teach":           // bird teach http://127.0.0.1:PORT/ LOG [--mouse]   a lesson on the hard practice page (scripts/dash-site.py), in the real browser, with a pretend learner. --mouse clicks with the real pointer.
-        let mouse = args.contains("--mouse"), log = args[1], brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-teach-\(UUID().uuidString)"))); brain.usesAnyApp = true
+        let mouse = args.contains("--mouse"), log = args[1], brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-teach-\(UUID().uuidString)"))); brain.usesAnyApp = true
         var bad = 0, shown: [CGRect] = [], bubbles: [String] = [], next: CGPoint?; func expect(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         brain.showSpot = { r, _ in shown.append(r) }; brain.onQuiet = { bubbles.append($0) }; brain.onNudge = { bubbles.append($0) }; if !mouse { brain.clickedAt = { defer { next = nil }; return next } }
         func felt() -> [String] { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
@@ -573,7 +577,7 @@ Task { @MainActor in
         for t in brain.hands.tabs() where t.title.hasSuffix("Practice Insights") { _ = await brain.hands.close(t) }      // leave their browser the way it was
         try? FileManager.default.removeItem(at: brain.memory.folder); print(bad == 0 ? "The lesson held." : "\(bad) failed"); exit(bad == 0 ? 0 : 1)
     case "eyes":            // bird eyes http://127.0.0.1:PORT/ LOG [again N SECONDS]   works the painted practice pages (scripts/board-site.py) from pictures alone, in the real browser with the real mouse. No AI. About a minute.
-        let log = args[1], brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-eyes-\(UUID().uuidString)"))), t0 = Date(), hers = NSWorkspace.shared.frontmostApplication, home = CGEvent(source: nil)?.location; brain.usesAnyApp = true
+        let log = args[1], brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-eyes-\(UUID().uuidString)"))), t0 = Date(), hers = NSWorkspace.shared.frontmostApplication, home = CGEvent(source: nil)?.location; brain.usesAnyApp = true
         var bad = 0; func expect(_ ok: Bool, _ what: String) { print(String(format: "%5.1fs", Date().timeIntervalSince(t0)), ok ? "ok  " : "FAIL", what); if !ok { bad += 1 } }
         func felt() -> [String] { ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
         func clear() { try? "".write(toFile: log, atomically: true, encoding: .utf8); try? FileManager.default.removeItem(atPath: log + ".move") }
@@ -657,13 +661,13 @@ Task { @MainActor in
         for name in args.dropFirst() { for t in h.tabs() where t.title.localizedCaseInsensitiveContains(name) { if let u = await h.visit(t), u.host.map(args[0].split(separator: ",").map(String.init).contains) == true, let now = h.tabs().first(where: \.on), await h.close(now) { shut += 1 } } }
         if let back, let t = h.tabs().first(where: { $0.title == back }) { _ = await h.visit(t) }; print("closed \(shut)"); exit(0)
     case "sight":           // bird sight URL [SECONDS]   opens a page and counts what can be seen on it. Prints no words from the page.
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-sight-\(UUID().uuidString)"))); brain.usesAnyApp = true
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-sight-\(UUID().uuidString)"))); brain.usesAnyApp = true
         _ = await brain.rehearse("open_page", ["address": args[0], "title": ""]); let first = brain.hands.sight(), t0 = Date(); var grew: [String] = [], was = -1
         while Date().timeIntervalSince(t0) < (args.count > 1 ? Double(args[1]) ?? 6 : 6) { let n = brain.hands.parts(); if n != was { grew.append(String(format: "%.1fs %d", Date().timeIntervalSince(t0), n)); was = n }; try? await Task.sleep(for: .milliseconds(400)) }
         let s = brain.hands.sight(); print("grew: " + grew.joined(separator: ", "))
         print("host \(brain.hands.host)  sign-in \(brain.hands.asksForPassword)\nright away: \(first)\nlater:      \(s)\nnames here: \(brain.hands.has(["Reports", "Explore", "Advertising", "Admin", "Home", "Campaigns", "Ad sets", "Ads", "Columns", "Breakdown", "Create", "Sign in", "Log in", "Login", "Start measuring", "Get started", "Continue", "Create new account", "Forgot password?"]))"); if let t = brain.hands.tabs().first(where: \.on) { print("closed its tab: \(await brain.hands.close(t))") }; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)
     case "settings":        // bird settings   goes through the real System Settings without AI: the right pages, who may click where, and one harmless switch flipped and put back
-        let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-settings-\(UUID().uuidString)"))); brain.usesAnyApp = true; brain.log = { if $0.hasPrefix("SETTINGS") || $0.hasPrefix("THEIRS") || $0.hasPrefix("LOCKED") { print("      \($0)") } }
+        let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-settings-\(UUID().uuidString)"))); brain.usesAnyApp = true; brain.log = { if $0.hasPrefix("SETTINGS") || $0.hasPrefix("THEIRS") || $0.hasPrefix("LOCKED") { print("      \($0)") } }
         _ = NSApplication.shared
         let was = NSWorkspace.shared.frontmostApplication, open = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == MacSettings.app }, h = brain.hands; var bad = 0, titles: [String: String] = [:]
         func ok(_ y: Bool, _ s: String) { print(y ? "ok   \(s)" : "FAIL \(s)"); if !y { bad += 1 } }
@@ -694,7 +698,7 @@ Task { @MainActor in
     case "paper":           // bird paper FILE.html FOLDER TITLE   writes a Word document the way the app does
         let u = await Papers.write(title: args[2], html: (try? String(contentsOfFile: args[0], encoding: .utf8)) ?? "", in: URL(fileURLWithPath: args[1]), replacing: false); print(u?.path ?? "FAIL"); exit(u == nil ? 1 : 0)
     case "comfort":         // bird comfort FILE|URL [0-2]   opens it the way the app would, and says what size it ended up
-        Comfort.size = .init(rawValue: args.count > 1 ? Int(args[1]) ?? 0 : 0) ?? .normal; let brain = Brain(memory: Memory(folder: FileManager.default.temporaryDirectory.appending(path: "bird-comfort-\(UUID().uuidString)")))
+        Comfort.size = .init(rawValue: args.count > 1 ? Int(args[1]) ?? 0 : 0) ?? .normal; let brain = Brain(memory: Memory(folder: scrapRoot.appending(path: "bird-comfort-\(UUID().uuidString)")))
         brain.show(args[0].contains("://") ? URL(string: args[0])! : URL(fileURLWithPath: args[0])); for _ in 0..<30 where brain.hands.appID.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }; try? await Task.sleep(for: .seconds(2)); print(brain.hands.where_); if args[0].contains("canva.com") { for _ in 0..<16 where brain.question == nil { try? await Task.sleep(for: .milliseconds(500)) }; print("asks:", brain.question?.text ?? "nothing") }; Comfort.size = .normal; try? FileManager.default.removeItem(at: brain.memory.folder); exit(0)
     case "report-key":      // makes the key that opens reports, once, and prints the public half
         func keychain(_ a: [String], _ input: String? = nil) -> String? {

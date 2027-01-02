@@ -76,6 +76,15 @@ public struct Handed: Identifiable, Equatable {
         return Handed(kind: .picture, name: to.lastPathComponent, file: to, seen: small, thumb: thumb)
     }
     static let scratch = FileManager.default.temporaryDirectory.appending(path: "Freebird-pictures-\(ProcessInfo.processInfo.processIdentifier)")
+    /// The small copies for ChatGPT. Nothing needs them once the app is closed.
+    public static func clear() { try? FileManager.default.removeItem(at: scratch) }
+    /// Left behind by one that didn't close properly. The folder is named after the app that made it, so one that's still running is left alone.
+    @discardableResult public static func sweep(_ temp: URL = FileManager.default.temporaryDirectory) -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: temp.path)) ?? []).filter { n in
+            guard n.hasPrefix("Freebird-pictures-"), let pid = Int32(n.dropFirst(18)), pid > 0, kill(pid, 0) != 0, errno == ESRCH else { return false }
+            return (try? FileManager.default.removeItem(at: temp.appending(path: n))) != nil
+        }.count
+    }
     private static func shrink(_ s: CGImageSource?) -> (URL, CGImage)? {
         func at(_ side: Int) -> CGImage? { s.flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary) } }
         // On white, or a logo with a clear background turns black.

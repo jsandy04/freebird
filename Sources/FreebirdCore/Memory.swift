@@ -35,27 +35,33 @@ public final class Memory {
         try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: u.path)
     }
 
-    public func notes(_ k: Kind) -> [String] {
-        read(k.rawValue + ".md").split(separator: "\n").filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
+    /// One fact, and the day it was saved. Something true in December may not be in March, and the day is the only way to tell.
+    struct Note { var text: String, day: String }
+    func dated(_ k: Kind) -> [Note] {
+        read(k.rawValue + ".md").split(separator: "\n").filter { $0.hasPrefix("- ") }.map { l in
+            let t = String(l.dropFirst(2)); guard let r = t.range(of: #" \[\d{4}-\d{2}-\d{2}\]$"#, options: .regularExpression) else { return Note(text: t, day: "") }
+            return Note(text: String(t[..<r.lowerBound]), day: String(t[r].dropFirst(2).dropLast()))
+        }
     }
-    private func save(_ k: Kind, _ n: [String]) {
-        write(k.rawValue + ".md", "# \(k.title)\n\n" + n.map { "- \($0)\n" }.joined())
+    public func notes(_ k: Kind) -> [String] { dated(k).map(\.text) }
+    private func save(_ k: Kind, _ n: [Note]) {
+        write(k.rawValue + ".md", "# \(k.title)\n\n" + n.map { "- \($0.text)\($0.day.isEmpty ? "" : " [\($0.day)]")\n" }.joined())
     }
 
     @discardableResult
-    public func remember(_ fact: String, as k: Kind, replacing old: String? = nil) -> String {
+    public func remember(_ fact: String, as k: Kind, replacing old: String? = nil, at d: Date = Date()) -> String {
         let f = fact.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
         guard !f.isEmpty else { return "Nothing to save." }
         guard !Safety.looksSecret(f) else { return "Not saved: that looks like a password or an account number. Never store those." }
-        var n = notes(k)
+        var n = dated(k)
         if let old, !old.trimmingCharacters(in: .whitespaces).isEmpty {
-            let hits = n.filter { $0.localizedCaseInsensitiveContains(old) }
+            let hits = n.filter { $0.text.localizedCaseInsensitiveContains(old) }.map(\.text)
             // Several notes can mention the same person, so never wipe more than the one being corrected.
             if hits.count > 1 { return "Not saved: \(hits.count) notes match \"\(old)\". Use more of the exact words of the one to replace: " + hits.map { "\"\($0)\"" }.joined(separator: "; ") }
-            n.removeAll { hits.contains($0) }
+            n.removeAll { hits.contains($0.text) }
         }
-        if n.contains(where: { $0.caseInsensitiveCompare(f) == .orderedSame }) { return "Already saved." }
-        n.append(f); save(k, n)
+        if n.contains(where: { $0.text.caseInsensitiveCompare(f) == .orderedSame }) { return "Already saved." }
+        n.append(Note(text: f, day: Self.stamp("yyyy-MM-dd", d))); save(k, n)
         return "Saved."
     }
     @discardableResult
@@ -63,7 +69,7 @@ public final class Memory {
         guard text.trimmingCharacters(in: .whitespaces).count > 2 else { return 0 }
         var gone = 0
         for k in Kind.allCases {
-            let n = notes(k), kept = n.filter { !$0.localizedCaseInsensitiveContains(text) }
+            let n = dated(k), kept = n.filter { !$0.text.localizedCaseInsensitiveContains(text) }
             if kept.count != n.count { gone += n.count - kept.count; save(k, kept) }
         }
         return gone
@@ -114,7 +120,7 @@ public final class Memory {
     public func takeWaitRule() -> Bool {
         var found = false
         for k in Kind.allCases {
-            let n = notes(k), keep = n.filter { $0.range(of: #"(?i)(\b(says?|saying|said|hear|word)\b[^.]{0,25}\bdone\b|\bdone\b[^.]{0,40}\b(before|respond|repl|answer|finish))"#, options: .regularExpression) == nil }
+            let n = dated(k), keep = n.filter { $0.text.range(of: #"(?i)(\b(says?|saying|said|hear|word)\b[^.]{0,25}\bdone\b|\bdone\b[^.]{0,40}\b(before|respond|repl|answer|finish))"#, options: .regularExpression) == nil }
             if keep.count != n.count { found = true; save(k, keep) }
         }
         return found
@@ -143,7 +149,7 @@ public final class Memory {
         guard !want.isEmpty else { return [] }
         var hits: [(Int, String)] = []
         func score(_ t: String) -> Int { let l = t.lowercased(); return want.filter(l.contains).count }
-        for k in Kind.allCases { for n in notes(k) { let s = score(n); if s > 0 { hits.append((s * 10, n)) } } }
+        for k in Kind.allCases { for n in dated(k) { let s = score(n.text); if s > 0 { hits.append((s * 10, n.text + (n.day.isEmpty ? "" : " (saved \(n.day))"))) } } }
         let days = ((try? fm.contentsOfDirectory(atPath: folder.appending(path: "journal").path)) ?? []).filter { $0.hasSuffix(".md") }.sorted(by: >)
         for (i, day) in days.prefix(180).enumerated() {
             for b in read("journal/" + day).components(separatedBy: "\n\n").dropFirst() where !b.hasPrefix("(Freebird ") {
@@ -152,6 +158,8 @@ public final class Memory {
         }
         return hits.sorted { $0.0 > $1.0 }.prefix(limit).map(\.1)
     }
+    /// For when nothing matched: what they asked lately. Reading down a short list finds what a search for the wrong word can't.
+    public func lately(_ most: Int = 15) -> String { talk(days: 14).suffix(most).reversed().map { "- \($0.day.components(separatedBy: ", ").dropFirst().joined(separator: ", ")): \($0.asked.prefix(140))" }.joined(separator: "\n") }
 
     /// Names and places she uses, given to speech recognition so it spells them right.
     public var vocabulary: [String] {
@@ -170,8 +178,8 @@ public final class Memory {
     public func briefing(maxPerKind: Int = 40) -> String {
         var s = ""
         for k in Kind.allCases {
-            let n = notes(k).suffix(maxPerKind)
-            if !n.isEmpty { s += "\n\(k.title):\n" + n.map { "- \($0)" }.joined(separator: "\n") + "\n" }
+            let n = dated(k).suffix(maxPerKind)
+            if !n.isEmpty { s += "\n\(k.title):\n" + n.map { "- \($0.text)\($0.day.isEmpty ? "" : " [\($0.day)]")" }.joined(separator: "\n") + "\n" }
         }
         let open = jobs.filter(\.open).prefix(6), done = jobs.filter { !$0.open }.prefix(3)
         if !open.isEmpty { s += "\nJobs they have going, newest first:\n" + open.map { "- \($0.name) (\(Self.stamp("MMM d", $0.touched))): \($0.state)" + ($0.next.isEmpty ? "" : " Next: \($0.next)") }.joined(separator: "\n") + "\n" }

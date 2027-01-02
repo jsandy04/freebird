@@ -144,7 +144,9 @@ struct SetupView: View {
         case .signIn: ask("Sign in to ChatGPT", "Your browser opens. Sign in the way you always do, then come back here. I'll notice.", "Sign in") {
             Task { do { if let u = try await desk.brain.signInPage() { NSWorkspace.shared.open(u) } } catch { problem = error.localizedDescription } }
         }
-        case .hands: ask("Let me use your apps", "Your Mac opens a list called Accessibility. Find me in it and turn me on, so it looks like this:", "Open the list", picture: true) { opened = true; Hands.askForPermission() }
+        case .hands: let list = Hands.permissionList(), old = list != Hands.newestList
+            ask("Let me use your apps", old ? "Your Mac opens a list called \(list). Find me in it and turn me on, so it looks like this:"
+                : "Your Mac opens a page called \(list). Click the + under the list and pick Freebird. Then choose Override System Protections, so I can help in any app you ask me to.\n\nYour Mac double-checks a few times and asks for its password. You can turn me off there whenever you like.", old ? "Open the list" : "Open the page", picture: old) { opened = true; Hands.askForPermission() }
         case .ears: ask("Let me hear you", "Your Mac will ask if that's okay. Click Allow. I listen when you turn me on to talk, and for a few seconds when I ask you something back. Your words go to ChatGPT, and so does the recording, so I hear you right. You can turn that off in Settings.", Listener.microphoneRefused && preview == nil ? "Open the list" : "Turn on my ears", later: "I'll just type") {
             if Listener.microphoneRefused { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!) } else { Task { mic = await Listener.askForMicrophone(); moveOn() } }
         } skip: { desk.mostlyTypes = true; go(.pictures) }
@@ -153,7 +155,7 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 20) {
                 title("That was the hard part!", "You won't have to do any of this again. From now on:")
                 VStack(alignment: .leading, spacing: 14) {
-                    fact("sun.max.fill", "I open when your Mac starts, and keep it on so I'm ready.")
+                    fact("sun.max.fill", "I open when your Mac starts. It can sleep like always: touch a key and I'm here.")
                     fact("arrow.down.circle.fill", "I keep myself up to date.")
                     fact("bird.fill", "The bird at the top of your screen shows me or puts me away.")
                     fact("hand.raised.fill", "I always ask before I send, buy or delete anything.")

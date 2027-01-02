@@ -6,7 +6,9 @@ import FreebirdCore
 /// Everything that can be changed, in one window, a little at a time. The bird sits on whichever part is open.
 struct SettingsView: View {
     enum Part: String, CaseIterable, Identifiable {
-        case talking = "Talk or type", voice = "My voice", accounts = "Connections", schedule = "On a schedule", files = "Where things are", memory = "What I remember", mac = "On this Mac", help = "Updates and help"
+        case talking = "Talk or type", voice = "My voice", mac = "On this Mac", accounts = "Connections", schedule = "On a schedule", files = "Where things are", memory = "What I remember", help = "Updates and help"
+        /// How I behave, then what is yours, then help.
+        static let groups: [[Part]] = [[.talking, .voice, .mac], [.accounts, .schedule, .files, .memory], [.help]]
         var id: String { rawValue }
         var icon: String { switch self { case .talking: return "bubble.left.fill"; case .voice: return "speaker.wave.2.fill"; case .accounts: return "link"; case .schedule: return "clock.fill"; case .files: return "folder.fill"; case .memory: return "heart.text.square.fill"; case .mac: return "macbook"; case .help: return "lifepreserver.fill" } }
     }
@@ -32,25 +34,38 @@ struct SettingsView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(Look.paper).frame(minWidth: 780, minHeight: 560)
     }
+    private static let row: CGFloat = 54, gap: CGFloat = 4, apart: CGFloat = 17
     private var side: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(Part.allCases.enumerated()), id: \.element) { i, p in
-                Button { part = p } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: p.icon).font(.system(size: 17)).foregroundStyle(p == part ? Look.onAccent : Look.calm).frame(width: 26)
-                        Text(p.rawValue).font(.round(17)).foregroundStyle(p == part ? Look.onAccent : Look.ink).fixedSize()
-                        Spacer(minLength: 0)
-                    }.padding(.horizontal, 12).frame(height: 48).background(p == part ? Look.calm : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityAddTraits(p == part ? .isSelected : [])
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(Part.groups.enumerated()), id: \.offset) { n, group in
+                    if n > 0 { Look.line.frame(height: 1).padding(.horizontal, 12).frame(height: Self.apart) }
+                    ForEach(group) { p in
+                        Button { part = p } label: {
+                            HStack(spacing: 11) {
+                                Image(systemName: p.icon).font(.system(size: 17)).foregroundStyle(p == part ? Look.onAccent : Look.calm).frame(width: 26)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(p.rawValue).font(.round(17)).foregroundStyle(p == part ? Look.onAccent : Look.ink).fixedSize()
+                                    StateLine(desk: desk, links: desk.brain.connections, list: desk.brain.routines, filing: desk.brain.filing, part: p, version: levers.version()).foregroundStyle(p == part ? Look.onAccent.opacity(0.85) : Look.soft)
+                                }
+                                Spacer(minLength: 0)
+                            }.padding(.horizontal, 12).frame(height: Self.row).background(p == part ? Look.calm : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityAddTraits(p == part ? .isSelected : []).padding(.bottom, Self.gap)
+                    }
+                }
             }
-            Spacer()
-            Text(levers.version()).font(.system(size: 13)).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true).padding(.leading, 12)
-        }
-        .overlay(alignment: .topTrailing) {
-            BirdView().frame(width: 38, height: 30).offset(x: -6, y: CGFloat(Part.allCases.firstIndex(of: part) ?? 0) * 54 - 25)
-                .animation(still ? nil : .spring(duration: 0.5, bounce: 0.35), value: part).allowsHitTesting(false)
-        }
-        .padding(.horizontal, 14).padding(.top, 40).padding(.bottom, 20).frame(width: 272).frame(maxHeight: .infinity).background(Look.line.opacity(0.4))
+            .overlay(alignment: .topTrailing) {
+                BirdView().frame(width: 38, height: 30).offset(x: -6, y: perch - 25)
+                    .animation(still ? nil : .spring(duration: 0.5, bounce: 0.35), value: part).allowsHitTesting(false)
+            }
+            .padding(.horizontal, 14).padding(.top, 36).padding(.bottom, 14)
+        }.frame(width: 272).frame(maxHeight: .infinity).background(Look.line.opacity(0.4))
+    }
+    /// The top of the part that's open, where the bird sits.
+    private var perch: CGFloat {
+        var y: CGFloat = 0
+        for (n, g) in Part.groups.enumerated() { if n > 0 { y += Self.apart }; for p in g { if p == part { return y }; y += Self.row + Self.gap } }
+        return 0
     }
 
     @ViewBuilder private var inside: some View {
@@ -81,14 +96,18 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 toggle("Use my apps without asking each time", "I still ask before I send, buy or delete anything.", Binding(get: { desk.brain.usesAnyApp }, set: { desk.brain.usesAnyApp = $0 }))
                 rule
+                VStack(alignment: .leading, spacing: 13) {
+                    heading("When should I keep your Mac on?", desk.upFor.map { "Right now I am: \($0)." } ?? "Right now it can rest. It wakes at a touch, and I'm still here.")
+                    stay(.working, "Only when I need it", "While I'm working or we're talking, and when a timer or reminder is less than an hour away. Then it sleeps and locks the way it always did.")
+                    stay(.pluggedIn, "Whenever it's plugged in", "So a morning brief is ready when you sit down. The screen still goes dark and locks.")
+                }
+                rule
                 VStack(alignment: .leading, spacing: 12) {
                     heading("How big should things be when I open them?", "Websites get bigger. PDFs always fit the window.")
-                    Picker("", selection: $comfort) { ForEach(Comfort.Size.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden().controlSize(.large).frame(maxWidth: 340).onChange(of: comfort) { _, s in Comfort.size = s }
+                    Picker("", selection: $comfort) { ForEach(Comfort.Size.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden().controlSize(.large).fixedSize().onChange(of: comfort) { _, s in Comfort.size = s }
                 }
                 rule
                 toggle("Give me an idea now and then", "One small thing you could ask for, when nothing else is going on.", $desk.offersIdeas)
-                rule
-                toggle("Keep this Mac on", "So I'm always ready. On battery, only for an hour after you last used it. Closing the lid still puts it to sleep.", $desk.keepsMacOn)
                 rule
                 toggle("Open when my Mac starts", "", levers.opensAtStart)
             }
@@ -122,10 +141,41 @@ struct SettingsView: View {
             if !s.isEmpty { Text(s).font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true) }
         }
     }
+    private func stay(_ s: Awake.Stay, _ t: String, _ about: String) -> some View {
+        Button { desk.staysOn = s } label: {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: s == desk.staysOn ? "checkmark.circle.fill" : "circle").font(.system(size: 21)).foregroundStyle(s == desk.staysOn ? Look.calm : Look.edge)
+                VStack(alignment: .leading, spacing: 3) { Text(t).font(.round(17)).foregroundStyle(Look.ink); Text(about).font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(s == desk.staysOn ? .isSelected : [])
+    }
     private func toggle(_ t: String, _ s: String, _ on: Binding<Bool>) -> some View {
         Toggle(isOn: on) { heading(t, s).frame(maxWidth: .infinity, alignment: .leading) }.toggleStyle(Switch())
     }
     private var rule: some View { Look.line.frame(height: 1).padding(.vertical, 16) }
+}
+
+/// How each part is set right now, so nobody has to open it to find out.
+struct StateLine: View {
+    @ObservedObject var desk: Desk
+    @ObservedObject var links: Connections
+    @ObservedObject var list: Routines
+    @ObservedObject var filing: Filing
+    let part: SettingsView.Part, version: String
+    var body: some View { Text(words).font(.system(size: 13)).lineLimit(1).truncationMode(.tail) }
+    private func count(_ n: Int) -> String { n == 0 ? "Nothing yet" : n == 1 ? "1 thing" : "\(n) things" }
+    private var words: String {
+        switch part {
+        case .talking: return (desk.mostlyTypes ? "Type: " : "Talk: ") + desk.keyChoice.label
+        case .voice: return !desk.talksBack ? "Words only" : desk.voice == "mac" ? "The Mac's voice" : desk.voice.capitalized
+        case .mac: return desk.staysOn == .working ? "Rests when I'm done" : "On while plugged in"
+        case .accounts: let n = Connections.known.filter(links.has).map(\.name) + links.others; return n.isEmpty ? "None yet" : n.count < 3 ? n.joined(separator: " and ") : "\(n[0]) and \(n.count - 1) more"
+        case .schedule: return list.paused ? "Paused" : list.soonest.map { "Next: \(Routines.moment($0))" } ?? "Nothing yet"
+        case .files: return count(filing.all.count)
+        case .memory: return count(Memory.Kind.allCases.reduce(0) { $0 + desk.brain.memory.notes($1).count })
+        case .help: return desk.update.map { "\($0) is ready" } ?? version.components(separatedBy: ". ")[0]
+        }
+    }
 }
 
 /// An on and off switch that also says On or Off, and keeps its color when the window isn't in front.

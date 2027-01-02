@@ -158,7 +158,14 @@ import FreebirdCore
     expect(Speaker.gist("Got it. For example, Smith on Mountain View. Would you like the street too?") == "Got it. For example, Smith on Mountain View. Would you like the street too?" && Speaker.gist("Done.") == "Done.", "always says the question")
     expect(Safety.scrub("put a pin in it and AirDrop 2 files") == "put a pin in it and AirDrop 2 files" && Safety.scrub("my pin is 4471").contains("[private]"), "a pin in it isn't a PIN")
 
-    expect(Awake.stayOn(wanted: true, onBattery: false, idle: 90_000) && Awake.stayOn(wanted: true, onBattery: true, idle: 600) && !Awake.stayOn(wanted: true, onBattery: true, idle: 4000) && !Awake.stayOn(wanted: false, onBattery: false, idle: 0), "keeps the Mac on, but doesn't drain a laptop left out")
+    // Staying on: for a reason, and never holding the screen for something nobody is watching, since a screen that can't go dark can't lock
+    typealias Up = Awake
+    expect(Up.need(.working, onBattery: false) == .nothing && Up.need(.working, onBattery: true) == .nothing, "lets the Mac rest when there's nothing to do, even plugged in")
+    expect(Up.need(.working, talking: true, onBattery: true) == .screen && Up.need(.working, talking: true, onBattery: false, idle: 3000) == .nothing, "stays up while they talk, but not all day for a TV")
+    expect(Up.need(.working, aside: true, onBattery: true) == .mac && Up.need(.working, soon: 1200, onBattery: true) == .mac && Up.need(.working, soon: 3 * 3600, onBattery: false) == .nothing, "waits up for a side job or a timer, with the screen free to lock")
+    expect(Up.need(.pluggedIn, onBattery: false, idle: 90_000) == .mac && Up.need(.pluggedIn, onBattery: true) == .nothing, "plugged in, if they pick that, and the screen still locks")
+    let up = Awake("Freebird is being tested"); up.set(.mac); let upFirst = up.now; up.set(.screen); let upThen = up.now; up.set(false)
+    expect(upFirst == .mac && upThen == .screen && !up.isOn, "goes from one to the other and lets go")
     // Reports are locked before they leave, and only the right key opens them
     let mineKey = Curve25519.KeyAgreement.PrivateKey(), long = String(repeating: "Siobhan asked about the house. ", count: 4000), locked = try? Courier.seal(long, to: mineKey.publicKey.rawRepresentation.base64EncodedString())
     expect(locked.flatMap { try? Courier.open($0, with: mineKey) } == long && locked!.count < 40_000 && locked!.range(of: Data("Siobhan".utf8)) == nil, "a report can only be read with the key")
@@ -173,6 +180,12 @@ import FreebirdCore
     func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2027, month: 1, day: d, hour: h, minute: m))! }       // January 1, 2027 is a Friday
     expect(Routines.next(.daily(hour: 8, minute: 0, days: [2, 3, 4, 5, 6]), after: at(1, 9)) == at(4, 8) && Routines.next(.daily(hour: 8, minute: 0, days: []), after: at(1, 7)) == at(1, 8) && Routines.next(.once(at(1, 8)), after: at(1, 9)) == nil && Routines.next(.every(hours: 3), after: at(1, 9)) == at(1, 12) && Routines.next(.every(hours: 3), after: at(1, 20)) == at(2, 7) && Routines.next(.every(hours: 2), after: at(1, 23)) == at(2, 7), "works out the next time, skipping the weekend and the night")
     expect(Routines.say(.daily(hour: 8, minute: 5, days: [2, 3, 4, 5, 6])) == "Every weekday at 8:05 AM" && Routines.say(.daily(hour: 17, minute: 0, days: [2, 5])) == "Every Monday and Thursday at 5:00 PM" && Routines.moment(at(2, 15), now: at(1, 9)) == "tomorrow at 3:00 PM", "says it in plain words")
+    do {
+        let d = FileManager.default.temporaryDirectory.appending(path: "bird-awaited-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: d) }
+        let r = Routines(folder: d), was = r.paused; defer { r.paused = was }; r.paused = false
+        _ = r.add(title: "Check email", what: "x", kind: .job, rule: .every(hours: 1)); expect(r.soonest != nil && r.awaited == nil, "something that repeats all day doesn't keep the Mac up all day")
+        _ = r.add(title: "Bread", what: "", kind: .remind, rule: .once(Date().addingTimeInterval(600))); expect(r.awaited?.title == "Bread", "a timer does"); r.paused = true; expect(r.awaited == nil, "and nothing does when it's all paused")
+    }
     let shelf = FileManager.default.temporaryDirectory.appending(path: "bird-routines-\(UUID().uuidString)"); try? FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: shelf) }
     let rs = Routines(folder: shelf); rs.paused = false
     let added = rs.add(title: "Morning brief", what: "Tell me about today", kind: .job, rule: .daily(hour: 8, minute: 0, days: []), now: at(1, 7)), call = rs.add(title: "Call Tom", what: "", kind: .remind, rule: .once(at(1, 15)), now: at(1, 7))
@@ -328,6 +341,14 @@ import FreebirdCore
         expect(!leave(Report.text(Memory(folder: app.appending(path: "Memory")), version: "9.9.9", history: false)) && leave("From: Maria\nMy own notes"), "takes away its own old report, whatever version made it, and nothing else")
         put(desk.appending(path: "Freebird report.txt"), "Their own file with the same name", 90); expect(Housekeeping.tidy(app: app, desktop: desk) == 0 && there(desk.appending(path: "Freebird report.txt")), "leaves a file it didn't write, even with the same name")
     }
+    do {        // Copies of pictures from a Freebird that didn't close properly
+        let fm = FileManager.default, t = fm.temporaryDirectory.appending(path: "bird-sweep-\(UUID().uuidString)"); defer { try? fm.removeItem(at: t) }
+        let gone = Process(); gone.executableURL = URL(fileURLWithPath: "/usr/bin/true"); try? gone.run(); gone.waitUntilExit()
+        let names = ["Freebird-pictures-\(gone.processIdentifier)", "Freebird-pictures-\(getpid())", "Freebird-pictures-mine", "Freebird-pictures-0", "Other-\(gone.processIdentifier)"]; for n in names { try? fm.createDirectory(at: t.appending(path: n), withIntermediateDirectories: true) }
+        expect(Handed.sweep(t) == 1 && Set((try? fm.contentsOfDirectory(atPath: t.path)) ?? []) == Set(names.dropFirst()), "clears pictures left by one that's gone, and nothing else")
+    }
+    func list(_ a: Int, _ b: Int) -> String { Hands.permissionList(.init(majorVersion: a, minorVersion: b, patchVersion: 0)) }
+    expect(list(26, 6) == "Accessibility" && list(27, 0) == "Device Control and Data Access" && list(27, 2) == list(27, 0) && list(27, 3) == "System & App Protection Override" && list(28, 0) == list(27, 3), "calls the permission page what this Mac calls it")
     // Your turn
     for s in ["done", "okay I'm in", "I did it", "yep", "okay", "got it", "it worked"] { expect(Safety.didIt(s), "did it: \(s)") }
     for s in ["I need help with this", "where do I click", "it didn't work", "which password", "I can't find it", "how", "I'm not done yet", "what do you mean"] { expect(!Safety.didIt(s), "not yet: \(s)") }
@@ -427,6 +448,21 @@ import FreebirdCore
     expect(m.search("montoya email").first?.contains("Via Montoya") == true, "finds past work")
     expect(m.search("4111").isEmpty, "journal hides card numbers")
     m.setLeftOff("Open house email is drafted. Next: add the photo.")
+    // When something was saved, and a second way to look when the words don't match
+    do {
+        let d = FileManager.default.temporaryDirectory.appending(path: "bird-days-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: d) }
+        func ago(_ n: Double) -> Date { Date().addingTimeInterval(-n * 86400) }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let m = Memory(folder: d); m.remember("Opens at eleven on Sundays", as: .about, at: ago(90))
+        // A note from before notes had days, just as an older version wrote it
+        let u = d.appending(path: "about.md"); try? ((try? String(contentsOf: u, encoding: .utf8)) ?? "").appending("- Goes by Rosa\n").write(to: u, atomically: true, encoding: .utf8)
+        expect(m.notes(.about) == ["Opens at eleven on Sundays", "Goes by Rosa"] && m.briefing().contains("- Opens at eleven on Sundays [\(f.string(from: ago(90)))]") && m.briefing().contains("- Goes by Rosa\n"), "knows the day a note was saved, and older notes still work")
+        m.remember("Opens at ten on Sundays", as: .about, replacing: "eleven on Sundays"); expect(m.notes(.about) == ["Goes by Rosa", "Opens at ten on Sundays"] && m.briefing().contains("ten on Sundays [\(f.string(from: Date()))]"), "a correction gets a new day, and the other notes keep theirs")
+        expect(m.forget("Goes by Rosa") == 1 && m.notes(.about).count == 1 && !m.vocabulary.contains { $0.contains("202") }, "days never get in the way of forgetting or of names")
+        for (n, q, r) in [(2.0, "Find out why the dishwasher is leaking", "It needs a new door seal."), (6, "Put the holiday hours on Google", "Closed the 24th and 25th."), (11, "Book a table at Lula", "Saturday at seven, for two.")] { m.log(asked: q, result: r, at: ago(n)) }
+        expect(m.search("sundays").first == "Opens at ten on Sundays (saved \(f.string(from: Date())))", "and a note it finds says when it's from")
+        expect(m.search("zzyzx quandle").isEmpty && m.lately().components(separatedBy: "\n").count == 3 && m.lately().components(separatedBy: "\n")[0].contains("dishwasher is leaking"), "and when nothing matches, there's a short list of what they asked lately, newest first")
+    }
     let again = Memory(folder: dir)
     expect(again.briefing().contains("add the photo") && again.briefing().contains("Denver"), "picks up after a restart")
     expect(again.forget("Maria") == 1 && again.notes(.people).isEmpty, "forget")

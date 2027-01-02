@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
-    func applicationWillTerminate(_ n: Notification) { desk.brain.shutDown() }
+    func applicationWillTerminate(_ n: Notification) { desk.brain.shutDown(); Handed.clear() }
     func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // A click on the Dock icon opens it, ready to listen.
         desk.shown = true

@@ -1,5 +1,31 @@
 # Changelog
 
+## Next (not released yet)
+
+### It lets your Mac rest
+
+- Freebird used to keep your Mac and its screen on all day whenever it was plugged in, so it would be ready when you walked up. But a sleeping Mac wakes at a touch with Freebird still open, so that wasn't doing much. What it did do was stop the screen from ever going dark, **and a Mac that never goes dark never locks itself.**
+- Now your Mac stays on only for a reason: while it's working or you two are talking, while it's looking something up on the side, and when a timer, reminder or brief is less than an hour away. For the last two, the screen still goes dark and locks.
+- **Settings, under On this Mac, says what it's doing right now and why:** "Right now it can rest," or "Right now I am: Bread, today at 3:10 PM."
+- Want a morning brief ready when you sit down? Pick **Whenever it's plugged in**. The screen still locks. Everyone starts on **Only when I need it**, except people who had turned the old switch on themselves.
+- When a timer goes off and the screen is dark, it lights up. If your Mac is locked, you hear the sound, and the words wait until you unlock it.
+
+### Settings you can read at a glance
+
+- Every part of Settings shows how it's set right now under its name: which voice, what's connected, what's next on the schedule. You don't have to open each one to find out.
+- How Freebird behaves comes first, your own things second, and help last.
+
+### It knows when it learned something
+
+- Each thing it remembers now has the day it was saved, so when two notes disagree it goes with the newer one, and it checks an old one before relying on it. Notes from before still work.
+- If you mention something from before and the words don't match anything, it reads down a short list of what you asked lately before it says it can't find it.
+
+### Fixed
+
+- Setup called the page where you let Freebird use your apps "Accessibility." Apple renamed that page twice in macOS 27, so setup now uses the name your Mac uses. Not tried on a real Mac with macOS 27 yet.
+- Small copies of pictures you gave it stayed in the Mac's temporary folder. They go when Freebird closes, and it clears any left from before.
+- For developers: `bird` puts everything a test writes in one folder and removes it at the end.
+
 ## 0.6.1.1 (December 31, 2026)
 
 ### It teaches, and it waits for you

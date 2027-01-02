@@ -76,6 +76,8 @@ public final class Routines: ObservableObject {
         return out
     }
     public var soonest: Date? { paused ? nil : all.filter(\.on).compactMap(\.next).min() }
+    /// The next one worth keeping the Mac on for. Something that repeats all day doesn't count, or the Mac would never rest. It catches up when they're back.
+    public var awaited: Routine? { paused ? nil : all.filter { r in if case .every = r.rule { return false }; return r.on && r.next != nil }.min { $0.next! < $1.next! } }
 
     // MARK: Changing them
 

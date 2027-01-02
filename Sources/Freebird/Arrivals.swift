@@ -19,7 +19,10 @@ extension Desk {
         brain.startClock()
     }
     private func arrive(_ a: Arrival) {
-        incoming.append(a); guard handing == nil else { return }
+        incoming.append(a)
+        // The screen may have gone dark while it waited. If the Mac is locked, they get the sound now and the words once it's open, since anyone could be looking.
+        if a.reminder { Awake.lightUp(); if Awake.isLocked { NSSound(named: "Glass")?.play() } }
+        guard handing == nil else { return }
         handing = Task { [weak self] in
             while let s = self, !s.incoming.isEmpty { if s.goodMoment(for: s.incoming[0]) { s.show(s.incoming.removeFirst()) }; try? await Task.sleep(for: .seconds(1)) }
             self?.handing = nil
@@ -188,7 +191,7 @@ struct SchedulePage: View {
             Big("Brief me every weekday at 8", .outline, wide: false) { _ = list.add(title: "Morning brief", what: Self.brief, kind: .job, rule: .daily(hour: 8, minute: 0, days: [2, 3, 4, 5, 6])); desk.brain.startClock() }.fixedSize()
         }
         if !now.isEmpty { Toggle(isOn: $list.paused) { VStack(alignment: .leading, spacing: 4) { Text("Pause everything").font(.round(18)).foregroundStyle(Look.ink); Text("Nothing here happens until you turn this off again.").font(.system(size: 15)).foregroundStyle(Look.soft) }.frame(maxWidth: .infinity, alignment: .leading) }.toggleStyle(Switch()) }
-        Text("Your Mac has to be on, with Freebird open. If it was asleep, a reminder comes when it wakes, and a brief comes if it isn't too late to be useful. Reminders don't use your ChatGPT plan. Looking things up uses a little.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
+        Text("I keep your Mac on for anything less than an hour away. If it was asleep, a reminder comes when it wakes, and a brief comes if it isn't too late to be useful. To have a brief ready when you sit down, pick “Whenever it's plugged in” under On this Mac. Reminders don't use your ChatGPT plan. Looking things up uses a little.").font(.system(size: 15)).lineSpacing(2).foregroundStyle(Look.soft).fixedSize(horizontal: false, vertical: true)
     }
     private func row(_ r: Routine) -> some View {
         HStack(alignment: .top, spacing: 14) {

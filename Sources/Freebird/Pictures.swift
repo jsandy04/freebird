@@ -158,6 +158,14 @@ enum Pictures {
         d.pretendDoubt(.cantTell); expect(d.wantsYesOrNo && !d.turn.title.contains("?"), "never puts its own question above the Yes and No buttons")
         d.press("no"); expect(d.doubt == nil, "and that goes away once they do"); d.brain.pose(.done, asked: "a", saying: "Sent.")
         d.note = "I didn't catch that. Try again."; expect(d.turn.title == "I didn't catch that" && d.brain.saying == "Sent.", "a missed word says so without hiding the answer")
+        // What it keeps the Mac on for. Picking a choice looks again right away.
+        let was = d.staysOn, r = d.brain.routines; defer { d.staysOn = was }; d.brain.pose(.resting); d.note = nil; d.listening = false
+        d.staysOn = .working; expect(d.upFor == nil, "nothing to do, so the Mac may rest, but it says \(d.upFor ?? "")")
+        _ = r.add(title: "Check email", what: "x", kind: .job, rule: .every(hours: 1)); d.staysOn = .working; expect(d.upFor == nil, "a check that repeats all day doesn't keep it on")
+        _ = r.add(title: "Bread", what: "", kind: .remind, rule: .once(Date().addingTimeInterval(600))); d.staysOn = .working; expect(d.upFor?.hasPrefix("Bread, ") == true, "a timer does, and it says which")
+        r.all.forEach { r.remove($0.id) }; d.staysOn = .working; expect(d.upFor == nil, "and it lets go after")
+        d.pretendListening("hello"); d.staysOn = .working; let talking = d.upFor; d.listening = false; d.staysOn = .working; expect((talking == "we're talking" || Awake.idle >= 1800) && d.upFor == nil, "stays up while they talk")
+        if !Awake.onBattery { d.staysOn = .pluggedIn; expect(d.upFor == "it's plugged in", "and while it's plugged in, if they picked that") }
         print(broken.isEmpty ? "\(held) card rules hold" : "BROKEN: " + broken.joined(separator: "; ")); return broken.isEmpty
     }
     private static func sample() -> [Handed] {

@@ -83,10 +83,19 @@ final class Desk: ObservableObject {
     /// In hands-free listening, how close it is to answering, from 0 to 1. Talking puts it back to 0.
     @Published private(set) var fuse = 0.0
     @Published private(set) var holdingKey = false
-    /// Keeps the Mac on so they can walk up and use it. They won't remember to change a setting, so it is on from the start.
-    @Published var keepsMacOn: Bool { didSet { store.set(keepsMacOn, forKey: "keepsMacOn"); stayOn() } }
-    private let on = Awake("Freebird is keeping this Mac ready")
-    private func stayOn() { on.set(Awake.stayOn(wanted: keepsMacOn, onBattery: Awake.onBattery, idle: Awake.idle)) }
+    /// It used to keep the Mac and its screen on all day, so they could walk up and use it. But a Mac that's asleep wakes at a touch with Freebird still open,
+    /// and one that never goes dark never locks. Now it stays up for a reason, and rests the rest of the time.
+    @Published var staysOn: Awake.Stay { didSet { store.set(staysOn.rawValue, forKey: "staysOn"); stayOn() } }
+    private let on = Awake("Freebird is waiting for something")
+    /// Why the Mac is being kept on right now, in plain words, or nothing when it may rest.
+    @Published private(set) var upFor: String?
+    private func stayOn() {
+        let next = brain.routines.awaited, soon = next?.next?.timeIntervalSinceNow, aside = brain.errands.going.first, talking = listening && !micMuted || speaker.isSpeaking
+        on.set(Awake.need(staysOn, talking: talking, aside: aside != nil, soon: soon, onBattery: Awake.onBattery, idle: Awake.idle))
+        let why = brain.awake.isOn || brain.studio.job != nil ? "I'm in the middle of something" : !on.isOn ? nil : talking ? "we're talking" : aside.map { "I'm looking something up: \($0.title)" }
+            ?? soon.flatMap { $0 < 3600 ? next.map { "\($0.title), \(Routines.moment($0.next!))" } : nil } ?? "it's plugged in"
+        if why != upFor { upFor = why }
+    }
     /// The microphone is really on.
     @Published private(set) var hearing = false
     /// ChatGPT hears the recording of a request, not just the Mac's guess at the words.
@@ -133,7 +142,8 @@ final class Desk: ObservableObject {
         mostlyTypes = UserDefaults.standard.bool(forKey: "mostlyTypes")
         waitForDone = UserDefaults.standard.bool(forKey: "waitForDone")
         listensForAnswers = UserDefaults.standard.object(forKey: "listensForAnswers") as? Bool ?? false      // nobody should wonder whether it is listening
-        keepsMacOn = UserDefaults.standard.object(forKey: "keepsMacOn") as? Bool ?? true
+        // Before, it was on for everyone. Only someone who turned it on themselves keeps it.
+        staysOn = UserDefaults.standard.string(forKey: "staysOn").flatMap(Awake.Stay.init) ?? (UserDefaults.standard.object(forKey: "keepsMacOn") as? Bool == true ? .pluggedIn : .working)
         compact = UserDefaults.standard.bool(forKey: "compact")
         offersIdeas = UserDefaults.standard.object(forKey: "offersIdeas") as? Bool ?? true
         sendsVoice = UserDefaults.standard.object(forKey: "sendsVoice") as? Bool ?? true
@@ -177,7 +187,7 @@ final class Desk: ObservableObject {
             Status.save(brain, speech: speech)
         }
         offerToPickUp()
-        Task { while true { stayOn(); try? await Task.sleep(for: .seconds(45)) } }
+        Task { while true { stayOn(); try? await Task.sleep(for: .seconds(20)) } }
         Task { while true { try? await Task.sleep(for: .seconds(20)); restingIdea() } }
         // Keeps the battery honest when the plan is used somewhere else, such as in ChatGPT itself.
         Task { while true { try? await Task.sleep(for: .seconds(300)); if shown, !brain.busy { await brain.refreshPlan() } } }

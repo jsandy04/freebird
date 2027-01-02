@@ -43,7 +43,7 @@ It's for people who'd rather talk to a computer than operate one. It's free, and
 - **Hand it a picture.** Click the paperclip, paste one, drag one in, or copy one and say "put this picture on my flyer." It works while you're talking.
 - **It can work beside you.** Say "do it while I work" and it leaves your mouse and keyboard alone.
 
-**It keeps your Mac on** so it's always ready: all the time while it's plugged in, and for an hour after you last touched it on battery. Closing the lid still puts it to sleep. If other people can get to your Mac, lock the screen when you walk away, or turn off **Keep this Mac on** in Settings.
+**It lets your Mac rest.** Your Mac stays on while Freebird is working or you two are talking, and while a timer or reminder is less than an hour away. The rest of the time it sleeps and locks the way it always did, and it wakes at a touch with Freebird still there. If you want a morning brief ready when you sit down, pick **Whenever it's plugged in** in Settings, under On this Mac. The screen still goes dark and locks.
 
 **It keeps itself up to date.** You never have to install anything again. When a new version is ready you'll see an Update button. Click it, or leave it, and it switches by itself when you're not using it. The bottom of the menu says which version you have. It only accepts ones signed by the maker.
 

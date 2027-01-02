@@ -1562,7 +1562,8 @@ public final class Brain: ObservableObject {
         case "forget": done(true, "Removed \(memory.forget(s("words"))) notes.")
         case "look_back":
             if !s("day").isEmpty { done(true, memory.day(String(s("day").prefix(10).filter { $0.isNumber || $0 == "-" }))); return }
-            let h = memory.search(s("words")); done(true, h.isEmpty ? "Nothing found." : h.joined(separator: "\n"))
+            let h = memory.search(s("words")); let l = h.isEmpty ? memory.lately() : ""
+            done(true, !h.isEmpty ? h.joined(separator: "\n") : l.isEmpty ? "Nothing found." : "Nothing matches those words. This is what they asked lately, newest first. If one of these is it, look back at that day:\n" + l)
         case "save_progress":
             guard !steps.isEmpty else { done(true, "Not needed for a chat."); return }   // only real work counts
             if lastDid == "make", let j = studio.job, s("status") != "finished" {       // it isn't this one's job any more

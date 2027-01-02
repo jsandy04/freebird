@@ -35,7 +35,7 @@ You are helping someone who isn't a computer person. Give one step at a time, in
    If it stops, read its message to the person in plain words. Don't work around it.
 3. **Setup window.** Freebird opens a window that starts with "Hi, I'm Freebird!" They click **Let's go**. It shows one thing at a time, skips what is already done, and moves on by itself. You can't click these for them:
    - *Sign in to ChatGPT*: usually already done. If not, they click **Sign in**.
-   - *Let me use your apps*: click **Open the list**. macOS opens **Accessibility** in System Settings. Turn on **Freebird** in that list.
+   - *Let me use your apps*: click **Open the list**. macOS opens a page in System Settings. Turn on **Freebird** there. The page is called **Accessibility** on macOS 26, **Device Control and Data Access** on 27.0 to 27.2, and **System & App Protection Override** from 27.3. On 27.3 they click **+**, pick Freebird, then choose **Override System Protections**. With **Choose Apps** instead, Freebird can only help in the apps they pick.
    - *Let me hear you*: click **Turn on my ears**, then **Allow**. Someone who would rather type can click **I'll just type**.
    - *Let me see pictures too*: optional, with **Skip this** next to it. It helps with pages that are mostly pictures. macOS calls it Screen Recording and may ask to reopen Freebird.
    - Understanding speech needs a short download. It happens by itself.

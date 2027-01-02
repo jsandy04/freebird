@@ -56,6 +56,11 @@ public final class Hands: @unchecked Sendable {
 
     public static var allowed: Bool { AXIsProcessTrusted() }
     /// Shows the macOS prompt that leads to the right page in System Settings.
+    /// Apple keeps renaming the page where this is allowed, and someone told to look for the wrong name is stuck before they start.
+    public static let newestList = "System & App Protection Override"
+    public static func permissionList(_ v: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> String {
+        v.majorVersion < 27 ? "Accessibility" : v.majorVersion == 27 && v.minorVersion < 3 ? "Device Control and Data Access" : newestList
+    }
     public static func askForPermission() { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
 
     // MARK: Apps
