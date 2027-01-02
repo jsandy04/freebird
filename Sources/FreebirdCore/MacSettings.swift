@@ -54,7 +54,7 @@ public enum MacSettings {
     /// Even on a comfortable page, some things are hard to get back from: a mouse that stops working, or a Mac that starts reading everything out loud.
     public static func needsYes(_ id: String, role: String, label: String) -> Bool {
         func has(_ p: String) -> Bool { label.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
-        if has(#"\b(forget|reset|restore|erase|remove|delete|disconnect|unpair|sign out|log out|shut down|restart)\b"#) { return true }
+        if has(#"\b(forget|reset|restore|erase|remove|delete|disconnect|unpair|sign out|log out|shut down|restart)\b"#) || Tongues.plain(label).range(of: Tongues.settings, options: .regularExpression) != nil { return true }
         guard ["switch", "checkbox"].contains(role) else { return false }
         if plain(id) == "com.apple.BluetoothSettings" { return true }
         return has(#"\b(voice ?over|voice control|switch control|slow keys|mouse keys|full keyboard access)\b"#)

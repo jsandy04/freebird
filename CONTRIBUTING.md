@@ -49,6 +49,7 @@ If you used an AI to write a change, that's fine. Say so, read it yourself first
 | `Sources/FreebirdCore/Prompt.swift` | What the AI is told, and the tools it gets |
 | `Sources/FreebirdCore/Hands.swift` | Reading the screen, clicking and typing |
 | `Sources/FreebirdCore/Safety.swift` | What needs a yes, and what is off limits |
+| `Sources/FreebirdCore/Tongues.swift` | The same lock in Spanish, German, French, Italian, Dutch, Portuguese and Polish. Yours isn't there? It's one line of words |
 | `Sources/FreebirdCore/Ears.swift` | When the microphone may come on by itself, and whose voice counts |
 | `Sources/FreebirdCore/Memory.swift` | What it remembers, in plain text files |
 | `Sources/FreebirdCore/Connections.swift` | Connected accounts, and what each may do |

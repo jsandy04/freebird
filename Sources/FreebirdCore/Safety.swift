@@ -131,9 +131,21 @@ public enum Safety {
         if has(#"^cancel\b"#, l) { return !has(#"^cancel (search|upload|download|edit|editing|reply|selection|import|and go back)$"#, l) }
         if web, draft, has(#"^(reply|comment|answer|save and (close|exit|send)|done)$"#, l) { return true }
         let opening = l.split(separator: " ").prefix(3).joined(separator: " ")
+        if abroad(l, role: role, web: web, draft: draft) { return true }
         if role == "link" { return n <= 7 ? has(strong, l) || has("^(post|share|repost|schedule|connect|finish)( now| it)?$", l) : has("^(?:yes,? )?" + strong, opening) }
         // Long labels are usually a whole email or post turned into one big button, so only how they begin counts.
         return n <= 8 ? has(strong, l) || has(onButtons, l) : has("^" + strong, opening) || has("^" + onButtons, opening)
+    }
+
+    /// The same rules in the other languages it knows.
+    private static func abroad(_ label: String, role: String, web: Bool, draft: Bool) -> Bool {
+        let l = Tongues.plain(label), n = l.split(separator: " ").count, opening = l.split(separator: " ").prefix(3).joined(separator: " ")
+        if has(Tongues.everyday, l) || has(Tongues.dont, l) { return false }
+        if has(Tongues.alone, l) || web && has(Tongues.aloneOnline, l) { return true }
+        if web, draft, has(Tongues.replies, l) { return true }
+        if n > 1, n <= 8, has(Tongues.cancels, l), !has(Tongues.cancelsNothing, l) { return true }
+        if role == "link" { return n <= 7 ? has(Tongues.strong, l) : has("^" + Tongues.strong, opening) }
+        return n <= 8 ? has(Tongues.strong, l) || has(Tongues.onButtons, l) : has("^" + Tongues.strong, opening) || has("^" + Tongues.onButtons, opening)
     }
 
     /// For a spot in a picture, where there is no button to ask: the words painted on it, and what the AI believes it is. Either one is enough to need a yes.
@@ -158,11 +170,11 @@ public enum Safety {
     /// The lock goes by words, and these switches often have none. Checkboxes that only pick a row are fine.
     public static func flips(role: String, label: String, host: String) -> Bool {
         let h = host.lowercased(); guard (switchesMatter + alsoMatters).contains(where: { h == $0 || h.hasSuffix("." + $0) }) else { return false }
-        return role == "switch" || role == "checkbox" && label.trimmingCharacters(in: .whitespaces).isEmpty || has(#"\bon ?(/|or) ?off\b|\bturn(ed)? (it )?(on|off)\b|\b(activate|deactivate|pause|resume|enable|disable|unpause)\b"#, label)
+        return role == "switch" || role == "checkbox" && label.trimmingCharacters(in: .whitespaces).isEmpty || has(#"\bon ?(/|or) ?off\b|\bturn(ed)? (it )?(on|off)\b|\b(activate|deactivate|pause|resume|enable|disable|unpause)\b"#, label) || has(Tongues.flips, Tongues.plain(label))
     }
 
     /// Finder asks this when a file with the same name is already there. Saying Replace loses the old one.
-    public static func overwrites(label: String, app: String) -> Bool { app.lowercased().hasPrefix("com.apple.finder") && has(#"^replace"#, label.trimmingCharacters(in: .whitespaces)) }
+    public static func overwrites(label: String, app: String) -> Bool { app.lowercased().hasPrefix("com.apple.finder") && { let l = label.trimmingCharacters(in: .whitespaces); return has(#"^replace"#, l) || has(Tongues.replaces, Tongues.plain(l)) }() }
 
     /// Where the cursor is.
     public struct Cursor {
@@ -190,8 +202,8 @@ public enum Safety {
             if !mods.isDisjoint(with: ["cmd", "ctrl", "control"]) { return true }
             if inDocument { return false }
             guard let c = cursor else { return true }
-            if c.sub == "AXSearchField" || c.label.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("search") { return false }
-            return !(among(browsers, app) && !c.web && has(#"address|search"#, c.label))        // the browser's own address bar
+            if c.sub == "AXSearchField" || c.label.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("search") || has(Tongues.searches, Tongues.plain(c.label.trimmingCharacters(in: .whitespaces))) { return false }
+            return !(among(browsers, app) && !c.web && (has(#"address|search"#, c.label) || has(Tongues.addresses, Tongues.plain(c.label))))        // the browser's own address bar
         }
         if last == "d", mods.contains("cmd"), mods.contains("shift"), app.lowercased().hasPrefix("com.apple.mail") { return true }        // send. In Finder it opens the Desktop.
         if ["delete", "backspace"].contains(last) {
