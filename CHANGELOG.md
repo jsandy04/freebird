@@ -1,6 +1,12 @@
 # Changelog
 
-## Next (not released yet)
+## 0.6.1.2 (January 2, 2027)
+
+### It asks before it sends, buys or deletes in seven more languages
+
+- The lock that makes Freebird stop and ask goes by the words on a button, and it only knew English ones. On a Spanish page "Enviar" and "Comprar ahora" went straight through, and so did "Jetzt kaufen" in German. **Now it knows Spanish, German, French, Italian, Dutch, Portuguese and Polish**, with or without the accents, on buttons, links, menus and words painted in a picture.
+- Checked against Apple's own translations of thousands of real labels. On the half it had never been tried on, it caught 89 to 95 of every 100 that need a yes, depending on the language. It asks for nothing about 1 to 3 times in 100, mostly on "Clear". English buttons work exactly as before.
+- It still listens and talks in English only, and it doesn't know the words in other languages yet, such as Swedish, Danish, Czech or Greek.
 
 ### It lets your Mac rest
 
